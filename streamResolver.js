@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 
 const MANIFEST_CACHE_MS = 5 * 60 * 1000;
 const CATALOG_CACHE_MS = 3 * 60 * 1000;
+const LIVE_CATALOG_CACHE_MS = 12 * 1000;
 const STREAM_CACHE_MS = 90 * 1000;
 const REQUEST_TIMEOUT_MS = 12000;
 const MAX_CANDIDATES_TO_TRY = 3;
@@ -356,7 +357,10 @@ async function fetchCatalog(base, catalog, fetchImpl, search, skip = 0) {
   const url = new URL(apiUrl(base, 'catalog', catalog.type || 'sport', catalog.id));
   url.searchParams.set('skip', String(Math.max(0, Math.floor(Number(skip) || 0))));
   if (search) url.searchParams.set('search', String(search).slice(0, 100));
-  const payload = await fetchCachedJson(url.toString(), fetchImpl, CATALOG_CACHE_MS);
+  const cacheMs = String(catalog && catalog.id || '') === 'sports_live'
+    ? LIVE_CATALOG_CACHE_MS
+    : CATALOG_CACHE_MS;
+  const payload = await fetchCachedJson(url.toString(), fetchImpl, cacheMs);
   return extractMetas(payload).filter((meta) => meta && meta.id);
 }
 
@@ -369,7 +373,7 @@ const ADDON_SPORT_GROUPS = [
   { key: 'hockey', label: 'Hockey', icon: '🏒', patterns: /ice hockey|hockey|nhl/ },
   { key: 'baseball', label: 'Baseball', icon: '⚾', patterns: /baseball|mlb/ },
   { key: 'motorsports', label: 'Motorsports', icon: '🏎️', patterns: /motor.?sport|formula.?1|\bf1\b|nascar|motogp|racing/ },
-  { key: 'fight-sports', label: 'Fight Sports', icon: '🥊', patterns: /fight|ufc|mma|boxing|kick.?boxing/ },
+  { key: 'fight-sports', label: 'Fighting Sports', icon: '🥊', patterns: /fight|ufc|mma|boxing|kick.?boxing/ },
   { key: 'table-tennis', label: 'Table Tennis', icon: '🏓', patterns: /table tennis|ping pong/ },
   { key: 'tennis', label: 'Tennis', icon: '🎾', patterns: /tennis|atp|wta/ },
   { key: 'rugby', label: 'Rugby', icon: '🏉', patterns: /rugby/ },
@@ -398,6 +402,7 @@ function addonCatalogText(catalog) {
       : String(catalog && catalog.extra || ''));
   return normalizeText([
     catalog && catalog.id,
+    catalog && catalog.type,
     catalog && catalog.name,
     catalog && catalog.title,
     catalog && catalog.description,
@@ -409,7 +414,43 @@ function addonCatalogText(catalog) {
 
 function isAlwaysOnCatalog(value) {
   const text = normalizeText(typeof value === 'string' ? value : addonCatalogText(value));
-  return /(?:24\s*7|24\s*hours?|24h|always.?on|always.?available|round the clock|continuous|non.?stop|live tv|tv channel|\bchannel\b)/i.test(text);
+  const type = value && typeof value === 'object' ? String(value.type || '').toLowerCase() : '';
+  return /^(?:tv|channel|channels)$/.test(type) ||
+    /(?:24\s*7|24\s*hours?|24h|always.?on|always.?available|round the clock|continuous|non.?stop|live tv|tv channel|\bchannels?\b)/i.test(text);
+}
+
+function isLiveNowMeta(meta, catalog) {
+  if (String(catalog && catalog.id || '') === 'sports_live') return true;
+  if (!meta || typeof meta !== 'object') return false;
+  if (
+    meta.isLive === true ||
+    meta.live === true ||
+    meta.liveNow === true ||
+    meta.inProgress === true ||
+    meta.ongoing === true
+  ) return true;
+
+  const statusValues = [
+    meta.status,
+    meta.state,
+    meta.liveStatus,
+    meta.eventStatus,
+    meta.gameStatus,
+    meta.badge,
+    meta.statusText
+  ];
+
+  const text = statusValues.map((value) => {
+    if (value && typeof value === 'object') {
+      return [
+        value.name, value.displayName, value.description,
+        value.state, value.type, value.detail, value.shortDetail
+      ].filter(Boolean).join(' ');
+    }
+    return String(value || '');
+  }).join(' ').toLowerCase();
+
+  return /\b(live|in progress|in-progress|ongoing|playing)\b/.test(text);
 }
 
 function isAlwaysOnMeta(meta) {
@@ -473,75 +514,69 @@ function classifyAddonSport(catalog) {
 function buildAddonCatalogGroups(manifest) {
   const source = Array.isArray(manifest && manifest.catalogs) ? manifest.catalogs : [];
   const catalogRows = source
-    .filter((catalog) => catalog && catalog.id && (!catalog.type || catalog.type === 'sport'))
-    .map((catalog) => ({
-      id: String(catalog.id),
-      type: String(catalog.type || 'sport'),
-      name: String(catalog.name || catalog.title || catalog.id),
-      description: String(catalog.description || ''),
-      extra: catalog.extra || [],
-      sportKey: '',
-      sportLabel: '',
-      is24x7: isAlwaysOnCatalog(catalog),
-      isDedicated: true
-    }));
+    .filter((catalog) => {
+      if (!catalog || !catalog.id) return false;
+      const type = String(catalog.type || 'sport').toLowerCase();
+      return type === 'sport' || isAlwaysOnCatalog(catalog);
+    })
+    .map((catalog) => {
+      const type = String(catalog.type || 'sport');
+      const is24x7 = isAlwaysOnCatalog(catalog);
+      return {
+        id: String(catalog.id),
+        type,
+        name: String(catalog.name || catalog.title || catalog.id),
+        description: String(catalog.description || ''),
+        extra: catalog.extra || [],
+        sportKey: '',
+        sportLabel: '',
+        is24x7,
+        isDedicated: true
+      };
+    });
 
   const grouped = new Map();
   for (const row of catalogRows) {
     const sport = classifyAddonSport(row);
     row.sportKey = sport.key;
     row.sportLabel = sport.label;
-    const key = sport.key;
-    if (!grouped.has(key)) {
-      grouped.set(key, {
-        key,
+    if (!grouped.has(sport.key)) {
+      grouped.set(sport.key, {
+        key: sport.key,
         label: sport.label,
         icon: sport.icon,
-        kind: key === 'always-on' ? 'always-on' : key === 'all-sports' ? 'all-sports' : 'sport',
+        kind: sport.key === 'always-on' ? 'always-on' :
+          sport.key === 'all-sports' ? 'all-sports' : 'sport',
         catalogs: []
       });
     }
-    grouped.get(key).catalogs.push(row);
+    grouped.get(sport.key).catalogs.push(row);
   }
 
-  let alwaysOn = grouped.get('always-on');
-  const dedicatedAlwaysOn = !!alwaysOn;
-  if (!alwaysOn) {
-    // Some always-on feeds are listed as ordinary live events (not as a
-    // dedicated 24/7 catalog). Search the live/today and tennis catalogs
-    // for explicit always-on entries when the user opens the 24/7 section.
-    const fallback = catalogRows.filter((row) =>
-      row.id === 'sports_live' ||
-      row.id === 'sports_today' ||
-      row.sportKey === 'tennis'
-    );
-    alwaysOn = {
-      key: 'always-on',
-      label: '24/7 Channels',
-      icon: '📡',
-      kind: 'always-on',
-      catalogs: fallback,
-      fallbackScan: true
-    };
-  } else {
-    alwaysOn.fallbackScan = false;
-  }
+  // The addon exposes a dedicated sports_live catalog. Its event IDs are the
+  // allow-list for every sport category; sports_today and sport-specific
+  // catalogs may contain scheduled fixtures and must never be shown by themselves.
+  const liveCatalog = catalogRows.find((row) => row.id === 'sports_live') ||
+    catalogRows.find((row) => row.sportKey === 'all-sports' &&
+      /live now|live matches|live sports/i.test(row.name + ' ' + row.description)) ||
+    null;
 
-  let allSports = grouped.get('all-sports');
-  if (!allSports) {
-    const generic = catalogRows.filter((row) => row.id === 'sports_live' || row.id === 'sports_today');
-    allSports = {
-      key: 'all-sports',
-      label: 'All Sports',
-      icon: '📺',
-      kind: 'all-sports',
-      catalogs: generic.length ? generic : catalogRows.filter((row) => row.sportKey !== 'always-on')
-    };
-  }
+  const alwaysOn = grouped.get('always-on') || {
+    key: 'always-on',
+    label: '24/7 Channels',
+    icon: '📡',
+    kind: 'always-on',
+    catalogs: []
+  };
 
   const sportOrder = ADDON_SPORT_GROUPS.map((item) => item.key);
   const sports = [...grouped.values()]
-    .filter((group) => group.kind === 'sport' && group.catalogs.length)
+    .filter((group) =>
+      group.kind === 'sport' &&
+      group.key !== 'basketball' &&
+      group.key !== 'all-sports' &&
+      group.catalogs.length
+    )
     .sort((a, b) => {
       const aIndex = sportOrder.indexOf(a.key);
       const bIndex = sportOrder.indexOf(b.key);
@@ -550,9 +585,13 @@ function buildAddonCatalogGroups(manifest) {
       return aRank - bRank || String(a.label).localeCompare(String(b.label));
     });
 
-  const categories = [alwaysOn, allSports, ...sports];
   return {
-    categories,
+    categories: [alwaysOn, ...sports],
+    liveCatalog: liveCatalog ? {
+      id: liveCatalog.id,
+      type: liveCatalog.type || 'sport',
+      name: liveCatalog.name || 'Live Now'
+    } : null,
     catalogCount: catalogRows.length,
     sportCount: sports.length,
     supportedStreamTypes: ['hls', 'dash', 'file', 'auto']
@@ -624,7 +663,15 @@ async function getAddonCatalogItems(catalogId, catalogType = 'sport', skip = 0, 
       background: String(meta.background || ''),
       releaseInfo: String(meta.releaseInfo || meta.year || ''),
       genres: Array.isArray(meta.genres) ? meta.genres.map(String).slice(0, 10) : [],
-      is24x7: isAlwaysOnMeta(meta),
+      is24x7: isAlwaysOnMeta(meta) || isAlwaysOnCatalog(catalog),
+      isLiveNow: isLiveNowMeta(meta, catalog),
+      sport: String(meta.sport || meta.sportName || meta.league || meta.category || ''),
+      status: String(
+        (meta.status && typeof meta.status === 'object'
+          ? (meta.status.displayName || meta.status.name || meta.status.state || '')
+          : meta.status) ||
+        meta.liveStatus || meta.eventStatus || meta.state || ''
+      ),
       raw: meta
     }));
     return {
