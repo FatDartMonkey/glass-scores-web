@@ -7355,11 +7355,20 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     });
-    els.scoresPanel.hidden = state.homeView !== 'scores';
-    els.standingsPanel.hidden = state.homeView !== 'standings';
-    if (els.streamsPanel) els.streamsPanel.hidden = state.homeView !== 'streams';
-    if (els.motorsportsPanel) els.motorsportsPanel.hidden = state.homeView !== 'motorsports';
-    if (els.playoffPanel) els.playoffPanel.hidden = true;
+    // Set both the hidden attribute and an inline important display override.
+    // This prevents older cached stylesheets from forcing .streams-panel visible
+    // underneath Home even when its hidden attribute is true.
+    const setPanelVisible = (panel, visible) => {
+      if (!panel) return;
+      panel.hidden = !visible;
+      if (visible) panel.style.removeProperty('display');
+      else panel.style.setProperty('display', 'none', 'important');
+    };
+    setPanelVisible(els.scoresPanel, state.homeView === 'scores');
+    setPanelVisible(els.standingsPanel, state.homeView === 'standings');
+    setPanelVisible(els.streamsPanel, state.homeView === 'streams');
+    setPanelVisible(els.motorsportsPanel, state.homeView === 'motorsports');
+    setPanelVisible(els.playoffPanel, false);
     document.body.classList.toggle('motorsports-active', state.homeView === 'motorsports');
     document.querySelectorAll('.motorsports-sport-link').forEach((button) => button.classList.toggle('active', state.homeView === 'motorsports'));
     document.querySelectorAll('.rail-btn').forEach((button) => {
