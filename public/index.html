@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=ufc-local-profiles-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=watch-live-stage-20261103-1">
 </head>
 <body>
 <main class="shell">
@@ -148,7 +148,24 @@
       <section class="pane pane-shots" data-pane="shots"><div id="shotsToolbar" class="overlay-body"></div><div id="shotsBody" class="overlay-body"></div></section>
       <section class="pane pane-pbp" data-pane="pbp"><div id="pbpToolbar" class="overlay-body"></div><div id="pbpBody" class="overlay-body"></div></section>
       <section class="pane pane-prob" data-pane="prob"><div id="probabilityBody" class="overlay-body"></div></section>
-      <section class="pane pane-watch" data-pane="watch"><div id="watchStatus" class="overlay-body"></div><div id="watchProvider" class="overlay-body"></div><div class="watch-source-row"><select id="watchSourceSelect"></select><span id="watchSourceResolution"></span></div><button id="watchPlayBtn" type="button">Play</button></section>
+      <section class="pane pane-watch" data-pane="watch">
+        <div class="watch-stage">
+          <div class="watch-launcher">
+            <button id="watchPlayBtn" class="watch-launcher-icon" type="button" aria-label="Play selected stream" disabled>▶</button>
+            <div class="watch-launcher-title">Live streams open in a separate window</div>
+            <div id="watchStatus" class="watch-status" role="status" aria-live="polite">Select a game to check for available streams.</div>
+          </div>
+        </div>
+        <div class="watch-source-row">
+          <label for="watchSourceSelect">Stream Source</label>
+          <select id="watchSourceSelect" class="watch-source-select" aria-label="Stream source" disabled>
+            <option value="">No HLS sources found</option>
+          </select>
+          <span class="watch-resolution-label">Resolution</span>
+          <span id="watchSourceResolution" class="watch-resolution-badge">—</span>
+        </div>
+        <div id="watchProvider" class="watch-meta">Sports Streams · Waiting</div>
+      </section>
     </div>
   </div>
   <div id="playerModal" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closePlayerBtn" class="back-btn" type="button">‹ Back</button><span id="playerModalTitle" class="overlay-title">Player</span><span class="header-spacer"></span></div><div id="playerModalBody" class="overlay-body"></div></div>
@@ -157,6 +174,6 @@
   <script src="/web-api.js?v=roster-fix-20261103-2"></script>
   <script src="/pwa.js?v=match-screen-encoding-20261103-2"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=ufc-local-profiles-20261103-1"></script>
+  <script src="/renderer.js?v=watch-live-stage-20261103-1"></script>
 </body>
 </html>
