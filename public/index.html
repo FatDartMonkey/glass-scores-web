@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=ufc-espn-record-history-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=streams-hub-20261103-1">
 </head>
 <body>
 <main class="shell">
@@ -93,6 +93,7 @@
         <nav class="main-view-tabs no-drag" aria-label="Dashboard views">
           <button type="button" class="main-view-tab active" data-home-view="scores" aria-pressed="true">Home</button>
           <button type="button" class="main-view-tab" data-home-view="standings" aria-pressed="false">Standings</button>
+          <button type="button" class="main-view-tab" data-home-view="streams" aria-pressed="false">Sports Streams</button>
         </nav>
         <section id="scoresPanel" class="home-view-panel scores-panel">
           <div class="score-controls no-drag">
@@ -119,6 +120,27 @@
           <section id="list" class="list" aria-live="polite"></section>
         </section>
         <section id="standingsPanel" class="home-view-panel standings-panel" hidden><div id="standingsContent"></div></section>
+        <section id="streamsPanel" class="home-view-panel streams-panel" hidden>
+          <div class="streams-hub-header">
+            <div class="streams-hub-heading">
+              <h1>Sports Streams</h1>
+              <p>Browse every sport catalog from your connected Sports Streams addon. Sources load only when you select an event.</p>
+            </div>
+            <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh addon catalogs">↻ Refresh Catalog</button>
+          </div>
+          <nav id="streamCategoryNav" class="stream-category-nav" aria-label="Sports stream categories"></nav>
+          <div class="stream-hub-toolbar">
+            <input id="streamCatalogSearch" type="search" placeholder="Search events and channels" autocomplete="off" aria-label="Search stream catalog">
+            <div id="streamTypeFilters" class="stream-type-filters" aria-label="Compatible stream types">
+              <button type="button" class="stream-type-filter active" data-stream-type="all">All Types</button>
+              <button type="button" class="stream-type-filter" data-stream-type="hls">HLS</button>
+              <button type="button" class="stream-type-filter" data-stream-type="direct">Direct Video</button>
+            </div>
+          </div>
+          <div id="streamCatalogStatus" class="stream-catalog-status" role="status" aria-live="polite">Connects to your configured Sports Streams addon.</div>
+          <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
+          <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
+        </section>
         <section id="playoffPanel" class="home-view-panel playoff-panel" hidden><div id="playoffContent"></div></section>
       </main>
       <aside class="right-rail no-drag" id="rightRail" hidden>
@@ -171,9 +193,9 @@
   <div id="playerModal" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closePlayerBtn" class="back-btn" type="button">‹ Back</button><span id="playerModalTitle" class="overlay-title">Player</span><span class="header-spacer"></span></div><div id="playerModalBody" class="overlay-body"></div></div>
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
-  <script src="/web-api.js?v=roster-fix-20261103-2"></script>
+  <script src="/web-api.js?v=streams-hub-20261103-1"></script>
   <script src="/pwa.js?v=match-screen-encoding-20261103-2"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=ufc-espn-record-history-20261103-1"></script>
+  <script src="/renderer.js?v=streams-hub-20261103-1"></script>
 </body>
 </html>
