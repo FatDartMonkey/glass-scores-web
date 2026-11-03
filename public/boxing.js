@@ -318,6 +318,12 @@
       const factGrid = document.createElement('div'); factGrid.className = 'boxing-profile-facts';
       facts.filter(([, value]) => value).forEach(([label, value]) => { const fact = document.createElement('div'); fact.className = 'boxing-profile-fact'; const caption = document.createElement('span'); caption.textContent = label; const valueNode = document.createElement('strong'); valueNode.textContent = String(value); fact.append(caption, valueNode); factGrid.append(fact); });
       if (factGrid.childElementCount) profileCard.append(factGrid);
+      const statEntries = Object.entries(profile.stats || {}).filter(([, value]) => ['string', 'number'].includes(typeof value) && String(value).trim()).slice(0, 8);
+      if (statEntries.length) {
+        const statsGrid = document.createElement('div'); statsGrid.className = 'boxing-profile-facts';
+        statEntries.forEach(([key, value]) => { const fact = document.createElement('div'); fact.className = 'boxing-profile-fact'; const caption = document.createElement('span'); caption.textContent = key.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' ').toUpperCase(); const valueNode = document.createElement('strong'); valueNode.textContent = String(value); fact.append(caption, valueNode); statsGrid.append(fact); });
+        profileCard.append(statsGrid);
+      }
       if (profile.profileUrl) { const link = document.createElement('a'); link.href = profile.profileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'ESPN PROFILE ↗'; profileCard.append(link); }
       if (profile.description) { const description = document.createElement('p'); description.className = 'boxing-profile-description'; description.textContent = profile.description; profileCard.append(description); }
       matchup.append(profileCard);
