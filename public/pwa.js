@@ -123,7 +123,7 @@
 
     try {
       const registration = await navigator.serviceWorker.register(
-        `/service-worker.js?v=24`,
+        `/service-worker.js?v=25`,
         { scope: '/' }
       );
 
@@ -157,9 +157,34 @@
     }
   }
 
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[data-glass-loader="${src}"]`);
+      if (existing) { resolve(); return; }
+      const script = document.createElement('script');
+      script.src = src;
+      script.defer = true;
+      script.dataset.glassLoader = src;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`Could not load ${src}`));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function loadBoxingSystem() {
+    try {
+      await loadScript('/boxing-bridge.js?v=boxing-db-v1');
+      await loadScript('/boxing.js?v=boxing-db-v1');
+    } catch (error) {
+      console.warn('Scores and Streams boxing system could not be loaded:', error);
+    }
+  }
+
   registerServiceWorker();
+  loadBoxingSystem();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', registerServiceWorker, { once: true });
+    document.addEventListener('DOMContentLoaded', loadBoxingSystem, { once: true });
   }
 
   window.scoresStreamsPwaStatus = async function () {
