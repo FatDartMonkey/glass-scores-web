@@ -2211,55 +2211,12 @@
     await loadWatchLive();
   }
 
-    function ensureLiveCatalogPlayButton() {
-    const row = document.querySelector('.watch-source-row');
-    if (!row) return null;
-
-    let button = document.getElementById('watchCatalogPlayBtn');
-
-    if (!button) {
-      button = document.createElement('button');
-      button.id = 'watchCatalogPlayBtn';
-      button.type = 'button';
-      button.className = 'watch-catalog-play-btn';
-      button.textContent = 'â–¶  PLAY';
-      button.setAttribute('aria-label', 'Play selected catalog stream');
-
-      button.addEventListener('click', async () => {
-        if (!watchResolvedStreams.length) return;
-
-        button.disabled = true;
-
-        try {
-          await openWatchPlayerWindow();
-        } finally {
-          button.disabled = watchResolvedStreams.length === 0;
-        }
-      });
-
-      row.appendChild(button);
-    }
-
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.gap = '10px';
-    row.style.minWidth = '0';
-
-    const select = row.querySelector('#watchSourceSelect');
-    if (select) {
-      select.style.flex = '1 1 300px';
-      select.style.minWidth = '120px';
-    }
-
-    button.style.cssText =
-      'flex:0 0 auto;min-width:94px;padding:10px 17px;' +
-      'border:1px solid #4d9b70;border-radius:8px;' +
-      'background:#176b3c;color:#fff;font-size:11px;' +
-      'font-weight:900;letter-spacing:.04em;cursor:pointer;' +
-      'white-space:nowrap;';
-
-    button.disabled = watchResolvedStreams.length === 0;
-    return button;
+  function ensureLiveCatalogPlayButton() {
+    // The primary Play control now lives in the center of the watch stage.
+    // Reuse it for catalog test events rather than adding a second button.
+    if (!els.watchPlayBtn) return null;
+    els.watchPlayBtn.disabled = watchResolvedStreams.length === 0;
+    return els.watchPlayBtn;
   }
   function clearLiveCatalogEvents() {
     const stage = document.querySelector('.watch-stage');
@@ -2272,7 +2229,9 @@
 
     const icon = stage.querySelector('.watch-launcher-icon');
     const title = stage.querySelector('.watch-launcher-title');
+    const launcher = stage.querySelector('.watch-launcher');
 
+    if (launcher) launcher.hidden = false;
     if (icon) icon.hidden = false;
     if (title) title.hidden = false;
     const sourceRow = document.querySelector('.watch-source-row');
@@ -2299,7 +2258,9 @@
 
     const icon = stage.querySelector('.watch-launcher-icon');
     const title = stage.querySelector('.watch-launcher-title');
+    const launcher = stage.querySelector('.watch-launcher');
 
+    if (launcher) launcher.hidden = true;
     if (icon) icon.hidden = true;
     if (title) title.hidden = true;
     ensureLiveCatalogPlayButton();
