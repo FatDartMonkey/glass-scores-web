@@ -6592,12 +6592,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function streamTypeLabel(type) {
     if (type === 'hls') return 'HLS';
+    if (type === 'dash') return 'MPEG-DASH';
     if (type === 'file') return 'Direct Video';
     return 'Direct Stream';
   }
 
   function streamTypeGroup(type) {
-    return type === 'hls' ? 'hls' : 'direct';
+    if (type === 'hls') return 'hls';
+    if (type === 'dash') return 'dash';
+    return 'direct';
   }
 
   function renderStreamHub() {
@@ -6717,6 +6720,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           });
           const groups = [
             { key: 'hls', label: 'HLS STREAMS' },
+            { key: 'dash', label: 'MPEG-DASH STREAMS' },
             { key: 'direct', label: 'DIRECT VIDEO STREAMS' }
           ];
           for (const group of groups) {
@@ -7261,6 +7265,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     image.loading = 'eager';
     image.decoding = 'async';
     image.referrerPolicy = 'strict-origin-when-cross-origin';
+    image.addEventListener('load', () => {
+      const nameKey = normalizeUfcFighterName(fighter && (fighter.name || fighter.fullName));
+      if (nameKey) {
+        saveUfcFighterIdentity(nameKey, {
+          id: String(fighter && fighter.id || '').replace(/[^0-9]/g, ''),
+          name: String(fighter && (fighter.name || fighter.fullName) || 'UFC Fighter'),
+          headshot: candidates[candidateIndex] || image.currentSrc || image.src,
+          position: String(fighter && (fighter.weightClass || fighter.division) || 'UFC Fighter')
+        });
+      }
+    }, { once: true });
     image.addEventListener('error', () => {
       candidateIndex += 1;
       if (candidateIndex < candidates.length) {
