@@ -88,7 +88,7 @@
   function shortDate(value) { const d = new Date(`${value}T12:00:00`); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(d) : value || 'TBA'; }
 
   async function getJson(url) { const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }); const payload = await response.json().catch(() => null); if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'ESPN boxing data is temporarily unavailable.'); return payload; }
-  function profileKey(value) { return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function profileKey(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   function attachProfile(fighter, fallbackName, fight = {}) {
     const base = fighter || { name: fallbackName, fullName: fallbackName };
     const key = profileKey(base.fullName || base.name || fallbackName);
@@ -126,7 +126,7 @@
       try {
         const payload = await getJson('/api/boxing/profiles?names=' + encodeURIComponent(missing.join('|')));
         Object.assign(state.profiles, payload.profiles || {});
-      } catch (error) { console.warn('ESPN boxer profiles could not be loaded:', error); }
+      } catch (error) { console.warn('Boxer profiles could not be loaded:', error); }
     }
     state.fights = state.fights.map((fight) => normalizeDate(fight.date) === date ? {
       ...fight, away: attachProfile(fight.away, fight.fighterA, fight), home: attachProfile(fight.home, fight.fighterB, fight)
