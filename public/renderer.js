@@ -2096,6 +2096,12 @@
     return card;
   }
   function renderList() {
+    // Formula 1 has its own dashboard panel and data pipeline. Never render
+    // the last-selected NBA/NFL/Soccer score list underneath that view.
+    if (state.homeView === 'motorsports') {
+      if (els.list) els.list.replaceChildren();
+      return;
+    }
     const tabGames = gamesForTab();
     const pinnedKey = String(state.settings.pinnedGameKey || '');
 
@@ -7696,8 +7702,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         state.selectedDate = nextSessionDate;
         cards.clear();
         paintDateBar();
-        renderList();
-        renderFeaturedGame();
+        // The selected league can still be Soccer/NBA/NFL. The Motorsports
+        // panel owns F1 schedule rendering; don't repaint the score containers.
       }
       startMotorsportsAutoRefresh();
     } else if (state.motorsports.refreshTimer) {
@@ -8441,12 +8447,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function isF1RaceGame(game) {
-    return state.homeView === 'motorsports' || String(game?.league || '').toUpperCase() === 'F1' ||
+    return String(game?.league || '').toUpperCase() === 'F1' ||
       /formula\\s*1|\\bf1\\b/i.test(String(game?.boutClass || game?.sport || ''));
   }
 
   function renderFeaturedGame() {
     if (!els.featuredGame) return;
+    if (state.homeView === 'motorsports') {
+      els.featuredGame.replaceChildren();
+      els.featuredGame.hidden = true;
+      return;
+    }
     const pinnedKey = String(state.settings.pinnedGameKey || '');
     const pinnedGame = pinnedKey
       ? allGamesCombined().find((item) => gameSettingsKey(item) === pinnedKey)
