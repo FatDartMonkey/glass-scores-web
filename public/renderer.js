@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 /* Glass Scores: responsive readability, NFL team leaders and Open Match v1 */
 
@@ -244,7 +244,7 @@
       img.style.display = 'none';
       if (fallback) {
         fallback.hidden = false;
-        fallback.textContent = String(team && (team.abbr || team.abbreviation) || '•').slice(0, 4);
+        fallback.textContent = String(team && (team.abbr || team.abbreviation) || 'â€¢').slice(0, 4);
       }
     };
     img.onerror = () => {
@@ -273,7 +273,7 @@
   function createTeamLogoFrame(team, league, imageClass, frameClass) {
     const frame = el('span', `team-logo-frame ${frameClass || ''}`.trim());
     const img = el('img', imageClass || 'team-logo-image');
-    const fallback = el('span', 'team-logo-fallback', String(team && (team.abbr || team.abbreviation) || '•').slice(0, 4));
+    const fallback = el('span', 'team-logo-fallback', String(team && (team.abbr || team.abbreviation) || 'â€¢').slice(0, 4));
     fallback.hidden = true;
     frame.append(img, fallback);
     applyTeamLogo(img, fallback, team, league);
@@ -514,7 +514,7 @@
     els.searchResults.replaceChildren();
 
     const toolbar = el('div', 'search-team-toolbar');
-    const back = el('button', 'search-team-back', '← Search results');
+    const back = el('button', 'search-team-back', 'â† Search results');
     back.type = 'button';
     back.addEventListener('click', () => {
       const nextId = ++searchRequestSequence;
@@ -528,11 +528,11 @@
     const teamMeta = el('div', 'search-meta');
     teamMeta.append(
       el('div', 'search-team-header-name', team.name),
-      el('div', 'search-sub', `${team.league}${team.abbr ? ' · ' + team.abbr : ''} · Recent and upcoming games`)
+      el('div', 'search-sub', `${team.league}${team.abbr ? ' Â· ' + team.abbr : ''} Â· Recent and upcoming games`)
     );
     header.append(teamMeta);
     els.searchResults.append(header);
-    const loading = el('div', 'search-empty', 'Loading team schedule…');
+    const loading = el('div', 'search-empty', 'Loading team scheduleâ€¦');
     els.searchResults.append(loading);
 
     try {
@@ -586,7 +586,7 @@
         const meta = el('div', 'search-meta');
         meta.append(
           el('div', 'search-name', p.name),
-          el('div', 'search-sub', [p.league, p.team || p.teamAbbr, p.position, p.jersey ? '#' + p.jersey : ''].filter(Boolean).join(' · '))
+          el('div', 'search-sub', [p.league, p.team || p.teamAbbr, p.position, p.jersey ? '#' + p.jersey : ''].filter(Boolean).join(' Â· '))
         );
         item.append(meta, el('span', 'search-badge', 'Player'));
         item.onclick = () => {
@@ -599,10 +599,13 @@
         const meta = el('div', 'search-meta');
         meta.append(
           el('div', 'search-name', t.name),
-          el('div', 'search-sub', [t.league, t.abbr, 'Recent & upcoming games'].filter(Boolean).join(' · '))
+          el('div', 'search-sub', [t.league, t.abbr, 'Recent & upcoming games'].filter(Boolean).join(' Â· '))
         );
         item.append(meta, el('span', 'search-badge search-team-badge', 'Team'));
-        item.onclick = () => showTeamScheduleInSearch(t);
+        item.onclick = () => {
+          clearSearch();
+          openTeamCenter(t.league, t.id, t);
+        };
       } else {
         const g = itemData.value;
         const logoWrap = el('div', 'search-game-logos');
@@ -615,12 +618,12 @@
         const matchup = el('div', 'search-game-matchup');
         matchup.append(
           el('span', '', `${g.away.abbr || g.away.name} ${g.state === 'pre' ? 'at' : g.away.score}`),
-          el('span', 'search-game-divider', g.state === 'pre' ? ' @ ' : ' — '),
+          el('span', 'search-game-divider', g.state === 'pre' ? ' @ ' : ' â€” '),
           el('span', '', `${g.state === 'pre' ? g.home.abbr || g.home.name : g.home.score}`)
         );
         meta.append(
           matchup,
-          el('div', 'search-sub', `${g.league} · ${searchGameDate(g)} · ${searchGameStatus(g)}`)
+          el('div', 'search-sub', `${g.league} Â· ${searchGameDate(g)} Â· ${searchGameStatus(g)}`)
         );
         const badge = el('span', `search-badge ${g.state === 'in' ? 'search-live-badge' : ''}`, g.state === 'in' ? 'LIVE' : 'Game');
         item.append(meta, badge);
@@ -637,7 +640,7 @@
     const requestId = Number.isInteger(options.requestId) ? options.requestId : ++searchRequestSequence;
     if (requestId !== searchRequestSequence) return;
     els.searchResults.hidden = false;
-    els.searchResults.replaceChildren(el('div', 'search-empty', 'Searching players, teams, and games…'));
+    els.searchResults.replaceChildren(el('div', 'search-empty', 'Searching players, teams, and gamesâ€¦'));
 
     const localPlayers = [];
     const seenPlayers = new Set();
@@ -995,14 +998,14 @@
 
   function buildTeamRow() {
     const root = el('div', 'team');
-    const starBtn = el('button', 'star-btn', '☆');
+    const starBtn = el('button', 'star-btn', 'â˜†');
     starBtn.type = 'button';
     starBtn.title = 'Toggle favorite team';
     const logoFrame = el('span', 'team-logo-frame card-team-logo-frame');
     const logo = el('img', 'logo');
     logo.alt = '';
     logo.decoding = 'async';
-    const logoFallback = el('span', 'team-logo-fallback', '•');
+    const logoFallback = el('span', 'team-logo-fallback', 'â€¢');
     logoFallback.hidden = true;
     logoFrame.append(logo, logoFallback);
     const abbr = el('span', 'abbr');
@@ -1121,7 +1124,7 @@
     };
     row.root.classList.toggle('fighter-row', league === 'UFC');
     row.starBtn.hidden = league === 'UFC';
-    row.starBtn.textContent = fav ? '★' : '☆';
+    row.starBtn.textContent = fav ? 'â˜…' : 'â˜†';
     row.starBtn.classList.toggle('starred', fav);
     row.starBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1314,7 +1317,7 @@
         el('span', 'leader-label', item.label),
         nameEl
       );
-      const rawStatLine = String(leader.displayValue || leader.value || '—');
+      const rawStatLine = String(leader.displayValue || leader.value || 'â€”');
 
       // Replace QB completions/attempts with completion percentage.
       const statLine = item.label === 'PASS'
@@ -1373,7 +1376,7 @@
         name
       );
 
-      const number = el('strong', 'leader-number', leader.displayValue || leader.value || '—');
+      const number = el('strong', 'leader-number', leader.displayValue || leader.value || 'â€”');
       chip.append(copy, number);
 
       if (leader.id) {
@@ -1606,7 +1609,7 @@
       const copy = el('span', 'favorite-next-copy');
       copy.append(
         el('strong', '', team.name || team.abbr || favoriteKeyParts(key).abbr),
-        el('span', '', game ? `${formatFavoriteNextGameDate(game)} · ${formatFavoriteNextGameTime(game)}` : 'No upcoming game found')
+        el('span', '', game ? `${formatFavoriteNextGameDate(game)} Â· ${formatFavoriteNextGameTime(game)}` : 'No upcoming game found')
       );
       row.append(copy);
 
@@ -1701,7 +1704,7 @@
         copy.append(
           el('span', 'leader-label', 'LEAD'),
           el('span', 'leader-name', l.name),
-          el('strong', 'leader-number', l.displayValue || '—')
+          el('strong', 'leader-number', l.displayValue || 'â€”')
         );
         chip.append(copy);
         if (l.id) {
@@ -1758,13 +1761,13 @@
     const dateText = formatDateHeading(state.selectedDate, new Date());
     if (state.tab === 'FAV') {
       if (!state.settings.favorites.length) {
-        return ['No favorite teams yet', 'Click the ? next to any team or open Settings (⚙) to pick your favorite teams.'];
+        return ['No favorite teams yet', 'Click the ? next to any team or open Settings (âš™) to pick your favorite teams.'];
       }
-      return ['No favorite team games', `None of your starred teams play on ${dateText}. Use ◀ ▶ to check past or upcoming games.`];
+      return ['No favorite team games', `None of your starred teams play on ${dateText}. Use â—€ â–¶ to check past or upcoming games.`];
     }
     if (state.tab === 'LIVE') {
       const loaded = SCORE_LEAGUES.some((league) => state.data[league].loaded);
-      if (!loaded) return state.fetchedAt ? ['Can’t reach ESPN', 'Retrying automatically…'] : ['Loading scores…', ''];
+      if (!loaded) return state.fetchedAt ? ['Canâ€™t reach ESPN', 'Retrying automaticallyâ€¦'] : ['Loading scoresâ€¦', ''];
       return ['No live events right now', 'Check NBA, NFL, MLB, MMA, Soccer, college basketball, or college football for live and upcoming events.'];
     }
     if (state.tab === 'UFC') {
@@ -1772,8 +1775,8 @@
 
       if (!mma.loaded) {
         return mma.error
-          ? ['Can’t reach ESPN', 'Retrying automatically…']
-          : ['Loading MMA fights…', ''];
+          ? ['Canâ€™t reach ESPN', 'Retrying automaticallyâ€¦']
+          : ['Loading MMA fightsâ€¦', ''];
       }
 
       return [
@@ -1784,9 +1787,9 @@
 
     const d = state.data[state.tab];
     if (!d.loaded) {
-      return d.error ? ['Can’t reach ESPN', 'Retrying automatically…'] : ['Loading scores…', ''];
+      return d.error ? ['Canâ€™t reach ESPN', 'Retrying automaticallyâ€¦'] : ['Loading scoresâ€¦', ''];
     }
-    return ['No ' + state.tab + ' games', `No games scheduled on ${dateText}. Try ◀ or ▶ for other dates.`];
+    return ['No ' + state.tab + ' games', `No games scheduled on ${dateText}. Try â—€ or â–¶ for other dates.`];
   }
 
   function updateLiveFilterCounts() {
@@ -1876,7 +1879,7 @@
 
     providerButton.addEventListener('click', async () => {
       providerButton.disabled = true;
-      description.textContent = 'Searching your configured Sports Streams catalogs…';
+      description.textContent = 'Searching your configured Sports Streams catalogsâ€¦';
 
       try {
         if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') {
@@ -2014,7 +2017,7 @@
           el(
             'div',
             'live-league-heading',
-            `${league} · ${leagueGames.length} LIVE ${leagueGames.length === 1 ? 'GAME' : 'GAMES'}`
+            `${league} Â· ${leagueGames.length} LIVE ${leagueGames.length === 1 ? 'GAME' : 'GAMES'}`
           )
         );
 
@@ -2032,7 +2035,7 @@
           el(
             'div',
             'finished-queue-heading',
-            `FINISHED · ${finishedGames.length} ${finishedGames.length === 1 ? 'GAME' : 'GAMES'}`
+            `FINISHED Â· ${finishedGames.length} ${finishedGames.length === 1 ? 'GAME' : 'GAMES'}`
           )
         );
 
@@ -2072,13 +2075,13 @@
     const errs = SCORE_LEAGUES.filter((lg) => state.data[lg].error);
     const anyLive = allGamesCombined().some((g) => g.state === 'in');
     if (errs.length && state.fetchedAt) {
-      els.updated.textContent = 'Offline · showing ' + formatClock(state.fetchedAt);
+      els.updated.textContent = 'Offline Â· showing ' + formatClock(state.fetchedAt);
       els.updated.classList.add('error');
     } else if (errs.length) {
-      els.updated.textContent = 'Can’t reach ESPN';
+      els.updated.textContent = 'Canâ€™t reach ESPN';
       els.updated.classList.add('error');
     } else if (state.fetchedAt) {
-      els.updated.textContent = (anyLive ? 'LIVE · ' : 'Updated ') + formatClock(state.fetchedAt);
+      els.updated.textContent = (anyLive ? 'LIVE Â· ' : 'Updated ') + formatClock(state.fetchedAt);
       els.updated.classList.remove('error');
     }
   }
@@ -2126,7 +2129,7 @@
       const text = String(value || '').toLowerCase();
 
       const dimensions = text.match(
-        /(\d{3,4})\s*[x×]\s*(\d{3,4})/i
+        /(\d{3,4})\s*[xÃ—]\s*(\d{3,4})/i
       );
 
       if (dimensions) {
@@ -2179,12 +2182,12 @@
       const option = document.createElement('option');
       option.value = String(index);
       const resolution = stream.resolution || 'Unknown';
-      option.textContent = `${resolution} · ${stream.name || `Stream ${index + 1}`}`;
+      option.textContent = `${resolution} Â· ${stream.name || `Stream ${index + 1}`}`;
       select.appendChild(option);
     });
     select.disabled = streams.length === 0;
     if (els.watchSourceResolution) {
-      const firstResolution = streams.length ? (streams[0].resolution || 'Unknown') : '—';
+      const firstResolution = streams.length ? (streams[0].resolution || 'Unknown') : 'â€”';
       els.watchSourceResolution.textContent = firstResolution;
     }
     if (!streams.length) {
@@ -2219,7 +2222,7 @@
       button.id = 'watchCatalogPlayBtn';
       button.type = 'button';
       button.className = 'watch-catalog-play-btn';
-      button.textContent = '▶  PLAY';
+      button.textContent = 'â–¶  PLAY';
       button.setAttribute('aria-label', 'Play selected catalog stream');
 
       button.addEventListener('click', async () => {
@@ -2313,7 +2316,7 @@
 
     panel.appendChild(
       el('div', 'live-catalog-list-heading',
-        `${events.length} LIVE CATALOG EVENTS · SELECT AN EVENT TO INSPECT`)
+        `${events.length} LIVE CATALOG EVENTS Â· SELECT AN EVENT TO INSPECT`)
     );
 
     if (!events.length) {
@@ -2334,9 +2337,9 @@
       if (event.error) {
         detail = 'Source lookup failed';
       } else if (hlsCount > 0) {
-        detail = `${sourceCount ?? hlsCount} provider source(s) · ${hlsCount} accepted direct sources`;
+        detail = `${sourceCount ?? hlsCount} provider source(s) Â· ${hlsCount} accepted direct sources`;
       } else if (sourceCount > 0) {
-        detail = `${sourceCount} provider source(s) · No compatible HLS`;
+        detail = `${sourceCount} provider source(s) Â· No compatible HLS`;
       } else if (sourceCount === 0) {
         detail = 'No stream sources returned';
       } else {
@@ -2385,7 +2388,7 @@
               (sourceCount > 0
                 ? `${title}: ${sourceCount} provider source(s) were returned, but none is a playable direct HTTPS HLS source.`
                 : `${title}: no stream sources were returned.`),
-            'Sports Streams · No accepted direct sources'
+            'Sports Streams Â· No accepted direct sources'
           );
           return;
         }
@@ -2394,7 +2397,7 @@
 
         setWatchStatus(
           `${title}: ${watchResolvedStreams.length} playable source(s) found. Press Play to open this event.`,
-          'Sports Streams · Event selected'
+          'Sports Streams Â· Event selected'
         );
       });
 
@@ -2418,9 +2421,9 @@
 
     setWatchStatus(
       isCatalogTest
-        ? 'Scanning the provider live catalog and checking every event…'
-        : 'Checking Sports Streams for this matchup…',
-      isCatalogTest ? 'Sports Streams · Live Catalog Test' : 'Sports Streams · Connecting'
+        ? 'Scanning the provider live catalog and checking every eventâ€¦'
+        : 'Checking Sports Streams for this matchupâ€¦',
+      isCatalogTest ? 'Sports Streams Â· Live Catalog Test' : 'Sports Streams Â· Connecting'
     );
 
     if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') {
@@ -2471,8 +2474,8 @@
       setWatchStatus(
         scanMessage,
         result.rateLimited
-          ? 'Sports Streams · Rate limited'
-          : 'Sports Streams · Live Catalog Test'
+          ? 'Sports Streams Â· Rate limited'
+          : 'Sports Streams Â· Live Catalog Test'
       );
 
       return;
@@ -2490,10 +2493,10 @@
       if (result && result.reason === 'RATE_LIMITED') {
         setWatchStatus(
           message,
-          'Sports Streams · Rate limited'
+          'Sports Streams Â· Rate limited'
         );
       } else {
-        setWatchStatus(message, 'Sports Streams · No source');
+        setWatchStatus(message, 'Sports Streams Â· No source');
       }
       return;
     }
@@ -2512,7 +2515,7 @@
 
     setWatchStatus(
       'Press Play to open the selected source, or choose another source.',
-      'Sports Streams · Ready'
+      'Sports Streams Â· Ready'
     );
   }
 async function openWatchPlayerWindow() {
@@ -2534,7 +2537,7 @@ async function openWatchPlayerWindow() {
     const selectedSourceForTitle = watchResolvedStreams[selectedIndex];
     const gameTitle = game.testCatalog === true
       ? (watchSelectedEventTitle || selectedSourceForTitle?.eventTitle || 'Sports Streams Live Catalog Test')
-      : `${game.away?.abbr || game.away?.name || 'Away'} vs ${game.home?.abbr || game.home?.name || 'Home'} · ${game.league || ''}`;
+      : `${game.away?.abbr || game.away?.name || 'Away'} vs ${game.home?.abbr || game.home?.name || 'Home'} Â· ${game.league || ''}`;
     if (els.watchPlayBtn) els.watchPlayBtn.disabled = true;
     try {
       const result = await window.widget.openStreamWindow({
@@ -2552,7 +2555,7 @@ async function openWatchPlayerWindow() {
       const source = watchResolvedStreams[selectedIndex];
       setWatchStatus(
         `Opened ${source?.resolution || 'Unknown'} stream in a separate resizable window. You can move, resize, minimize, maximize, or close it independently.`,
-        source?.name ? `Sports Streams · ${source.name}` : 'Sports Streams · Separate window'
+        source?.name ? `Sports Streams Â· ${source.name}` : 'Sports Streams Â· Separate window'
       );
     } catch (error) {
       setWatchStatus(`Could not open the separate player: ${error.message || error}`);
@@ -2706,7 +2709,7 @@ async function openWatchPlayerWindow() {
       jersey: cleanInjuryString(athlete?.jersey || item.jersey),
       headshot: athlete?.headshot?.href || (typeof athlete?.headshot === 'string' ? athlete.headshot : '') || '',
       status: String(rawStatus).replace(/_/g, ' '),
-      detail: pieces.join(' · ')
+      detail: pieces.join(' Â· ')
     };
   }
 
@@ -2953,10 +2956,10 @@ async function openWatchPlayerWindow() {
     const overlay = teamCenterOverlay();
     overlay.replaceChildren();
     const header = el('div', 'overlay-header');
-    const back = el('button', 'back-btn', '‹  Scores');
+    const back = el('button', 'back-btn', 'â€¹  Scores');
     back.type = 'button';
     back.onclick = closeTeamCenter;
-    const title = el('span', 'overlay-title', `${team.name || team.abbr} · ${team.league}`);
+    const title = el('span', 'overlay-title', `${team.name || team.abbr} Â· ${team.league}`);
     const spacer = el('span', 'header-spacer');
     header.append(back, title, spacer);
     overlay.append(header);
@@ -2965,7 +2968,7 @@ async function openWatchPlayerWindow() {
     const hero = el('section', 'team-center-hero');
     hero.append(createTeamLogoFrame(team, team.league, 'team-center-logo', 'team-center-logo-frame'));
     const heroCopy = el('div', 'team-center-hero-copy');
-    heroCopy.append(el('strong', '', team.name || team.abbr), el('span', '', `${team.league} · ${team.abbr || 'TEAM'}`));
+    heroCopy.append(el('strong', '', team.name || team.abbr), el('span', '', `${team.league} Â· ${team.abbr || 'TEAM'}`));
     hero.append(heroCopy);
     body.append(hero);
 
@@ -3000,11 +3003,11 @@ async function openWatchPlayerWindow() {
         const opp = isAway ? game.home : game.away;
         const row = el('button', 'team-center-game');
         row.type = 'button';
-        const result = game.state === 'pre' ? formatTeamCenterDate(game.date) : `${game.away?.score ?? 0} – ${game.home?.score ?? 0}`;
-        const status = game.state === 'pre' ? (isAway ? '@ ' : 'vs ') + (opp?.abbr || opp?.name || 'Opponent') : `${game.statusName || 'Final'} · ${formatTeamCenterDate(game.date)}`;
+        const result = game.state === 'pre' ? formatTeamCenterDate(game.date) : `${game.away?.score ?? 0} â€“ ${game.home?.score ?? 0}`;
+        const status = game.state === 'pre' ? (isAway ? '@ ' : 'vs ') + (opp?.abbr || opp?.name || 'Opponent') : `${game.statusName || 'Final'} Â· ${formatTeamCenterDate(game.date)}`;
         row.append(
           createTeamLogoFrame(opp || {}, game.league, 'team-center-opp-logo', 'team-center-opp-frame'),
-          el('span', 'team-center-game-copy', `${formatTeamCenterDate(game.date)} · ${status}`),
+          el('span', 'team-center-game-copy', `${formatTeamCenterDate(game.date)} Â· ${status}`),
           el('strong', 'team-center-game-result', result)
         );
         row.onclick = () => { closeTeamCenter(); openStatsDrawer(game); };
@@ -3053,10 +3056,10 @@ async function openWatchPlayerWindow() {
     syncSearchBarVisibility();
     overlay.replaceChildren(el('div', 'overlay-header', ''), el('div', 'overlay-body', ''));
     const header = overlay.firstChild;
-    const back = el('button', 'back-btn', '‹  Scores');
+    const back = el('button', 'back-btn', 'â€¹  Scores');
     back.type = 'button'; back.onclick = closeTeamCenter;
-    header.append(back, el('span', 'overlay-title', `${fallbackTeam.name || fallbackTeam.abbr || 'Team'} · ${league}`), el('span', 'header-spacer'));
-    overlay.lastChild.append(el('div', 'empty', 'Loading schedule, injuries, and team news…'));
+    header.append(back, el('span', 'overlay-title', `${fallbackTeam.name || fallbackTeam.abbr || 'Team'} Â· ${league}`), el('span', 'header-spacer'));
+    overlay.lastChild.append(el('div', 'empty', 'Loading schedule, injuries, and team newsâ€¦'));
     try {
       const res = await window.widget.fetchTeamCenter(league, teamId);
       if (!res?.ok) throw new Error(res?.error || 'Team Center unavailable');
@@ -3117,7 +3120,7 @@ async function openWatchPlayerWindow() {
         fInfo.append(
           el('strong', 'ufc-fighter-card-name', fighter.fullName || fighter.name || 'Fighter'),
           el('span', 'ufc-fighter-card-record', fighter.record ? `Record: ${fighter.record}` : 'MMA Athlete'),
-          el('span', 'ufc-fighter-card-cta', 'View Fighter Profile →')
+          el('span', 'ufc-fighter-card-cta', 'View Fighter Profile â†’')
         );
         fCard.append(fInfo);
         if (fighter.id) {
@@ -3140,7 +3143,7 @@ async function openWatchPlayerWindow() {
     const key = `${game.league}:${game.id}`;
     const cached = state.probabilityCache.get(key);
     if (!forceRefresh && cached) { paintWinProbability(game, cached); return; }
-    els.probabilityBody.replaceChildren(el('div', 'empty', 'Loading ESPN win probability…'));
+    els.probabilityBody.replaceChildren(el('div', 'empty', 'Loading ESPN win probabilityâ€¦'));
     try {
       const result = await window.widget.fetchWinProbability(game.league, game.eventId || game.id);
       state.probabilityCache.set(key, result || { ok: false, error: 'No probability data.' });
@@ -3187,7 +3190,7 @@ async function openWatchPlayerWindow() {
     const line=document.createElementNS('http://www.w3.org/2000/svg','polyline'); line.setAttribute('points',points); line.setAttribute('class','probability-line'); svg.append(line);
     const last=result.points[result.points.length-1]; const cx=width-pad,cy=height-pad-(last.home/100)*(height-pad*2); const circle=document.createElementNS('http://www.w3.org/2000/svg','circle'); circle.setAttribute('cx',cx);circle.setAttribute('cy',cy);circle.setAttribute('r','6');circle.setAttribute('class','probability-point');svg.append(circle);
     chartWrap.append(svg);
-    const note=el('p','probability-footnote','Percentages are from ESPN’s published game probability feed. A line is shown only when ESPN supplies historical updates; no in-house prediction is substituted.');
+    const note=el('p','probability-footnote','Percentages are from ESPNâ€™s published game probability feed. A line is shown only when ESPN supplies historical updates; no in-house prediction is substituted.');
     els.probabilityBody.append(header,summary,chartWrap,note);
   }
 
@@ -3265,9 +3268,9 @@ if (state.shotChartSignature.get(cachedShotKey) !== cachedShotSignature) {
 
     els.refreshStatsBtn.classList.add('spin');
     if (!state.summaryCache.has(cacheKey)) {
-      els.statsBody.replaceChildren(el('div', 'empty', 'Loading player stats & box score…'));
-      els.shotsBody.replaceChildren(el('div', 'empty', 'Loading shot chart…'));
-      els.pbpBody.replaceChildren(el('div', 'empty', 'Loading play-by-play…'));
+      els.statsBody.replaceChildren(el('div', 'empty', 'Loading player stats & box scoreâ€¦'));
+      els.shotsBody.replaceChildren(el('div', 'empty', 'Loading shot chartâ€¦'));
+      els.pbpBody.replaceChildren(el('div', 'empty', 'Loading play-by-playâ€¦'));
     }
 
     try {
@@ -3356,7 +3359,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function getRosterSeasonValue(player, aliases) {
     const season = player && player.seasonStats;
-    if (!season || !Array.isArray(season.labels) || !Array.isArray(season.values)) return '—';
+    if (!season || !Array.isArray(season.labels) || !Array.isArray(season.values)) return 'â€”';
     const normalize = (value) => String(value || '').toUpperCase().replace(/[^A-Z0-9%]/g, '');
     const wanted = aliases.map(normalize);
     let index = season.labels.findIndex((label) => wanted.includes(normalize(label)));
@@ -3366,7 +3369,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         return wanted.some((alias) => alias.length > 2 && (labelKey.startsWith(alias) || labelKey.endsWith(alias)));
       });
     }
-    if (index < 0 || season.values[index] === undefined || season.values[index] === null || season.values[index] === '') return '—';
+    if (index < 0 || season.values[index] === undefined || season.values[index] === null || season.values[index] === '') return 'â€”';
     return String(season.values[index]);
   }
 
@@ -3388,11 +3391,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const seasonLabels = roster.map((player) => player.seasonStats && player.seasonStats.seasonLabel).filter(Boolean);
     const seasonLabel = seasonLabels[0] || 'Current season';
 
-    els.statsBody.append(el('div', 'stat-group-title', `${team.name} · ${seasonLabel} PLAYER STATS`));
+    els.statsBody.append(el('div', 'stat-group-title', `${team.name} Â· ${seasonLabel} PLAYER STATS`));
     const hint = el('div', 'stat-scroll-hint');
     hint.append(
       el('span', '', hasStats ? 'SEASON STATS' : 'ROSTER'),
-      el('span', '', 'Swipe sideways for all stats  ↔')
+      el('span', '', 'Swipe sideways for all stats  â†”')
     );
     els.statsBody.append(hint);
 
@@ -3444,7 +3447,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const tbody = el('tbody');
     for (const player of roster) {
       const row = el('tr', player.id ? 'clickable-row pregame-season-row' : 'pregame-season-row');
-      row.title = `${player.fullName || player.name || 'Player'} · ${player.position || 'Player'} · ${player.experience || 'Experience unavailable'} · ${player.college || 'College unavailable'} â€” click for career stats`;
+      row.title = `${player.fullName || player.name || 'Player'} Â· ${player.position || 'Player'} Â· ${player.experience || 'Experience unavailable'} Â· ${player.college || 'College unavailable'} Ã¢â‚¬â€ click for career stats`;
       if (player.id) row.onclick = () => openPlayerModal(game.league, player.id, player.fullName || player.name);
 
       const nameCell = el('td', 'boxscore-player-cell pregame-player-cell');
@@ -3465,7 +3468,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const nameLine = el('span', 'boxscore-player-name pregame-player-name', formatPregameRosterName(player));
       nameLine.title = player.fullName || player.name || 'Player';
       if (player.jersey) nameLine.append(el('span', 'boxscore-jersey', '#' + player.jersey));
-      const meta = [player.position, player.experience, player.college].filter(Boolean).join(' · ') || 'Player';
+      const meta = [player.position, player.experience, player.college].filter(Boolean).join(' Â· ') || 'Player';
       identity.append(nameLine, el('span', 'boxscore-player-meta pregame-player-meta', meta));
       nameCell.append(identity);
       row.append(nameCell);
@@ -3486,41 +3489,228 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderPregameFootballRoster(game, team, roster) {
-    els.statsBody.append(el('div', 'stat-group-title', `${team.name} Roster — Tap a player for career stats`));
-    const wrap = el('div', 'stat-table-wrap');
-    const table = el('table', 'stat-table roster-table');
+    const section = el(
+      'section',
+      'pregame-football-roster'
+    );
+
+    section.append(
+      el(
+        'div',
+        'stat-group-title',
+        `TEAM ROSTER (${roster.length})`
+      )
+    );
+
+    const seasonLabels = roster
+      .map((player) =>
+        player &&
+        player.seasonStats &&
+        player.seasonStats.seasonLabel
+      )
+      .filter(Boolean);
+
+    const seasonLabel =
+      seasonLabels[0] ||
+      'Regular Season';
+
+    section.append(
+      el(
+        'div',
+        'pregame-football-roster-subtitle',
+        `${seasonLabel} · Games played`
+      )
+    );
+
+    const wrap = el(
+      'div',
+      'stat-table-wrap pregame-football-roster-wrap'
+    );
+
+    const table = el(
+      'table',
+      'stat-table pregame-football-roster-table'
+    );
+
+    const colgroup = el('colgroup');
+
+    const playerCol = el('col');
+    playerCol.style.width = '58%';
+
+    const positionCol = el('col');
+    positionCol.style.width = '24%';
+
+    const gpCol = el('col');
+    gpCol.style.width = '18%';
+
+    colgroup.append(
+      playerCol,
+      positionCol,
+      gpCol
+    );
+
+    table.append(colgroup);
+
     const thead = el('thead');
-    const htr = el('tr');
-    for (const heading of ['PLAYER', 'EXP', 'COLLEGE']) htr.append(el('th', '', heading));
-    thead.append(htr);
+    const headerRow = el('tr');
+
+    headerRow.append(
+      el('th', '', 'PLAYER'),
+      el('th', '', 'POSITION'),
+      el('th', '', 'GP')
+    );
+
+    thead.append(headerRow);
     table.append(thead);
+
     const tbody = el('tbody');
+
     for (const player of roster) {
-      const row = el('tr', 'clickable-row roster-player-row');
-      row.title = 'Click to view career stats';
-      row.onclick = () => openPlayerModal(game.league, player.id, player.fullName || player.name);
-      const nameCell = el('td', 'roster-player-cell');
+      const playerName =
+        player.fullName ||
+        player.name ||
+        'Player';
+
+      const row = el(
+        'tr',
+        player.id
+          ? 'clickable-row pregame-football-roster-row'
+          : 'pregame-football-roster-row'
+      );
+
+      if (player.id) {
+        row.title = `View ${playerName}'s career stats`;
+
+        row.onclick = () => {
+          openPlayerModal(
+            game.league,
+            player.id,
+            playerName
+          );
+        };
+      }
+
+      // ------------------------------------------------------
+      // PLAYER
+      // ------------------------------------------------------
+
+      const playerCell = el(
+        'td',
+        'pregame-football-player-cell'
+      );
+
       if (player.headshot) {
-        const image = el('img', 'roster-headshot');
+        const image = el(
+          'img',
+          'pregame-football-headshot'
+        );
+
         image.src = player.headshot;
         image.alt = '';
         image.loading = 'lazy';
         image.referrerPolicy = 'no-referrer';
-        image.addEventListener('error', () => image.remove());
-        nameCell.append(image);
+
+        image.addEventListener(
+          'error',
+          () => image.remove(),
+          { once: true }
+        );
+
+        playerCell.append(image);
       } else {
-        nameCell.append(el('span', 'roster-headshot roster-headshot-placeholder', ''));
+        playerCell.append(
+          el(
+            'span',
+            'pregame-football-headshot pregame-football-headshot-placeholder',
+            ''
+          )
+        );
       }
-      const identity = el('span', 'roster-player-identity');
-      identity.append(el('span', 'roster-player-name', player.name || player.fullName || 'Player'));
-      identity.append(el('span', 'roster-player-meta', [player.position, player.height, player.weight].filter(Boolean).join(' · ') || 'Player'));
-      nameCell.append(identity);
-      row.append(nameCell, el('td', 'roster-detail', player.experience || '—'), el('td', 'roster-detail', player.college || '—'));
+
+      const identity = el(
+        'span',
+        'pregame-football-player-identity'
+      );
+
+      const nameLine = el(
+        'strong',
+        'pregame-football-player-name',
+        playerName +
+          (
+            player.jersey
+              ? ` #${player.jersey}`
+              : ''
+          )
+      );
+
+      const metaParts = [
+        player.experience,
+        player.college
+      ].filter(Boolean);
+
+      const metaLine = el(
+        'span',
+        'pregame-football-player-meta',
+        metaParts.length
+          ? metaParts.join(' | ')
+          : 'Player information unavailable'
+      );
+
+      identity.append(
+        nameLine,
+        metaLine
+      );
+
+      playerCell.append(identity);
+      row.append(playerCell);
+
+      // ------------------------------------------------------
+      // POSITION
+      // ------------------------------------------------------
+
+      row.append(
+        el(
+          'td',
+          'pregame-football-position',
+          player.position || '—'
+        )
+      );
+
+      // ------------------------------------------------------
+      // GAMES PLAYED
+      // ------------------------------------------------------
+
+      const gamesPlayed = getRosterSeasonValue(
+        player,
+        [
+          'GP',
+          'G',
+          'GAMES',
+          'GAMESPLAYED',
+          'APP',
+          'APPS',
+          'APPEARANCES',
+          'MATCHES',
+          'MATCHESPLAYED'
+        ]
+      );
+
+      row.append(
+        el(
+          'td',
+          'pregame-football-gp',
+          gamesPlayed
+        )
+      );
+
       tbody.append(row);
     }
+
     table.append(tbody);
     wrap.append(table);
-    els.statsBody.append(wrap);
+    section.append(wrap);
+
+    els.statsBody.append(section);
   }
 
   async function renderPreGameOrFallback(game, reason) {
@@ -3601,15 +3791,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.statsBody.append(el('div', 'stat-group-title', 'Season / Matchup Leaders (Tap for career stats)'));
       for (const leader of leaders) {
         const row = el('div', 'setting-row clickable-row');
-        row.append(el('span', '', `${leader.name} ${leader.position ? '(' + leader.position + ')' : ''} · ${leader.category}`), el('strong', '', leader.displayValue));
+        row.append(el('span', '', `${leader.name} ${leader.position ? '(' + leader.position + ')' : ''} Â· ${leader.category}`), el('strong', '', leader.displayValue));
         if (leader.id) row.onclick = () => openPlayerModal(game.league, leader.id, leader.name);
         els.statsBody.append(row);
       }
     }
 
     if (activeTeamObj && activeTeamObj.id) {
-      els.statsBody.append(el('div', 'settings-hint pregame-roster-loading', `Loading ${activeTeamObj.name} roster and season stats…`));
-      const roster = await getTeamRoster(game.league, activeTeamObj.id);
+      els.statsBody.append(el('div', 'settings-hint pregame-roster-loading', `Loading ${activeTeamObj.name} roster and season statsâ€¦`));
+      const roster = await getTeamRoster(
+        game.league,
+        activeTeamObj.id,
+        activeTeamObj
+      );
       els.statsBody.querySelector('.pregame-roster-loading')?.remove();
       if (roster.length) {
         if (['NBA', 'CBB'].includes(String(game.league || '').toUpperCase())) {
@@ -3738,7 +3932,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const section = el('section', 'boxscore-injury-section');
     section.append(
-      el('div', 'stat-group-title', `${activeTeamObj.name || activeTeamObj.abbr} · INJURY REPORT (${injuries.length})`)
+      el('div', 'stat-group-title', `${activeTeamObj.name || activeTeamObj.abbr} Â· INJURY REPORT (${injuries.length})`)
     );
 
     if (!injuries.length) {
@@ -3809,7 +4003,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
       statusTd.append(statusSpan);
 
-      const detailTd = el('td', 'injury-detail-cell', item.detail || '—');
+      const detailTd = el('td', 'injury-detail-cell', item.detail || 'â€”');
       detailTd.style.whiteSpace = 'normal';
       detailTd.style.minWidth = '120px';
       tr.append(playerTd, statusTd, detailTd);
@@ -3853,8 +4047,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         if (!metrics.has(key)) {
           metrics.set(key, {
             label,
-            away: '—',
-            home: '—'
+            away: 'â€”',
+            home: 'â€”'
           });
         }
 
@@ -3862,7 +4056,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         metrics.get(key)[entry.side] =
           value !== null && value !== undefined && String(value).trim() !== ''
             ? String(value)
-            : '—';
+            : 'â€”';
       }
     }
 
@@ -3917,15 +4111,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const list = el('div', 'soccer-timeline-list');
       for (const ev of keyEvents) {
         const row = el('div', `soccer-event-row ${ev.teamAbbr === game.home.abbr ? 'home' : 'away'} kind-${ev.kind}`);
-        const badgeIcon = ev.kind === 'goal' ? '⚽'
-          : ev.kind === 'penalty-goal' ? '⚽ (P)'
-          : ev.kind === 'own-goal' ? '⚽ (OG)'
-          : ev.kind === 'yellow-card' ? '🟨'
-          : ev.kind === 'red-card' ? '🟥'
-          : ev.kind === 'sub' ? '🔄'
-          : ev.kind === 'var' ? '📺 VAR'
-          : '•';
-        const time = el('span', 'soccer-event-clock', ev.clock || '—');
+        const badgeIcon = ev.kind === 'goal' ? 'âš½'
+          : ev.kind === 'penalty-goal' ? 'âš½ (P)'
+          : ev.kind === 'own-goal' ? 'âš½ (OG)'
+          : ev.kind === 'yellow-card' ? 'ðŸŸ¨'
+          : ev.kind === 'red-card' ? 'ðŸŸ¥'
+          : ev.kind === 'sub' ? 'ðŸ”„'
+          : ev.kind === 'var' ? 'ðŸ“º VAR'
+          : 'â€¢';
+        const time = el('span', 'soccer-event-clock', ev.clock || 'â€”');
         const icon = el('span', 'soccer-event-icon', badgeIcon);
         const teamTag = el('span', 'soccer-event-team', ev.teamAbbr || '');
         const copy = el('div', 'soccer-event-copy');
@@ -3947,7 +4141,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const activeLineup = soccer.lineups && soccer.lineups[state.activeStatsTeam];
     if (activeLineup && (activeLineup.starters?.length || activeLineup.bench?.length)) {
       const lineupSection = el('section', 'soccer-lineup-section');
-      const formationText = activeLineup.formation ? ` · FORMATION ${activeLineup.formation}` : '';
+      const formationText = activeLineup.formation ? ` Â· FORMATION ${activeLineup.formation}` : '';
       lineupSection.append(el('div', 'stat-group-title', `${state.activeStatsTeam} LINEUP${formationText}`));
 
       const buildSoccerPlayerChip = (p, isStarter) => {
@@ -3963,7 +4157,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           img.onerror = () => img.remove();
           item.append(img);
         } else {
-          item.append(el('span', 'soccer-player-num', p.jersey ? `#${p.jersey}` : '•'));
+          item.append(el('span', 'soccer-player-num', p.jersey ? `#${p.jersey}` : 'â€¢'));
         }
         item.append(
           el('strong', 'soccer-player-name', `${p.jersey ? '#' + p.jersey + ' ' : ''}${p.name}`),
@@ -4715,7 +4909,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         for (const stat of teamData.teamStats) {
           const item = el('div', 'boxscore-team-stat');
           item.append(
-            el('strong', 'boxscore-team-stat-value', stat.value || '—'),
+            el('strong', 'boxscore-team-stat-value', stat.value || 'â€”'),
             el('span', 'boxscore-team-stat-label', stat.label || 'STAT')
           );
           track.append(item);
@@ -4730,7 +4924,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           const scrollHint = el('div', 'stat-scroll-hint');
           scrollHint.append(
             el('span', '', 'PLAYER STATS'),
-            el('span', '', 'Swipe or scroll sideways for every stat  ↔')
+            el('span', '', 'Swipe or scroll sideways for every stat  â†”')
           );
           els.statsBody.append(scrollHint);
         }
@@ -4888,7 +5082,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             nameLine.append(onCourtDot);
           }
           identity.append(nameLine);
-          identity.append(el('span', 'boxscore-player-meta', [p.position].filter(Boolean).join(' · ') || 'Player'));
+          identity.append(el('span', 'boxscore-player-meta', [p.position].filter(Boolean).join(' Â· ') || 'Player'));
           nameTd.append(identity);
           tr.append(nameTd);
 
@@ -5136,10 +5330,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const playerName = el('div', 'shot-detail-player', name);
       playerName.title = name;
       const meta = [shot.teamAbbr, shot.period ? periodLabel(shot.period) : '', shot.clock]
-        .filter(Boolean).join(' · ');
+        .filter(Boolean).join(' Â· ');
       copy.append(playerName, el('div', 'shot-detail-meta', meta || 'Shot attempt'));
 
-      const resultText = shot.made ? `MADE · ${shot.pointsAttempted || 2}PT` : `MISSED · ${shot.pointsAttempted || 2}PT`;
+      const resultText = shot.made ? `MADE Â· ${shot.pointsAttempted || 2}PT` : `MISSED Â· ${shot.pointsAttempted || 2}PT`;
       const result = el('span', 'shot-detail-result ' + (shot.made ? 'made' : 'miss'), resultText);
       const description = el('div', 'shot-detail-description', shot.text || resultText);
       shotDetail.append(portrait, copy, result, description);
@@ -5215,7 +5409,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
 
       const resultLabel = s.made ? `Made ${s.pointsAttempted || 2}-point shot` : `Missed ${s.pointsAttempted || 2}-point shot`;
-      const desc = `${s.shooterName || s.teamAbbr || 'Unknown shooter'} · ${resultLabel}`;
+      const desc = `${s.shooterName || s.teamAbbr || 'Unknown shooter'} Â· ${resultLabel}`;
       gNode.setAttribute('tabindex', '0');
       gNode.setAttribute('role', 'button');
       gNode.setAttribute('aria-label', desc);
@@ -5241,7 +5435,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     const legend = el('div', 'shot-legend');
-    legend.innerHTML = `<span class="legend-made">● Made (${makes})</span><span class="legend-miss">✕ Missed (${total - makes})</span>`;
+    legend.innerHTML = `<span class="legend-made">â— Made (${makes})</span><span class="legend-miss">âœ• Missed (${total - makes})</span>`;
 
     els.shotsBody.append(shotDetail, svg, legend);
 
@@ -5370,7 +5564,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     for (const dr of drives.slice().reverse()) {
       const card = el('div', 'pbp-row' + (dr.isScore ? ' scoring' : ''));
       card.append(
-        el('div', 'pbp-meta', `${dr.teamAbbr} · ${dr.result}`),
+        el('div', 'pbp-meta', `${dr.teamAbbr} Â· ${dr.result}`),
         el('div', 'pbp-text', dr.description || `${dr.plays.length} plays`)
       );
       els.shotsBody.append(card);
@@ -5411,7 +5605,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const plays = state.pbpScoringOnly ? dr.plays.filter((p) => p.scoring) : dr.plays.slice().reverse();
         if (!plays.length) continue;
         const grp = el('div', 'settings-group');
-        const hdr = el('div', 'stat-group-title', `${dr.teamAbbr ? dr.teamAbbr + ' · ' : ''}${dr.result || 'Drive'} ${dr.description ? '(' + dr.description + ')' : ''}`);
+        const hdr = el('div', 'stat-group-title', `${dr.teamAbbr ? dr.teamAbbr + ' Â· ' : ''}${dr.result || 'Drive'} ${dr.description ? '(' + dr.description + ')' : ''}`);
         hdr.style.marginTop = '0';
         grp.append(hdr);
         for (const p of plays) grp.append(buildPlayRow(p, game));
@@ -5434,7 +5628,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const row = el('div', 'pbp-row' + (p.scoring ? ' scoring' : ''));
     const meta = el('div', 'pbp-meta');
     const per = p.period ? periodLabel(p.period) : '';
-    meta.textContent = [per, p.clock, p.teamAbbr].filter(Boolean).join(' · ');
+    meta.textContent = [per, p.clock, p.teamAbbr].filter(Boolean).join(' Â· ');
     const txt = el('div', 'pbp-text', p.text);
     row.append(meta, txt);
     if (p.awayScore !== null && p.homeScore !== null && p.scoring) {
@@ -5453,7 +5647,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     syncSearchBarVisibility();
     els.playerModal.setAttribute('aria-hidden', 'false');
     els.playerModalTitle.textContent = fallbackName || 'Player Career Stats';
-    els.playerModalBody.replaceChildren(el('div', 'empty', 'Loading full career history since draft year from ESPN…'));
+    els.playerModalBody.replaceChildren(el('div', 'empty', 'Loading full career history since draft year from ESPNâ€¦'));
 
     const key = league + ':' + athleteId;
     let profile = state.playerCache.get(key);
@@ -5983,13 +6177,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const info = el('div', 'player-bio-info');
     info.append(
       el('div', 'player-bio-name', `${m.name || 'Player'} ${m.jersey ? '#' + m.jersey : ''}`),
-      el('div', 'player-bio-sub', [m.team, m.position, m.heightWeight, m.age].filter(Boolean).join(' · '))
+      el('div', 'player-bio-sub', [m.team, m.position, m.heightWeight, m.age].filter(Boolean).join(' Â· '))
     );
     const draftLine = [
       m.draft ? `Draft: ${m.draft}` : '',
       m.college ? `College: ${m.college}` : '',
       m.experience ? `Exp: ${m.experience}` : ''
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join(' Â· ');
     if (draftLine) {
       info.append(el('div', 'player-bio-draft', draftLine));
     }
@@ -6205,7 +6399,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const pending = LEAGUES.filter((league) => !state.teamDirectoryLoaded[league]);
     if (!pending.length) return;
     state.teamDirectoryLoading = true;
-    if (els.favoriteDirectoryCount) els.favoriteDirectoryCount.textContent = 'Loading full team directories…';
+    if (els.favoriteDirectoryCount) els.favoriteDirectoryCount.textContent = 'Loading full team directoriesâ€¦';
     try {
       await Promise.all(pending.map(async (league) => {
         try {
@@ -6267,8 +6461,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.favoriteDirectoryCount) {
       const total = LEAGUES.reduce((sum, league) => sum + (state.teamDirectories[league] || []).length, 0);
       els.favoriteDirectoryCount.textContent = total
-        ? `${filtered.length.toLocaleString()} shown · ${total.toLocaleString()} teams`
-        : (state.teamDirectoryLoading ? 'Loading teams…' : 'Team directory unavailable');
+        ? `${filtered.length.toLocaleString()} shown Â· ${total.toLocaleString()} teams`
+        : (state.teamDirectoryLoading ? 'Loading teamsâ€¦' : 'Team directory unavailable');
     }
 
     if (!filtered.length) {
@@ -6277,7 +6471,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     for (const team of filtered) {
-      const abbr = team.abbr || team.abbreviation || '—';
+      const abbr = team.abbr || team.abbreviation || 'â€”';
       const fav = isTeamFav(team.league, abbr);
       const chip = el('button', `team-picker-item${fav ? ' active' : ''}`);
       chip.type = 'button';
@@ -6286,8 +6480,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       chip.append(createTeamLogoFrame(team, team.league, 'team-picker-logo', 'team-picker-logo-frame'));
       const meta = el('span', 'team-picker-meta');
       meta.append(el('span', 'team-picker-name', team.name || team.fullName || abbr));
-      meta.append(el('span', 'team-picker-sub', `${team.league} · ${abbr}${team.location && team.location !== team.name ? ' · ' + team.location : ''}`));
-      chip.append(meta, el('span', 'team-picker-star', fav ? '★' : '☆'));
+      meta.append(el('span', 'team-picker-sub', `${team.league} Â· ${abbr}${team.location && team.location !== team.name ? ' Â· ' + team.location : ''}`));
+      chip.append(meta, el('span', 'team-picker-star', fav ? 'â˜…' : 'â˜†'));
       chip.onclick = () => toggleFavoriteTeam(team.league, abbr);
       els.teamChipGrid.append(chip);
     }
@@ -6352,8 +6546,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function teamRecord(row) {
-    const wins = row.wins || '—';
-    const losses = row.losses || '—';
+    const wins = row.wins || 'â€”';
+    const losses = row.losses || 'â€”';
     return `${wins}-${losses}${row.ties && row.ties !== '0' ? `-${row.ties}` : ''}`;
   }
 
@@ -6369,14 +6563,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const explicitSeed = Number(row.playoffSeed || row.rank || 0);
     const rank = explicitSeed > 0 ? explicitSeed : index + 1;
     if (league === 'NBA') {
-      if (rank <= 6) return { label: 'PLAYOFF · TOP 6', kind: 'playoff' };
+      if (rank <= 6) return { label: 'PLAYOFF Â· TOP 6', kind: 'playoff' };
       if (rank <= 10) return { label: 'PLAY-IN', kind: 'playin' };
       return { label: '', kind: 'outside' };
     }
     if (league === 'NFL') {
       if (/\b(north|south|east|west)\b/i.test(groupName || '')) {
         return index === 0
-          ? { label: 'DIV LEADER · PLAYOFF', kind: 'playoff' }
+          ? { label: 'DIV LEADER Â· PLAYOFF', kind: 'playoff' }
           : { label: '', kind: 'outside' };
       }
       if (rank <= 7) return { label: 'PLAYOFF SEED', kind: 'playoff' };
@@ -6450,7 +6644,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (isHighlighted && status.label) {
         identity.append(el('span', `standing-playoff-pill pill-${status.kind}`, status.label));
       }
-      line.append(identity, el('span', 'standing-record', teamRecord(row)), el('span', 'standing-pct', row.pct || '—'), el('span', 'standing-gb', row.gb || '—'));
+      line.append(identity, el('span', 'standing-record', teamRecord(row)), el('span', 'standing-pct', row.pct || 'â€”'), el('span', 'standing-gb', row.gb || 'â€”'));
       if (row.id && league !== 'UFC') line.onclick = () => openTeamCenter(league, row.id, { ...row, league });
       table.append(line);
     });
@@ -6460,7 +6654,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function ufcDivisionGroupCard(group) {
     const card = el('section', 'standings-group ufc-rankings-group');
-    const boardLabel = group.boardLabel ? ` · ${group.boardLabel}` : '';
+    const boardLabel = group.boardLabel ? ` Â· ${group.boardLabel}` : '';
     card.append(el('h2', 'standings-group-title', (group.name || 'Weight Class') + boardLabel));
 
     const hasRecords = group.hasRecords !== false;
@@ -6528,10 +6722,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       line.append(rkBadge, identity);
 
       if (hasRecords) {
-        line.append(el('span', 'standing-record', fighter.recordSummary || '—'));
+        line.append(el('span', 'standing-record', fighter.recordSummary || 'â€”'));
       }
 
-      line.append(el('span', 'standing-gb', fighter.trend || '—'));
+      line.append(el('span', 'standing-gb', fighter.trend || 'â€”'));
 
       if (fighter.profileUrl) {
         line.title = `Open ${fighter.name}'s UFC athlete page`;
@@ -6562,7 +6756,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (!els.standingsContent) return;
 
-    els.standingsContent.replaceChildren(el('div', 'empty', league === 'UFC' ? 'Loading current UFC Media Panel and Meta rankings…' : 'Loading standings from ESPN…'));
+    els.standingsContent.replaceChildren(el('div', 'empty', league === 'UFC' ? 'Loading current UFC Media Panel and Meta rankingsâ€¦' : 'Loading standings from ESPNâ€¦'));
     const result = await getStandings(league, forceRefresh);
     if (!result || !result.ok || !result.standings || !result.standings.groups?.length) {
       els.standingsContent.replaceChildren(el('div', 'empty', result?.error || 'Standings are not available for this competition.'));
@@ -6575,7 +6769,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
       if (standingsSubtitle) {
         standingsSubtitle.textContent =
-          `Media Panel P4P: ${dates.mediaP4P || '—'} · Meta divisions: ${dates.metaDivisions || '—'} · Source: UFC.com via UFCalendar`;
+          `Media Panel P4P: ${dates.mediaP4P || 'â€”'} Â· Meta divisions: ${dates.metaDivisions || 'â€”'} Â· Source: UFC.com via UFCalendar`;
       }
 
       const grid = el('div', 'ufc-divisions-grid');
@@ -6591,18 +6785,18 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const legend = el('div', 'standings-playoff-legend');
     if (league === 'NBA') {
       legend.append(
-        el('span', 'legend-item playoff', '● Top 6: Playoff Spot'),
-        el('span', 'legend-item playin', '● Seeds 7–10: Play-In Tournament')
+        el('span', 'legend-item playoff', 'â— Top 6: Playoff Spot'),
+        el('span', 'legend-item playin', 'â— Seeds 7â€“10: Play-In Tournament')
       );
     } else if (league === 'NFL') {
-      legend.append(el('span', 'legend-item playoff', '● Division Leader / Playoff Position'));
+      legend.append(el('span', 'legend-item playoff', 'â— Division Leader / Playoff Position'));
     } else if (league === 'MLB') {
-      legend.append(el('span', 'legend-item playoff', '● Division Leader / Playoff Seed'));
+      legend.append(el('span', 'legend-item playoff', 'â— Division Leader / Playoff Seed'));
     } else if (league === 'SOCCER') {
       legend.append(
-        el('span', 'legend-item playoff', '● Top 4: Champions League (UCL)'),
-        el('span', 'legend-item playin', '● 5th: Europa League (UEL)'),
-        el('span', 'legend-item relegation', '● 18th–20th: Relegation')
+        el('span', 'legend-item playoff', 'â— Top 4: Champions League (UCL)'),
+        el('span', 'legend-item playin', 'â— 5th: Europa League (UEL)'),
+        el('span', 'legend-item relegation', 'â— 18thâ€“20th: Relegation')
       );
     }
 
@@ -6659,7 +6853,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.statsHero) {
       els.statsHero.replaceChildren(
-        el('div', 'empty', 'SPORTS STREAMS · LIVE CATALOG TEST')
+        el('div', 'empty', 'SPORTS STREAMS Â· LIVE CATALOG TEST')
       );
     }
 
@@ -6691,7 +6885,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.featuredGame.replaceChildren();
     const heading = el('div', 'featured-heading');
     const headingText = isPinned
-      ? (game.state === 'in' ? 'PINNED · LIVE NOW' : 'PINNED GAME')
+      ? (game.state === 'in' ? 'PINNED Â· LIVE NOW' : 'PINNED GAME')
       : (game.state === 'in' ? 'LIVE NOW' : game.state === 'pre' ? 'UPCOMING MATCHUP' : 'FEATURED RESULT');
     heading.append(el('span', 'featured-live-dot' + (isPinned ? ' featured-pinned-dot' : '')), el('span', '', headingText));
     if (game.boutClass) heading.append(el('span', 'featured-meta', game.boutClass));
@@ -6784,7 +6978,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function playerInitials(name) {
     const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-    return parts.slice(0, 2).map((part) => Array.from(part)[0].toUpperCase()).join('') || '•';
+    return parts.slice(0, 2).map((part) => Array.from(part)[0].toUpperCase()).join('') || 'â€¢';
   }
 
   function buildRightRailPlayerCard(leader, game, metricLabel, teamLabel) {
@@ -6798,8 +6992,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     } else card.append(initials);
     const copy = el('div', 'right-player-copy');
     const fullName = el('strong', 'right-player-fullname', leader.fullName || leader.name); fullName.title = leader.fullName || leader.name;
-    const details = [teamLabel || leader.team || '', leader.position || ''].filter(Boolean).join(' · ');
-    const metric = `${metricLabel || leader.category || 'LEADER'} · ${leader.displayValue || leader.value || 'â€”'}`;
+    const details = [teamLabel || leader.team || '', leader.position || ''].filter(Boolean).join(' Â· ');
+    const metric = `${metricLabel || leader.category || 'LEADER'} Â· ${leader.displayValue || leader.value || 'Ã¢â‚¬â€'}`;
     copy.append(fullName, el('span', 'right-player-meta', [details, metric].filter(Boolean).join('  |  '))); card.append(copy);
     if (leader.id && game?.league) {
       card.tabIndex = 0; card.setAttribute('role', 'button');
@@ -6910,7 +7104,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       usedLabels.add(key);
       const homeStat = homeLookup.get(key) || homeStats[index];
       if (!homeStat) continue;
-      rows.push({ label, away: awayStat.value || '—', home: homeStat.value || '—' });
+      rows.push({ label, away: awayStat.value || 'â€”', home: homeStat.value || 'â€”' });
       if (rows.length >= 6) break;
     }
 
@@ -6951,7 +7145,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const cacheKey = `${game.league}:${game.id}`;
     const summary = state.summaryCache.get(cacheKey) || null;
     if (els.rightRailStatus) els.rightRailStatus.textContent = game.state === 'in' ? 'LIVE' : game.state === 'post' ? 'FINAL' : 'UPCOMING';
-    if (els.rightComparisonTitle) els.rightComparisonTitle.textContent = `${game.away.abbr || 'AWAY'} · ${game.home.abbr || 'HOME'}`;
+    if (els.rightComparisonTitle) els.rightComparisonTitle.textContent = `${game.away.abbr || 'AWAY'} Â· ${game.home.abbr || 'HOME'}`;
     renderRightRailPlayers(game, summary);
     renderRightTeamComparison(game, summary);
 
@@ -7529,3 +7723,5 @@ document.addEventListener(
 
   init();
 })();
+
+

@@ -1,4 +1,4 @@
-/* ------------------------------------------------------------------ */
+﻿/* ------------------------------------------------------------------ */
 /* Tokens                                                              */
 /* The theme is always resolved to data-theme="dark" | "light" by      */
 /* renderer.js ("System Auto" follows the OS), so each palette lives   */
@@ -2266,7 +2266,7 @@ body.hide-leaders .card-leaders,
 
 
 /* ================================================================
-   GLASS SCORES — FINAL FULLSCREEN HOME SCREEN
+   GLASS SCORES Ã¢â‚¬â€ FINAL FULLSCREEN HOME SCREEN
    ================================================================ */
 
 /*
@@ -2297,14 +2297,14 @@ body {
 
 
 /* ------------------------------------------------
-   VERY WIDE FULLSCREEN — DON'T LET CONTENT FLOAT
+   VERY WIDE FULLSCREEN Ã¢â‚¬â€ DON'T LET CONTENT FLOAT
    ------------------------------------------------ */
 
 
 
 
 /* ================================================================
-   GLASS SCORES — FINAL FULLSCREEN HOME SCREEN
+   GLASS SCORES Ã¢â‚¬â€ FINAL FULLSCREEN HOME SCREEN
    ================================================================ */
 
 /*
@@ -2335,7 +2335,7 @@ body {
 
 
 /* ------------------------------------------------
-   VERY WIDE FULLSCREEN — DON'T LET CONTENT FLOAT
+   VERY WIDE FULLSCREEN Ã¢â‚¬â€ DON'T LET CONTENT FLOAT
    ------------------------------------------------ */
 
 
@@ -3630,7 +3630,7 @@ body:not(.game-detail-open) #list {
 
 
 /* ------------------------------------------------------------------
-   Compact 380–420px widget layout (application fullscreen removed)
+   Compact 380Ã¢â‚¬â€œ420px widget layout (application fullscreen removed)
    ------------------------------------------------------------------ */
 #statsDrawer .detail-tabs {
   display: grid !important;
@@ -3839,7 +3839,7 @@ body:not(.game-detail-open) #list {
 }
 
 /* Compact game box score: readable player column + horizontally accessible stats.
-   No stat column is clipped; users can swipe/scroll to every value on 380–420px windows. */
+   No stat column is clipped; users can swipe/scroll to every value on 380Ã¢â‚¬â€œ420px windows. */
 #statsDrawer .compact-stat-scroll {
   display: block;
   width: 100%;
@@ -4289,7 +4289,7 @@ body.team-center-open .search-wrap { visibility:hidden; }
 
 
 /* ================================================================
-   Glass Scores expanded dashboard — responsive glass layout
+   Glass Scores expanded dashboard Ã¢â‚¬â€ responsive glass layout
    ================================================================ */
 .shell {
   display: flex;
@@ -9244,7 +9244,7 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
    Coordinated Open Match + Watch button treatment
    ========================================================== */
 
-/* OPEN MATCH — refined secondary glass action */
+/* OPEN MATCH Ã¢â‚¬â€ refined secondary glass action */
 .stats-pill-hint.open-match-pill,
 .featured-open {
   box-sizing: border-box;
@@ -9309,7 +9309,7 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
   transform: translateY(-1px);
 }
 
-/* WATCH — prominent live-play action */
+/* WATCH Ã¢â‚¬â€ prominent live-play action */
 .game-watch-btn,
 .featured-watch {
   box-sizing: border-box;
@@ -9545,11 +9545,11 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
 
    Example:
 
-   ───────────── NBA ─────────────
+   Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ NBA Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
    [ NBA GAME ] [ NBA GAME ]
 
-   ───────────── NFL ─────────────
+   Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ NFL Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
    [ NFL GAME ] [ NFL GAME ]
 
@@ -9728,7 +9728,7 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
   }
 
   .pwa-web .mobile-sports-select-wrap::after {
-    content: '⌄';
+    content: 'Ã¢Å’â€ž';
     position: absolute;
     top: 50%;
     right: 14px;
@@ -10949,3 +10949,437 @@ html.pwa-installed body {
 }
 
 /* GLASS_SCORES_UFC_RANKINGS_NO_RECORDS_V1_END */
+
+
+/* Scores and Streams: search/future football roster layout */
+
+/* Scores and Streams: search/future football roster layout */
+
+.pregame-football-roster {
+  width: 100%;
+  min-width: 0;
+}
+
+.pregame-football-roster-subtitle {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.3;
+  margin: -2px 0 8px;
+}
+
+.pregame-football-roster-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  margin: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+}
+
+.pregame-football-roster-table {
+  width: 100%;
+  min-width: 680px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.pregame-football-roster-table thead th {
+  height: 30px;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--text);
+  background: rgba(255,255,255,.035);
+  border-bottom: 1px solid var(--card-border);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .03em;
+}
+
+.pregame-football-roster-table thead th:nth-child(2),
+.pregame-football-roster-table thead th:nth-child(3) {
+  text-align: center;
+}
+
+.pregame-football-roster-row {
+  min-height: 60px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.pregame-football-roster-row:last-child {
+  border-bottom: 0;
+}
+
+.pregame-football-roster-row:hover {
+  background: rgba(255,255,255,.035);
+}
+
+.pregame-football-roster-row td {
+  height: 58px;
+  padding: 6px 8px;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.pregame-football-player-cell {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left !important;
+}
+
+.pregame-football-headshot {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  background: rgba(255,255,255,.08);
+}
+
+.pregame-football-headshot-placeholder {
+  border: 1px solid var(--card-border);
+}
+
+.pregame-football-player-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pregame-football-player-name {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pregame-football-player-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pregame-football-position,
+.pregame-football-gp {
+  text-align: center !important;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.pregame-football-gp {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 1200px) {
+  .pregame-football-roster-table {
+    min-width: 0;
+  }
+
+  .pregame-football-headshot {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+  }
+
+  .pregame-football-player-name {
+    font-size: 13px;
+  }
+
+  .pregame-football-player-meta {
+    font-size: 10px;
+  }
+
+  .pregame-football-position,
+  .pregame-football-gp {
+    font-size: 12px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .pregame-football-roster-table thead th {
+    font-size: 10px;
+  }
+
+  .pregame-football-roster-row td {
+    height: 64px;
+  }
+
+  .pregame-football-headshot {
+    width: 46px;
+    height: 46px;
+    flex-basis: 46px;
+  }
+
+  .pregame-football-player-name {
+    font-size: 14px;
+  }
+
+  .pregame-football-player-meta {
+    font-size: 10px;
+  }
+}
+
+/* GLASS_SCORES_MOBILE_FEATURED_COMPACT_V1
+   Keep the Featured Game compact on phones while preserving
+   the larger desktop presentation. */
+
+@media (max-width: 640px) {
+
+  .featured-game {
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 10px 11px !important;
+    gap: 7px !important;
+    border-radius: 12px !important;
+  }
+
+  .featured-heading {
+    font-size: 8.5px !important;
+    line-height: 1.1 !important;
+    margin: 0 0 2px !important;
+  }
+
+  .featured-matchup {
+    min-height: 52px !important;
+    height: auto !important;
+    gap: 7px !important;
+  }
+
+  .featured-name {
+    font-size: 10px !important;
+    line-height: 1.1 !important;
+    font-weight: 800 !important;
+  }
+
+  .featured-score {
+    font-size: 22px !important;
+    line-height: 1 !important;
+    font-weight: 900 !important;
+  }
+
+  .featured-record,
+  .featured-status,
+  .featured-vs {
+    font-size: 8.5px !important;
+    line-height: 1.1 !important;
+  }
+
+  .featured-open,
+  .featured-watch {
+    min-height: 28px !important;
+    height: 28px !important;
+    padding: 0 10px !important;
+    font-size: 9px !important;
+    line-height: 28px !important;
+    border-radius: 7px !important;
+  }
+
+  /* Prevent the Featured Game from inheriting large desktop
+     spacing from the general home-card rules. */
+  .featured-game > * {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+}
+
+/* Extra-small phones */
+@media (max-width: 380px) {
+
+  .featured-game {
+    padding: 8px 9px !important;
+    gap: 5px !important;
+    border-radius: 10px !important;
+  }
+
+  .featured-matchup {
+    min-height: 46px !important;
+    gap: 5px !important;
+  }
+
+  .featured-name {
+    font-size: 9px !important;
+  }
+
+  .featured-score {
+    font-size: 20px !important;
+  }
+
+  .featured-record,
+  .featured-status,
+  .featured-vs {
+    font-size: 7.5px !important;
+  }
+
+  .featured-open,
+  .featured-watch {
+    min-height: 26px !important;
+    height: 26px !important;
+    font-size: 8.5px !important;
+    line-height: 26px !important;
+  }
+}
+
+/* GLASS_SCORES_MOBILE_FEATURED_COMPACT_V1_END */
+
+/* ============================================================
+   GLASS_SCORES_PREGAME_ROSTER_V2
+   Team Center-style football roster for Match View
+   ============================================================ */
+
+.pregame-roster-title {
+  margin-bottom: 4px;
+}
+
+.pregame-football-roster-subtitle {
+  margin: -2px 0 14px;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255,255,255,.56);
+  font-weight: 650;
+}
+
+.pregame-football-roster-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 14px;
+}
+
+.pregame-football-roster-table {
+  width: 100%;
+  min-width: 620px;
+  table-layout: fixed;
+}
+
+.pregame-football-roster-table th:nth-child(1) {
+  width: 58%;
+}
+
+.pregame-football-roster-table th:nth-child(2) {
+  width: 24%;
+}
+
+.pregame-football-roster-table th:nth-child(3) {
+  width: 18%;
+}
+
+.pregame-football-roster-row {
+  min-height: 68px;
+}
+
+.pregame-football-roster-row td {
+  vertical-align: middle;
+  padding: 12px 14px;
+}
+
+.pregame-football-roster-player-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pregame-football-roster-headshot {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 10px;
+  background: rgba(255,255,255,.07);
+}
+
+.pregame-football-roster-headshot-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pregame-football-roster-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pregame-football-roster-name {
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 1.25;
+  font-weight: 800;
+}
+
+.pregame-football-roster-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.25;
+  color: rgba(255,255,255,.52);
+}
+
+.pregame-football-roster-position {
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.pregame-football-roster-gp {
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pregame-football-roster-row.clickable-row:hover {
+  background: rgba(255,255,255,.055);
+}
+
+@media (max-width: 700px) {
+  .pregame-football-roster-table {
+    min-width: 540px;
+  }
+
+  .pregame-football-roster-row td {
+    padding: 9px 10px;
+  }
+
+  .pregame-football-roster-headshot {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+  }
+
+  .pregame-football-roster-name {
+    font-size: 12px;
+  }
+
+  .pregame-football-roster-meta {
+    font-size: 9px;
+  }
+
+  .pregame-football-roster-position,
+  .pregame-football-roster-gp {
+    font-size: 11px;
+  }
+}
