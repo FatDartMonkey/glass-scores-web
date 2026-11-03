@@ -81,37 +81,39 @@
   async function showBoxing() { const p = panel(); if (!p) return; if (!Array.isArray(state.panelSnapshot)) { state.panelSnapshot = Array.from(document.querySelectorAll('.dashboard-main > .home-view-panel')).map((element) => ({ element, hidden: element.hidden, display: element.style.getPropertyValue('display') })); const mainTabs = document.querySelector('.main-view-tabs'); state.mainTabsDisplay = mainTabs ? mainTabs.style.getPropertyValue('display') : ''; } document.querySelectorAll('.dashboard-main > .home-view-panel').forEach((other) => { if (other !== p) { other.hidden = true; other.style.setProperty('display', 'none', 'important'); } }); const mainTabs = document.querySelector('.main-view-tabs'); if (mainTabs) mainTabs.style.setProperty('display', 'none'); p.hidden = false; p.style.removeProperty('display'); document.body.classList.add('boxing-active'); document.querySelectorAll(`[${NAV_ATTR}]`).forEach((button) => button.classList.add('active')); if (!state.loaded) await load(); else render(); }
   function bindNavigation() { document.addEventListener('click', (event) => { const boxingButton = event.target.closest(`[${NAV_ATTR}]`); if (boxingButton) { event.preventDefault(); event.stopPropagation(); showBoxing(); return; } if (document.body.classList.contains('boxing-active') && event.target.closest('[data-home-view="standings"]')) document.dispatchEvent(new CustomEvent('scores:standings-sport', { detail: { league: 'BOXING' } })); if (state.loaded || panel()) { const leavesBoxing = event.target.closest('.league-link, .main-view-tab, .motorsports-sport-link, .rail-btn'); if (leavesBoxing && !event.target.closest(`[${NAV_ATTR}]`)) hideBoxing(); } }, true); }
   function normalizeDate(value) { const raw = String(value || '').trim(); const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (match) return `${match[1]}-${String(match[2]).padStart(2, '0')}-${String(match[3]).padStart(2, '0')}`; const parsed = new Date(raw); if (!raw || !Number.isFinite(parsed.getTime())) return ''; return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`; }
-  function syncSelectedDate(value) { const next = normalizeDate(value); if (!next || next === state.selectedDate) return; state.selectedDate = next; if (state.loaded && !state.loading && panel() && !panel().hidden) render(); }
+  function syncSelectedDate(value) { const next = normalizeDate(value); if (!next || next === state.selectedDate) return; state.selectedDate = next; if (state.loaded && !state.loading && panel() && !panel().hidden) { render(); loadProfilesForDate(next).then(render).catch((error) => console.warn('Boxing profile refresh failed:', error)); } }
   function fmtDate(value) { const d = new Date(`${value}T12:00:00`); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d) : value || 'Date TBA'; }
   function shortDate(value) { const d = new Date(`${value}T12:00:00`); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(d) : value || 'TBA'; }
 
   async function getJson(url) { const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }); const payload = await response.json().catch(() => null); if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'ESPN boxing data is temporarily unavailable.'); return payload; }
   function profileKey(value) { return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function attachProfile(fighter, fallbackName) {
+    const base = fighter || { name: fallbackName, fullName: fallbackName };
+    const profile = state.profiles[profileKey(base.fullName || base.name || fallbackName)] || null;
+    return profile ? { ...profile, ...base, name: base.name || profile.name, fullName: base.fullName || profile.name, headshot: base.headshot || profile.headshot, record: base.record || profile.record, profile } : base;
+  }
+  async function loadProfilesForDate(date) {
+    const selected = state.fights.filter((fight) => normalizeDate(fight.date) === date);
+    const names = [...new Set(selected.flatMap((fight) => [fight.away?.fullName || fight.away?.name || fight.fighterA, fight.home?.fullName || fight.home?.name || fight.fighterB]).filter(Boolean))];
+    const missing = names.filter((name) => !state.profiles[profileKey(name)]);
+    if (missing.length) {
+      try {
+        const payload = await getJson('/api/boxing/profiles?names=' + encodeURIComponent(missing.join('|')));
+        Object.assign(state.profiles, payload.profiles || {});
+      } catch (error) { console.warn('ESPN boxer profiles could not be loaded:', error); }
+    }
+    state.fights = state.fights.map((fight) => normalizeDate(fight.date) === date ? {
+      ...fight, away: attachProfile(fight.away, fight.fighterA), home: attachProfile(fight.home, fight.fighterB)
+    } : fight);
+  }
   async function load(force = false) {
     if (state.loading) return;
     state.loading = true; state.error = ''; renderLoading();
     try {
       const direct = await getJson(`/api/boxing/upcoming?days=180${force ? '&force=1' : ''}`);
-      const rawFights = (Array.isArray(direct.data) ? direct.data : []).map((fight) => ({ ...fight, date: normalizeDate(fight.date) }))
+      state.fights = (Array.isArray(direct.data) ? direct.data : []).map((fight) => ({ ...fight, date: normalizeDate(fight.date) }))
         .filter((fight) => fight.date)
         .sort((a, b) => a.date.localeCompare(b.date) || String(a.eventName || '').localeCompare(String(b.eventName || '')) || String(a.fighterA || '').localeCompare(String(b.fighterA || '')));
-      const names = [...new Set(rawFights.flatMap((fight) => [fight.away?.fullName || fight.away?.name || fight.fighterA, fight.home?.fullName || fight.home?.name || fight.fighterB]).filter(Boolean))];
-      if (names.length) {
-        try {
-          const profilePayload = await getJson('/api/boxing/profiles?names=' + encodeURIComponent(names.join('|')));
-          state.profiles = profilePayload.profiles || {};
-        } catch (profileError) { console.warn('ESPN boxer profiles could not be loaded:', profileError); }
-      }
-      const attachProfile = (fighter, fallbackName) => {
-        const base = fighter || { name: fallbackName, fullName: fallbackName };
-        const profile = state.profiles[profileKey(base.fullName || base.name || fallbackName)] || null;
-        return profile ? { ...profile, ...base, name: base.name || profile.name, fullName: base.fullName || profile.name, headshot: base.headshot || profile.headshot, record: base.record || profile.record, profile } : base;
-      };
-      state.fights = rawFights.map((fight) => ({
-        ...fight,
-        away: attachProfile(fight.away, fight.fighterA),
-        home: attachProfile(fight.home, fight.fighterB)
-      }));
       const grouped = new Map();
       state.fights.forEach((fight) => {
         const eventName = String(fight.eventName || 'Boxing card').trim();
@@ -122,6 +124,8 @@
         grouped.get(key).fights.push(fight);
       });
       state.events = [...grouped.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.eventName || '').localeCompare(String(b.eventName || '')));
+      const selectedDate = normalizeDate(state.selectedDate || document.getElementById('dateInput')?.value);
+      if (selectedDate) await loadProfilesForDate(selectedDate);
       state.loaded = true;
     } catch (error) { state.error = String(error?.message || error || 'Could not load ESPN boxing schedule.'); }
     finally { state.loading = false; render(); }
