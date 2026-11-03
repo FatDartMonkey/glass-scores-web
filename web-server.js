@@ -6,7 +6,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
-const apiCore = require('./web-api-core');
+const apiCore = require('./boxing-hook');
 const {
   ensureStreamConfig,
   resolveStream,
