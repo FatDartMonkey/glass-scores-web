@@ -887,7 +887,11 @@
       return;
     }
 
-    const [year, month, day] = target.split('-').map(Number);
+    // GlassFormat.toEspnDate() returns YYYYMMDD, not YYYY-MM-DD.
+    const year = Number(target.slice(0, 4));
+    const month = Number(target.slice(4, 6));
+    const day = Number(target.slice(6, 8));
+    if (!year || !month || !day) return;
     state.selectedDate = new Date(year, month - 1, day, 12, 0, 0, 0);
     cards.clear();
     paintDateBar();
