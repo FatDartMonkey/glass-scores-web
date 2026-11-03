@@ -3106,15 +3106,23 @@ async function openWatchPlayerWindow() {
         if (!fighter) continue;
         const fCard = el('button', 'ufc-fighter-profile-card');
         fCard.type = 'button';
-        const hsUrl = fighter.logo || (fighter.id ? `https://a.espncdn.com/i/headshots/mma/players/full/${fighter.id}.png` : '');
+        const fighterInitials = el(
+          'span',
+          'ufc-fighter-card-headshot-fallback',
+          playerInitials(fighter.fullName || fighter.name || 'Fighter')
+        );
+        fCard.append(fighterInitials);
+        const hsUrl = fighter.headshot || (fighter.id ? defaultUfcHeadshot(fighter.id) : '');
         if (hsUrl) {
           const img = el('img', 'ufc-fighter-card-headshot');
-          img.src = hsUrl;
-          img.alt = fighter.name || 'Fighter';
+          img.alt = (fighter.name || 'Fighter') + ' headshot';
           img.loading = 'lazy';
           img.referrerPolicy = 'no-referrer';
-          img.onerror = () => img.remove();
-          fCard.append(img);
+          img.addEventListener('error', () => {
+            if (img.isConnected) img.replaceWith(fighterInitials);
+          }, { once: true });
+          img.src = hsUrl;
+          fighterInitials.replaceWith(img);
         }
         const fInfo = el('div', 'ufc-fighter-card-info');
         fInfo.append(
@@ -5641,24 +5649,62 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* ---------------------------------------------------------------- */
   /* Player Career & Season Stats Modal (Back to Draft Year)           */
   /* ---------------------------------------------------------------- */
-  async function openPlayerModal(league, athleteId, fallbackName) {
-    if (!athleteId) return;
+  async function openPlayerModal(league, athleteId, fallbackName, seedProfile = null) {
+    const safeLeague = String(league || '').toUpperCase();
+    if (!athleteId && !seedProfile) return;
+
     els.playerModal.hidden = false;
     syncSearchBarVisibility();
     els.playerModal.setAttribute('aria-hidden', 'false');
     els.playerModalTitle.textContent = fallbackName || 'Player Career Stats';
-    els.playerModalBody.replaceChildren(el('div', 'empty', 'Loading full career history since draft year from ESPN…'));
+    els.playerModalBody.replaceChildren(
+      el('div', 'empty', safeLeague === 'UFC'
+        ? 'Building fighter profile from available ESPN and rankings data…'
+        : 'Loading full career history since draft year from ESPN…')
+    );
 
-    const key = league + ':' + athleteId;
-    let profile = state.playerCache.get(key);
-    if (!profile) {
+    const key = safeLeague + ':' + (athleteId || ('ranked:' + String(fallbackName || 'fighter')));
+    let profile = athleteId ? state.playerCache.get(key) : null;
+    if (athleteId && !profile) {
       try {
-        const res = await window.widget.fetchPlayer(league, athleteId);
+        const res = await window.widget.fetchPlayer(safeLeague, athleteId);
         if (res && res.ok && res.profile) {
           profile = res.profile;
           state.playerCache.set(key, profile);
         }
       } catch (_) {}
+    }
+
+    // UFC rankings contain useful division and rank information even when the
+    // ESPN athlete search or biography endpoint has no matching record.
+    if (seedProfile) {
+      profile = profile || {
+        meta: {},
+        fighter: {},
+        seasonGames: [],
+        recentGames: [],
+        labels: [],
+        seasonSplits: []
+      };
+
+      const seedMeta = seedProfile.meta || {};
+      const loadedMeta = profile.meta || {};
+      profile.meta = { ...seedMeta, ...loadedMeta };
+      if (!profile.meta.name || profile.meta.name === 'Player') {
+        profile.meta.name = seedMeta.name || fallbackName || 'UFC Fighter';
+      }
+      if (!profile.meta.league) profile.meta.league = 'UFC';
+      if (!profile.meta.headshot) profile.meta.headshot = seedMeta.headshot || '';
+
+      const seedFighter = seedProfile.fighter || {};
+      const loadedFighter = profile.fighter || {};
+      profile.fighter = { ...seedFighter, ...loadedFighter };
+      for (const [field, value] of Object.entries(seedFighter)) {
+        if (profile.fighter[field] === null || profile.fighter[field] === undefined ||
+            String(profile.fighter[field]).trim() === '') {
+          profile.fighter[field] = value;
+        }
+      }
     }
 
     if (!profile) {
@@ -5714,20 +5760,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     // ----------------------------------------------------------
 
     const hero = el('section', 'ufc-profile-hero');
+    const initials = el(
+      'span',
+      'ufc-profile-headshot-fallback',
+      playerInitials(m.name || 'UFC Fighter')
+    );
+    hero.append(initials);
 
     if (headshot) {
       const image = el('img', 'ufc-profile-headshot');
-
-      image.src = headshot;
-      image.alt = m.name || 'MMA fighter';
+      image.alt = (m.name || 'MMA fighter') + ' headshot';
       image.loading = 'lazy';
       image.referrerPolicy = 'no-referrer';
-
       image.addEventListener('error', function() {
-        image.remove();
+        if (image.isConnected) image.replaceWith(initials);
       }, { once: true });
-
-      hero.append(image);
+      image.src = headshot;
+      initials.replaceWith(image);
     }
 
     const identity = el('div', 'ufc-profile-identity');
@@ -6652,6 +6701,187 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return card;
   }
 
+  const ufcFighterIdentityPromises = new Map();
+  let ufcFighterAvatarObserver = null;
+  const ufcFighterAvatarTargets = new WeakMap();
+
+  function normalizeUfcFighterName(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function defaultUfcHeadshot(id) {
+    const safeId = String(id || '').replace(/[^0-9]/g, '');
+    return safeId ? `https://a.espncdn.com/i/headshots/mma/players/full/${safeId}.png` : '';
+  }
+
+  async function resolveUfcRankedIdentity(fighter) {
+    if (!fighter) return null;
+
+    const existingId = String(fighter.id || '').replace(/[^0-9]/g, '');
+    if (existingId) {
+      const identity = {
+        id: existingId,
+        name: fighter.name || fighter.fullName || 'UFC Fighter',
+        headshot: fighter.headshot || defaultUfcHeadshot(existingId)
+      };
+      Object.assign(fighter, identity);
+      return identity;
+    }
+
+    const name = String(fighter.name || fighter.fullName || '').trim();
+    const normalizedName = normalizeUfcFighterName(name);
+    if (!normalizedName || !window.widget || typeof window.widget.searchPlayers !== 'function') return null;
+
+    let pending = ufcFighterIdentityPromises.get(normalizedName);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const response = await window.widget.searchPlayers(name, 'UFC');
+          const results = Array.isArray(response?.results) ? response.results : [];
+          const candidates = results.filter((candidate) =>
+            candidate &&
+            String(candidate.league || '').toUpperCase() === 'UFC' &&
+            candidate.id
+          );
+
+          const exact = candidates.find((candidate) =>
+            normalizeUfcFighterName(candidate.fullName || candidate.name) === normalizedName
+          );
+          const tokenKey = normalizedName.split(' ').filter(Boolean).sort().join(' ');
+          const tokenMatch = candidates.find((candidate) =>
+            normalizeUfcFighterName(candidate.fullName || candidate.name)
+              .split(' ').filter(Boolean).sort().join(' ') === tokenKey
+          );
+          const match = exact || tokenMatch;
+          if (!match) return null;
+
+          const id = String(match.id).replace(/[^0-9]/g, '');
+          if (!id) return null;
+
+          return {
+            id,
+            name: match.fullName || match.name || name,
+            headshot: String(match.headshot || '').trim() || defaultUfcHeadshot(id),
+            position: match.position || fighter.weightClass || 'UFC Fighter'
+          };
+        } catch (_) {
+          return null;
+        }
+      })();
+      ufcFighterIdentityPromises.set(normalizedName, pending);
+    }
+
+    const identity = await pending;
+    if (identity) Object.assign(fighter, identity);
+    return identity;
+  }
+
+  function setUfcFighterAvatar(placeholder, fighter, headshotUrl) {
+    if (!placeholder || !placeholder.isConnected || !headshotUrl) return;
+
+    const image = el('img', 'standing-logo ufc-fighter-avatar');
+    image.alt = (fighter.name || 'UFC fighter') + ' headshot';
+    image.loading = 'lazy';
+    image.referrerPolicy = 'no-referrer';
+    image.addEventListener('error', () => {
+      if (image.isConnected) image.replaceWith(placeholder);
+    }, { once: true });
+    image.src = headshotUrl;
+    placeholder.replaceWith(image);
+  }
+
+  function observeUfcFighterAvatar(placeholder, fighter) {
+    if (!placeholder || !fighter) return;
+
+    const knownHeadshot = fighter.headshot || (fighter.id ? defaultUfcHeadshot(fighter.id) : '');
+    if (knownHeadshot) {
+      setUfcFighterAvatar(placeholder, fighter, knownHeadshot);
+      return;
+    }
+
+    const resolve = () => {
+      void resolveUfcRankedIdentity(fighter).then((identity) => {
+        if (identity?.headshot) setUfcFighterAvatar(placeholder, fighter, identity.headshot);
+      });
+    };
+
+    if (typeof IntersectionObserver !== 'function') {
+      resolve();
+      return;
+    }
+
+    if (!ufcFighterAvatarObserver) {
+      ufcFighterAvatarObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          ufcFighterAvatarObserver.unobserve(entry.target);
+          const target = ufcFighterAvatarTargets.get(entry.target);
+          if (target) {
+            void resolveUfcRankedIdentity(target.fighter).then((identity) => {
+              if (identity?.headshot) {
+                setUfcFighterAvatar(target.placeholder, target.fighter, identity.headshot);
+              }
+            });
+          }
+        }
+      }, { rootMargin: '260px 0px' });
+    }
+
+    ufcFighterAvatarTargets.set(placeholder, { placeholder, fighter });
+    ufcFighterAvatarObserver.observe(placeholder);
+  }
+
+  async function openUfcRankedProfile(fighter, row) {
+    if (!fighter) return;
+
+    const identity = await resolveUfcRankedIdentity(fighter);
+    const id = identity?.id || fighter.id || null;
+    const headshot = identity?.headshot || fighter.headshot || defaultUfcHeadshot(id);
+    const rowImage = row && row.querySelector('.ufc-fighter-avatar');
+    if (rowImage && headshot) rowImage.src = headshot;
+
+    const isChampion = fighter.isChampion === true ||
+      fighter.rank === 0 || fighter.rankLabel === 'C';
+    const rankDisplay = isChampion
+      ? 'Champion'
+      : (fighter.rankLabel && fighter.rankLabel !== 'C'
+        ? '#' + fighter.rankLabel
+        : (Number.isFinite(Number(fighter.rank)) ? '#' + fighter.rank : ''));
+
+    const seedProfile = {
+      meta: {
+        id: id || '',
+        league: 'UFC',
+        name: fighter.name || fighter.fullName || identity?.name || 'UFC Fighter',
+        team: 'UFC',
+        position: fighter.weightClass || fighter.division || '',
+        experience: fighter.recordSummary || '',
+        headshot
+      },
+      fighter: {
+        record: fighter.recordSummary || '',
+        weightClass: fighter.weightClass || fighter.division || '',
+        rank: Number.isFinite(Number(fighter.rank)) ? Number(fighter.rank) : null,
+        rankDisplay,
+        isChampion,
+        headshot
+      },
+      seasonGames: [],
+      recentGames: [],
+      fightHistory: [],
+      labels: [],
+      seasonSplits: []
+    };
+
+    await openPlayerModal('UFC', id, fighter.name || fighter.fullName || 'UFC Fighter', seedProfile);
+  }
+
   function ufcDivisionGroupCard(group) {
     const card = el('section', 'standings-group ufc-rankings-group');
     const boardLabel = group.boardLabel ? ` · ${group.boardLabel}` : '';
@@ -6670,14 +6900,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     table.append(header);
 
     const rows = Array.isArray(group.rows) ? group.rows : [];
-
     rows.forEach((fighter, idx) => {
       const isChamp = fighter.isChampion || fighter.rank === 0 || fighter.rankLabel === 'C';
       const line = el(
         'button',
         `standings-row ufc-fighter-row${isChamp ? ' standings-row-clinched ufc-champion-row' : ''}`
       );
-
       line.type = 'button';
 
       const rkBadge = el(
@@ -6687,32 +6915,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       );
 
       const identity = el('span', 'standing-team ufc-fighter-identity');
-      const hsUrl = fighter.headshot || fighter.logo ||
-        (fighter.id ? `https://a.espncdn.com/i/headshots/mma/players/full/${fighter.id}.png` : '');
-
-      const initials = el('span', 'ufc-fighter-avatar-fallback', playerInitials(fighter.name));
-
-      if (hsUrl) {
-        const img = el('img', 'standing-logo ufc-fighter-avatar');
-        img.src = hsUrl;
-        img.alt = fighter.name;
-        img.loading = 'lazy';
-        img.referrerPolicy = 'no-referrer';
-        img.addEventListener('error', () => {
-          if (img.isConnected) img.replaceWith(initials);
-        }, { once: true });
-        identity.append(img);
-      } else {
-        identity.append(initials);
-      }
+      const avatar = el(
+        'span',
+        'ufc-fighter-avatar-fallback',
+        playerInitials(fighter.name || fighter.fullName || 'Fighter')
+      );
+      identity.append(avatar);
+      observeUfcFighterAvatar(avatar, fighter);
 
       const nameWrap = el('span', 'ufc-fighter-name-wrap');
-      nameWrap.append(el('span', 'standing-name', fighter.name || 'Fighter'));
-
+      nameWrap.append(el('span', 'standing-name', fighter.name || fighter.fullName || 'Fighter'));
       if (fighter.nickname) {
         nameWrap.append(el('span', 'ufc-fighter-nickname', fighter.nickname));
       }
-
       identity.append(nameWrap);
 
       if (isChamp) {
@@ -6720,20 +6935,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
 
       line.append(rkBadge, identity);
-
-      if (hasRecords) {
-        line.append(el('span', 'standing-record', fighter.recordSummary || '—'));
-      }
-
+      if (hasRecords) line.append(el('span', 'standing-record', fighter.recordSummary || '—'));
       line.append(el('span', 'standing-gb', fighter.trend || '—'));
 
-      if (fighter.profileUrl) {
-        line.title = `Open ${fighter.name}'s UFC athlete page`;
-        line.onclick = () => window.open(fighter.profileUrl, '_blank', 'noopener,noreferrer');
-      } else if (fighter.id) {
-        line.title = `View ${fighter.name}'s UFC fighter profile`;
-        line.onclick = () => openPlayerModal('UFC', fighter.id, fighter.name);
-      }
+      line.title = `View ${fighter.name || 'fighter'}'s Scores and Streams profile`;
+      line.setAttribute('aria-label', `Open fighter profile for ${fighter.name || 'fighter'}`);
+      line.onclick = () => openUfcRankedProfile(fighter, line);
 
       table.append(line);
     });
