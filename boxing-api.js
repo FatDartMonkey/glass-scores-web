@@ -158,6 +158,100 @@ function parseSchedule(html) {
 const ESPN_BOXING_RANKINGS_URL = 'https://www.espn.com/boxing/story/_/id/21675272/divisional-rankings-best-top-10-fighters-per-division';
 const rankingsCache = { value: null, expiresAt: 0, promise: null };
 
+const fighterProfileCache = new Map();
+const FIGHTER_PROFILE_TTL_MS = 12 * 60 * 60 * 1000;
+
+function normalizeFighterName(value) {
+  return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function collectSearchObjects(value, output = [], seen = new Set()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return output;
+  seen.add(value);
+  if (Array.isArray(value)) { for (const item of value) collectSearchObjects(item, output, seen); return output; }
+  const name = value.displayName || value.fullName || value.name || value.title;
+  const id = value.id || value.athleteId || value.uid;
+  if (name && id) output.push(value);
+  for (const child of Object.values(value)) if (child && typeof child === 'object') collectSearchObjects(child, output, seen);
+  return output;
+}
+function firstImage(value) {
+  if (typeof value === 'string' && /^https?:\\/\\//i.test(value)) return value;
+  if (Array.isArray(value)) { for (const item of value) { const found = firstImage(item); if (found) return found; } }
+  if (value && typeof value === 'object') {
+    for (const key of ['href', 'url', 'default', 'large', 'full', 'src']) { const found = firstImage(value[key]); if (found) return found; }
+  }
+  return '';
+}
+function extractFighterProfile(candidate, requestedName) {
+  const name = String(candidate.displayName || candidate.fullName || candidate.name || candidate.title || requestedName).trim();
+  const description = String(candidate.description || candidate.subtitle || candidate.summary || candidate.shortName || '');
+  const recordMatch = (description + ' ' + JSON.stringify(candidate)).match(/\\b(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})(?:\\s*[-–]\\s*(\\d{1,2}))?\\b/);
+  const profileLink = Array.isArray(candidate.links) ? candidate.links.find((link) => /athlete|fighter|profile/i.test(String(link.rel || '').toLowerCase()) && link.href) : null;
+  return {
+    id: String(candidate.id || candidate.athleteId || candidate.uid),
+    name,
+    headshot: firstImage(candidate.headshot || candidate.image || candidate.images || candidate.thumbnail || candidate.photo),
+    record: recordMatch ? [recordMatch[1], recordMatch[2], recordMatch[3] || '0'].join('-') : '',
+    description,
+    profileUrl: candidate.url || candidate.href || profileLink?.href || '',
+    source: 'ESPN'
+  };
+}
+async function fetchEspnFighterProfile(name) {
+  const key = normalizeFighterName(name);
+  if (!key) return null;
+  const cached = fighterProfileCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const urls = [
+    'https://site.web.api.espn.com/apis/search/v2?query=' + encodeURIComponent(name) + '&limit=10&sport=boxing',
+    'https://site.web.api.espn.com/apis/search/v2?query=' + encodeURIComponent(name) + '&limit=10'
+  ];
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1)' },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error('ESPN fighter search returned HTTP ' + response.status);
+      const payload = await response.json();
+      const candidates = collectSearchObjects(payload);
+      const ranked = candidates.map((candidate) => {
+        const candidateName = normalizeFighterName(candidate.displayName || candidate.fullName || candidate.name || candidate.title);
+        const exact = candidateName === key;
+        const partial = candidateName && (candidateName.includes(key) || key.includes(candidateName));
+        const athlete = /athlete|fighter|boxer/i.test(String(candidate.type || candidate.typeName || candidate.category || candidate.href || ''));
+        return { candidate, score: (exact ? 100 : partial ? 45 : 0) + (athlete ? 20 : 0) + (candidate.headshot || candidate.image ? 5 : 0) };
+      }).filter((item) => item.score >= 45).sort((a, b) => b.score - a.score);
+      if (!ranked.length) continue;
+      const profile = extractFighterProfile(ranked[0].candidate, name);
+      if (profile.name && profile.id) {
+        fighterProfileCache.set(key, { value: profile, expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
+        return profile;
+      }
+    } catch (error) { lastError = error; }
+  }
+  const empty = { id: '', name, headshot: '', record: '', description: '', profileUrl: '', source: 'ESPN', unavailable: true };
+  fighterProfileCache.set(key, { value: empty, expiresAt: Date.now() + 30 * 60 * 1000 });
+  if (lastError) console.warn('[boxing] ESPN profile lookup failed for', name, lastError.message);
+  return empty;
+}
+async function getFighterProfiles(names = []) {
+  const unique = [...new Map((Array.isArray(names) ? names : []).map((name) => [normalizeFighterName(name), String(name || '').trim()]).filter(([key, name]) => key && name)).values()];
+  const profiles = {};
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, unique.length) }, async () => {
+    while (cursor < unique.length) {
+      const name = unique[cursor++];
+      profiles[normalizeFighterName(name)] = await fetchEspnFighterProfile(name);
+    }
+  });
+  await Promise.all(workers);
+  return { ok: true, source: 'ESPN', updatedAt: Date.now(), profiles };
+}
+
+
 function parseDivisionalRankings(html) {
   const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
   const divisions = [];
@@ -324,4 +418,4 @@ async function getStatus() {
 }
 function clearCache() { cache.value = null; cache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, getRankings, parseDivisionalRankings };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
