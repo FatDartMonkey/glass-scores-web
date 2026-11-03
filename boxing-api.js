@@ -67,7 +67,9 @@ function metadata(payload){return{asOf:str(first(payload?.as_of,payload?.updated
 async function getUpcoming(days=30){
  const horizon=Math.min(30,Math.max(1,Number(days)||30));
  const payload=await providerFetch('/schedule',{when:'upcoming',days:horizon,limit:50,offset:0});
- const scheduled=extractArray(payload,['schedule','upcoming']);\n const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||entry.start_time_utc||entry.start_time,date:bout.date||entry.date}));});\n const data=flattened.map(x=>normalizeFight(x,'upcoming')).filter(Boolean);
+ const scheduled=extractArray(payload,['schedule','upcoming']);
+ const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||entry.start_time_utc||entry.start_time,date:bout.date||entry.date}));});
+ const data=flattened.map(x=>normalizeFight(x,'upcoming')).filter(Boolean);
  const unique=[...new Map(data.map(f=>[f.id,f])).values()].sort((a,b)=>timestamp(a.startTimeUtc)-timestamp(b.startTimeUtc));
  return{ok:true,provider:'Boxerbook',...metadata(payload),updatedAt:Date.now(),data:unique};
 }
