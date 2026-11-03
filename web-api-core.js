@@ -2485,13 +2485,16 @@ async function loadMotorsportsF1(forceRefresh = false) {
     },
     calendar: openF1Calendar.length ? openF1Calendar : calendar,
     events,
-    drivers: openF1Drivers.length ? openF1Drivers : (driversResult.status === 'fulfilled' ? driversResult.value : []),
-    constructors: openF1Constructors.length ? openF1Constructors : (constructorsResult.status === 'fulfilled' ? constructorsResult.value : []),
+    // Championship tables in the Motorsports UI intentionally use ESPN's
+    // official F1 standings endpoints. OpenF1 remains the source for schedule,
+    // session timing and latest race classification only.
+    drivers: driversResult.status === 'fulfilled' ? driversResult.value : [],
+    constructors: constructorsResult.status === 'fulfilled' ? constructorsResult.value : [],
     errors: {
-      drivers: openF1Drivers.length ? '' : (driversResult.status === 'rejected'
-        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : ''),
-      constructors: openF1Constructors.length ? '' : (constructorsResult.status === 'rejected'
-        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : ''),
+      drivers: driversResult.status === 'rejected'
+        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : '',
+      constructors: constructorsResult.status === 'rejected'
+        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : '',
       openF1: openF1Result.status === 'rejected'
         ? String(openF1Result.reason && openF1Result.reason.message || openF1Result.reason || '') : ''
     },
