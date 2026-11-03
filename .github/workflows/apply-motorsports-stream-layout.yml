@@ -1,0 +1,138 @@
+name: Apply Motorsports F1 Stream Layout
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apply-motorsports-stream-layout.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: "!contains(github.event.head_commit.message, '[motorsports-stream-patch]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Patch Motorsports stream layout and F1-only filtering
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          index = Path('public/index.html')
+          renderer = Path('public/renderer.js')
+
+          html = index.read_text(encoding='utf-8')
+          section_re = re.compile(r'\n          <section class="motorsports-section motorsports-streams-section">.*?\n          </section>', re.S)
+          match = section_re.search(html)
+          if not match:
+              raise SystemExit('FAIL: Motorsports stream section was not found exactly once.')
+          if len(section_re.findall(html)) != 1:
+              raise SystemExit('FAIL: Expected exactly one Motorsports stream section.')
+
+          stream_section = match.group(0).strip('\n')
+          stream_section = stream_section.replace('Live Motorsport Streams', 'Live Formula 1 Streams')
+          stream_section = stream_section.replace('Live racing events and compatible streams from your configured addon.', 'Live Formula 1 events and compatible streams from your configured addon.')
+          stream_section = stream_section.replace('Search live motorsport streams', 'Search live Formula 1 streams')
+          stream_section = stream_section.replace('aria-label="Search live motorsport streams"', 'aria-label="Search live Formula 1 streams"')
+          stream_section = stream_section.replace('Connects to the Motorsports catalog in your configured Sports Streams addon.', 'Formula 1 streams only · sourced from the configured Sports Streams addon.')
+
+          html_without = html[:match.start()] + html[match.end():]
+          anchor = '          <div id="motorsportsStatus" class="motorsports-status" role="status" aria-live="polite">Loading Formula 1 data from ESPN…</div>'
+          if html_without.count(anchor) != 1:
+              raise SystemExit('FAIL: Motorsports status anchor was not found exactly once.')
+          html = html_without.replace(anchor, anchor + '\n\n' + stream_section, 1)
+          html = html.replace('styles.css?v=motorsports-bridge-calendar-20261103-2', 'styles.css?v=motorsports-streams-top-f1-20261103-3')
+          html = html.replace('web-api.js?v=motorsports-bridge-calendar-20261103-2', 'web-api.js?v=motorsports-streams-top-f1-20261103-3')
+          html = html.replace('pwa.js?v=motorsports-bridge-calendar-20261103-2', 'pwa.js?v=motorsports-streams-top-f1-20261103-3')
+          html = html.replace('renderer.js?v=motorsports-bridge-calendar-20261103-2', 'renderer.js?v=motorsports-streams-top-f1-20261103-3')
+          index.write_text(html, encoding='utf-8')
+
+          js = renderer.read_text(encoding='utf-8')
+          marker = '  function renderStreamHub() {'
+          if js.count(marker) != 1:
+              raise SystemExit('FAIL: renderStreamHub marker was not found exactly once.')
+
+          f1_filter = r'''  function isFormula1StreamItem(item) {
+    const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : {};
+    const text = [
+      item && item.sport, item && item.title, item && item.description,
+      item && item.catalogName, item && item.sportLabel,
+      raw.sport, raw.sportName, raw.league, raw.category,
+      raw.competition, raw.eventName, raw.name,
+      ...(Array.isArray(item && item.genres) ? item.genres : []),
+      ...(Array.isArray(raw.genres) ? raw.genres : [])
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    const explicitlyOther = /\b(nascar|indycar|motogp|moto\s*gp|superbike|supercross|imsa|wec|wec\s*hypercars|le\s*mans|formula\s*e)\b/.test(text);
+    if (explicitlyOther) return false;
+
+    return /\b(formula\s*1|formula1|formula\s*one|f1)\b/.test(text) ||
+      /\bsky\s*sports\s*f1\b/.test(text);
+  }
+
+'''
+          js = js.replace(marker, f1_filter + marker, 1)
+
+          old_filter = '''    const visibleItems = state.streamsHub.items.filter((item) => {
+      if (!query) return true;
+      return [
+        item.title,
+        item.description,
+        item.catalogName,
+        item.sportLabel,
+        ...(Array.isArray(item.genres) ? item.genres : [])
+      ].filter(Boolean).join(' ').toLowerCase().includes(query);
+    });'''
+          new_filter = '''    const visibleItems = state.streamsHub.items.filter((item) => {
+      if (!isFormula1StreamItem(item)) return false;
+      if (!query) return true;
+      return [
+        item.title,
+        item.description,
+        item.catalogName,
+        item.sportLabel,
+        ...(Array.isArray(item.genres) ? item.genres : [])
+      ].filter(Boolean).join(' ').toLowerCase().includes(query);
+    });'''
+          if js.count(old_filter) != 1:
+              raise SystemExit('FAIL: Stream visibility filter was not found exactly once.')
+          js = js.replace(old_filter, new_filter, 1)
+
+          old_status = '''        els.streamCatalogStatus.textContent = state.streamsHub.items.length + ' events confirmed in the addon Live Now feed.');'''
+          if old_status in js:
+              js = js.replace(old_status, '''        els.streamCatalogStatus.textContent = 'Formula 1 streams only · ' + state.streamsHub.items.filter(isFormula1StreamItem).length + ' compatible events confirmed in the addon Live Now feed.');''', 1)
+          else:
+              old_status2 = '''            : state.streamsHub.items.length + ' events confirmed in the addon Live Now feed.'));'''
+              if js.count(old_status2) != 1:
+                  raise SystemExit('FAIL: Stream status text was not found in the expected form.')
+              js = js.replace(old_status2, '''            : 'Formula 1 streams only · ' + state.streamsHub.items.filter(isFormula1StreamItem).length + ' compatible events confirmed in the addon Live Now feed.'));''', 1)
+
+          renderer.write_text(js, encoding='utf-8')
+
+          # Basic structural checks before committing.
+          final_html = index.read_text(encoding='utf-8')
+          if final_html.index('motorsports-streams-section') > final_html.index('motorsports-feature-grid'):
+              raise SystemExit('FAIL: Stream section was not moved above the race/results grid.')
+          if final_html.count('motorsports-streams-section') != 1:
+              raise SystemExit('FAIL: Stream section count changed unexpectedly.')
+          final_js = renderer.read_text(encoding='utf-8')
+          if final_js.count('function isFormula1StreamItem(item)') != 1:
+              raise SystemExit('FAIL: F1 stream filter was not installed exactly once.')
+          if 'if (!isFormula1StreamItem(item)) return false;' not in final_js:
+              raise SystemExit('FAIL: F1-only stream filter is not active.')
+          print('PATCH VALIDATED')
+
+      - name: Commit patch
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/index.html public/renderer.js
+          git diff --cached --check
+          git commit -m 'fix: move F1 streams to top of Motorsports and filter non-F1 streams [motorsports-stream-patch]'
+          git push
