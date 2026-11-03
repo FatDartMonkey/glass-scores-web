@@ -12399,3 +12399,19 @@ html.pwa-installed body {
   border-color: rgba(25,27,30,.14);
   background: rgba(25,27,30,.045);
 }
+
+
+/* Prevent the shared date selector from clipping its date label. */
+#dateBar {
+  min-height: 54px !important; box-sizing: border-box; overflow: visible !important;
+  align-items: center !important; padding: 5px 8px !important;
+}
+#dateBar .date-center { min-width: 0; min-height: 42px; align-items: center; justify-content: center; }
+#dateBar .date-label-btn {
+  min-height: 42px !important; height: auto !important; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  white-space: nowrap !important; line-height: 1.25 !important;
+  padding: 7px 9px !important; overflow: visible !important;
+}
+#dateBar #dateLabel { display: inline-block; white-space: nowrap !important; line-height: 1.25 !important; }
+#dateBar .date-nav-btn { flex: 0 0 30px; width: 30px; height: 36px; min-height: 36px; }
