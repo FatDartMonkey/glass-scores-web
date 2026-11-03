@@ -390,7 +390,9 @@ function serveFile(req, res, pathname) {
     ? path.join(__dirname, 'service-worker.js')
     : pathname === '/vendor/hls.min.js'
       ? path.join(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js')
-      : resolvePublicPath(pathname);
+      : pathname === '/vendor/dash.min.js'
+        ? path.join(__dirname, 'node_modules', 'dashjs', 'dist', 'modern', 'umd', 'dash.all.min.js')
+        : resolvePublicPath(pathname);
 
   if (!filePath) {
     json(res, 400, { error: 'Invalid asset path.' });
