@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v15';
+const CACHE_NAME = 'scores-and-streams-shell-v16';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
