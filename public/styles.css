@@ -12010,3 +12010,18 @@ html.pwa-installed body {
 .stream-type-filter {
   flex: 0 0 auto;
 }
+
+
+/* Live Sports Streams navigation in the left vertical league sidebar. */
+.stream-sidebar-categories { display:flex; flex-direction:column; width:100%; min-width:0; }
+.stream-sidebar-category { min-height:39px; grid-template-columns:25px minmax(0,1fr) 14px; font-size:10px; }
+.stream-sidebar-icon { background:rgba(255,255,255,.10); font-size:12px; }
+.stream-sidebar-category.active { background:linear-gradient(90deg,rgba(80,185,135,.20),rgba(80,185,135,.04)); box-shadow:inset 3px 0 0 #53d69a; }
+#streamSidebarHeading[hidden] { display:none !important; }
+.stream-category-nav { display:none !important; }
+.stream-catalog-badge.live-now { border-color:rgba(68,210,144,.38); background:rgba(68,210,144,.12); color:#6fe0aa; }
+.stream-source-option { width:100%; box-sizing:border-box; }
+.stream-source-option-copy { flex:1 1 auto; width:100%; max-width:100%; }
+.stream-source-option-copy strong,
+.stream-source-option-copy small { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; word-break:break-word; }
+.stream-source-option-copy .stream-source-option-url { display:block; max-width:100%; padding-top:2px; color:var(--muted); font-size:8px; line-height:1.45; white-space:normal !important; overflow-wrap:anywhere !important; word-break:break-all !important; user-select:text; }
