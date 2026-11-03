@@ -192,8 +192,8 @@ async function getDashboard(forceRefresh = false) {
   return { ok: true, configured: true, provider: 'ESPN', source: schedule.source, sourceUrl: schedule.sourceUrl, updatedAt: schedule.updatedAt, upcoming: { data: schedule.fights, meta: { events: schedule.events.length } }, events: schedule.events };
 }
 
-async function getUpcoming(days = 30) {
-  const schedule = await getSchedule(false);
+async function getUpcoming(days = 30, forceRefresh = false) {
+  const schedule = await getSchedule(forceRefresh);
   const horizon = Date.now() + Math.min(180, Math.max(1, Number(days) || 30)) * 24 * 60 * 60 * 1000;
   const data = schedule.fights.filter((fight) => Date.parse(`${fight.date}T23:59:59`) <= horizon);
   return { ok: true, data, meta: { events: schedule.events.length, source: 'ESPN' } };
