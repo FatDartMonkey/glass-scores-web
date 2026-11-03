@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v14';
+const CACHE_NAME = 'scores-and-streams-shell-v15';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const SHELL_ASSETS = [
   '/format.js',
   '/web-api.js',
   '/pwa.js',
+  '/roster-fix.css',
   '/manifest.webmanifest',
   '/icons/icon-180.png',
   '/icons/icon-192.png',
