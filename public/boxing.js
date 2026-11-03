@@ -352,6 +352,26 @@
 
   function openFightDetail(fight) {
     state.selectedFight = fight;
+    // For fighters outside the first visible batch, resolve a profile only
+    // when the user opens that bout. This keeps the 29-fight schedule light.
+    if (!fight.profileLookupRequested) {
+      const missingNames = [
+        { name: fight.away?.fullName || fight.away?.name || fight.fighterA, fighter: fight.away },
+        { name: fight.home?.fullName || fight.home?.name || fight.fighterB, fighter: fight.home }
+      ].filter((entry) => entry.name && !state.profiles[profileKey(entry.name)]).map((entry) => entry.name);
+      if (missingNames.length) {
+        fight.profileLookupRequested = true;
+        getJson('/api/boxing/profiles?names=' + encodeURIComponent(missingNames.join('|'))).then((payload) => {
+          Object.assign(state.profiles, payload.profiles || {});
+          fight.away = attachProfile(fight.away, fight.fighterA, fight);
+          fight.home = attachProfile(fight.home, fight.fighterB, fight);
+          if (state.selectedFight === fight) openFightDetail(fight);
+          render();
+        }).catch((error) => {
+          console.warn('On-demand boxer profile lookup failed:', error);
+        });
+      }
+    }
     let overlay = document.getElementById('boxingFightDetail');
     if (!overlay) {
       overlay = document.createElement('div'); overlay.id = 'boxingFightDetail'; overlay.className = 'boxing-detail';
