@@ -46,19 +46,95 @@
   function renderLoading() { const r = root(); if (r) r.innerHTML = '<div class="boxing-card"><div class="boxing-empty">Loading upcoming boxing cards from ESPN…</div></div>'; }
   function initials(name) { return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'BX'; }
 
+  function fightTimeLabel(fight) {
+    const value = fight.startTime || fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
+    if (!value) return 'TIME TBA';
+    const date = new Date(value);
+    if (/^\d{4}-\d{2}-\d{2}T/.test(String(value)) && Number.isFinite(date.getTime())) {
+      return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
+    }
+    return String(value).trim();
+  }
+
   function createCard(fight) {
-    const card = document.createElement('article'); card.className = 'card boxing-card';
-    const top = document.createElement('div'); top.className = 'card-top'; const dot = document.createElement('span'); dot.className = 'dot break'; const status = document.createElement('span'); status.className = 'status'; status.textContent = 'UPCOMING'; const open = document.createElement('button'); open.type = 'button'; open.className = 'stats-pill-hint open-match-pill'; open.textContent = 'OPEN FIGHT'; open.title = 'Open fight details'; const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'BOXING'; const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'game-watch-btn'; watch.textContent = 'WATCH'; watch.hidden = true; watch.disabled = true; top.append(dot, status, open, tag, watch);
-    function fighterRow(fighter) { const row = document.createElement('div'); row.className = 'team'; const star = document.createElement('button'); star.type = 'button'; star.className = 'star-btn'; star.textContent = '☆'; star.hidden = true; const frame = document.createElement('span'); frame.className = 'team-logo-frame card-team-logo-frame'; const fallback = document.createElement('span'); fallback.className = 'team-logo-fallback'; fallback.textContent = initials(fighter?.name); frame.append(fallback); const abbr = document.createElement('span'); abbr.className = 'abbr'; abbr.textContent = String(fighter?.name || fighter?.fullName || fighter?.abbr || 'Fighter'); const record = document.createElement('span'); record.className = 'record'; record.textContent = ''; const score = document.createElement('span'); score.className = 'score'; score.textContent = ''; row.append(star, frame, abbr, record, score); return row; }
-    const away = fighterRow(fight.away || { name: fight.fighterA }); const home = fighterRow(fight.home || { name: fight.fighterB }); const leaders = document.createElement('div'); leaders.className = 'card-leaders';
-    const detail = document.createElement('div'); detail.className = 'boxing-fight-extra';
-    if (fight.titleFight || fight.title) { const pill = document.createElement('span'); pill.className = 'boxing-pill title'; pill.textContent = fight.title || 'TITLE FIGHT'; detail.append(pill); }
-    if (fight.weightClass) { const pill = document.createElement('span'); pill.className = 'boxing-pill'; pill.textContent = fight.weightClass; detail.append(pill); }
-    if (fight.rounds) { const pill = document.createElement('span'); pill.className = 'boxing-pill'; pill.textContent = `${fight.rounds} ROUNDS`; detail.append(pill); }
-    if (fight.broadcast) { const pill = document.createElement('span'); pill.className = 'boxing-pill'; pill.textContent = fight.broadcast; detail.append(pill); }
-    const eventInfo = document.createElement('span'); eventInfo.className = 'boxing-pill'; eventInfo.textContent = `${fight.eventName || 'Boxing Card'} · ${shortDate(fight.date)}`; detail.append(eventInfo);
+    const card = document.createElement('article');
+    card.className = 'card boxing-card';
+    const top = document.createElement('div');
+    top.className = 'card-top';
+    const time = document.createElement('span');
+    time.className = 'status boxing-fight-time';
+    time.textContent = fightTimeLabel(fight);
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'stats-pill-hint open-match-pill';
+    open.textContent = 'OPEN FIGHT';
+    open.title = 'Open fight details';
+    top.append(time, open);
+
+    function fighterRow(fighter) {
+      const row = document.createElement('div');
+      row.className = 'team fighter-row';
+      const star = document.createElement('button');
+      star.type = 'button';
+      star.className = 'star-btn';
+      star.textContent = '☆';
+      star.hidden = true;
+      const frame = document.createElement('span');
+      frame.className = 'team-logo-frame card-team-logo-frame';
+      const fallback = document.createElement('span');
+      fallback.className = 'team-logo-fallback';
+      fallback.textContent = initials(fighter?.name);
+      frame.append(fallback);
+      const abbr = document.createElement('span');
+      abbr.className = 'abbr';
+      abbr.textContent = String(fighter?.name || fighter?.fullName || fighter?.abbr || 'Fighter');
+      const record = document.createElement('span');
+      record.className = 'record';
+      const score = document.createElement('span');
+      score.className = 'score';
+      row.append(star, frame, abbr, record, score);
+      return row;
+    }
+
+    const away = fighterRow(fight.away || { name: fight.fighterA });
+    const home = fighterRow(fight.home || { name: fight.fighterB });
+    const leaders = document.createElement('div');
+    leaders.className = 'card-leaders';
+    const detail = document.createElement('div');
+    detail.className = 'boxing-fight-extra';
+    if (fight.titleFight || fight.title) {
+      const pill = document.createElement('span');
+      pill.className = 'boxing-pill title';
+      pill.textContent = fight.title || 'TITLE FIGHT';
+      detail.append(pill);
+    }
+    if (fight.weightClass) {
+      const pill = document.createElement('span');
+      pill.className = 'boxing-pill';
+      pill.textContent = fight.weightClass;
+      detail.append(pill);
+    }
+    if (fight.rounds) {
+      const pill = document.createElement('span');
+      pill.className = 'boxing-pill';
+      pill.textContent = `${fight.rounds} ROUNDS`;
+      detail.append(pill);
+    }
+    if (fight.broadcast) {
+      const pill = document.createElement('span');
+      pill.className = 'boxing-pill';
+      pill.textContent = fight.broadcast;
+      detail.append(pill);
+    }
+    const eventInfo = document.createElement('span');
+    eventInfo.className = 'boxing-pill';
+    eventInfo.textContent = `${fight.eventName || 'Boxing Card'} · ${shortDate(fight.date)}`;
+    detail.append(eventInfo);
     card.append(top, away, home, leaders, detail);
-    const openDetails = () => openFightDetail(fight); open.addEventListener('click', (event) => { event.stopPropagation(); openDetails(); }); card.addEventListener('click', openDetails); return card;
+    const openDetails = () => openFightDetail(fight);
+    open.addEventListener('click', (event) => { event.stopPropagation(); openDetails(); });
+    card.addEventListener('click', openDetails);
+    return card;
   }
 
   function openFightDetail(fight) { state.selectedFight = fight; let overlay = document.getElementById('boxingFightDetail'); if (!overlay) { overlay = document.createElement('div'); overlay.id = 'boxingFightDetail'; overlay.className = 'boxing-detail'; overlay.innerHTML = '<div class="boxing-detail-panel" role="dialog" aria-modal="true"><div class="boxing-detail-head"><strong class="boxing-detail-title"></strong><button class="boxing-detail-close" type="button" aria-label="Close">×</button></div><div class="boxing-detail-body"></div></div>'; document.body.append(overlay); overlay.addEventListener('click', (event) => { if (event.target === overlay) closeFightDetail(); }); overlay.querySelector('.boxing-detail-close').addEventListener('click', closeFightDetail); } const title = overlay.querySelector('.boxing-detail-title'); const body = overlay.querySelector('.boxing-detail-body'); title.textContent = fight.eventName || 'Boxing Fight'; body.innerHTML = ''; const matchup = document.createElement('div'); matchup.className = 'boxing-detail-matchup'; const a = document.createElement('div'); a.className = 'boxing-detail-fighter'; a.textContent = fight.fighterA || fight.away?.name || 'Fighter A'; const vs = document.createElement('div'); vs.className = 'boxing-detail-vs'; vs.textContent = 'VS'; const b = document.createElement('div'); b.className = 'boxing-detail-fighter'; b.textContent = fight.fighterB || fight.home?.name || 'Fighter B'; matchup.append(a, vs, b); body.append(matchup); const meta = document.createElement('div'); meta.className = 'boxing-detail-meta'; [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? `${fight.rounds}` : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['SOURCE', 'ESPN Boxing Schedule']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); }); body.append(meta); overlay.hidden = false; }
@@ -71,16 +147,26 @@
       r.innerHTML = `<div class="boxing-error"><strong>Boxing schedule unavailable</strong>${esc(state.error)}</div>`;
       return;
     }
-    const selectedDate = state.selectedDate || normalizeDate(document.getElementById('dateInput')?.value);
-    const events = (Array.isArray(state.events) ? state.events : [])
-      .map((event) => ({ ...event, date: normalizeDate(event.date), fights: (event.fights || []).filter((fight) => normalizeDate(fight.date) === selectedDate) }))
-      .filter((event) => event.date === selectedDate && event.fights.length)
-      .sort((a, b) => a.date.localeCompare(b.date) || String(a.eventName || '').localeCompare(String(b.eventName || '')));
-    const fights = events.flatMap((event) => event.fights).sort((a, b) =>
-      normalizeDate(a.date).localeCompare(normalizeDate(b.date)) ||
-      String(a.eventName || '').localeCompare(String(b.eventName || '')) ||
-      String(a.fighterA || '').localeCompare(String(b.fighterA || ''))
-    );
+    const activeDate = normalizeDate(state.selectedDate || document.getElementById('dateInput')?.value);
+    const fights = (Array.isArray(state.fights) ? state.fights : [])
+      .filter((fight) => normalizeDate(fight.date) === activeDate)
+      .slice()
+      .sort((a, b) => {
+        const timeValue = (fight) => {
+          const raw = fight.startTime || fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
+          if (!raw) return Number.POSITIVE_INFINITY;
+          const parsed = Date.parse(raw);
+          if (Number.isFinite(parsed)) return parsed;
+          const clock = String(raw).match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b/i);
+          if (!clock) return Number.POSITIVE_INFINITY;
+          let hour = Number(clock[1]) % 12;
+          if (/p/i.test(clock[3])) hour += 12;
+          return hour * 60 + Number(clock[2] || 0);
+        };
+        return timeValue(a) - timeValue(b) ||
+          String(a.eventName || '').localeCompare(String(b.eventName || '')) ||
+          String(a.fighterA || '').localeCompare(String(b.fighterA || ''));
+      });
     r.replaceChildren();
     const header = document.createElement('header');
     header.className = 'boxing-page-header';
@@ -94,7 +180,7 @@
     title.textContent = 'Boxing';
     const subtitle = document.createElement('p');
     subtitle.className = 'boxing-subtitle';
-    subtitle.textContent = 'Upcoming bouts for the selected date.';
+    subtitle.textContent = 'Fights scheduled for the selected date.';
     heading.append(kicker, title, subtitle);
     const count = document.createElement('div');
     count.className = 'boxing-count';
@@ -107,32 +193,17 @@
       const emptyTitle = document.createElement('strong');
       emptyTitle.textContent = 'No fights scheduled';
       const emptyCopy = document.createElement('span');
-      emptyCopy.textContent = selectedDate ? `There are no listed boxing bouts on ${fmtDate(selectedDate)}. Choose another date using the calendar above.` : 'Choose a date using the calendar above.';
+      emptyCopy.textContent = activeDate
+        ? `There are no listed boxing bouts on ${fmtDate(activeDate)}. Choose another date using the calendar above.`
+        : 'Choose a date using the calendar above.';
       empty.append(emptyTitle, emptyCopy);
       r.append(empty);
       return;
     }
-    const list = document.createElement('div');
-    list.className = 'boxing-events';
-    events.forEach((event) => {
-      const section = document.createElement('section');
-      section.className = 'boxing-event-section';
-      const eventHeader = document.createElement('div');
-      eventHeader.className = 'boxing-event-header';
-      const eventTitle = document.createElement('h2');
-      eventTitle.className = 'boxing-event-title';
-      eventTitle.textContent = event.eventName || 'Boxing card';
-      const eventMeta = document.createElement('span');
-      eventMeta.className = 'boxing-event-meta';
-      eventMeta.textContent = [event.broadcast, event.venue].filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(' · ') || `${event.fights.length} bouts`;
-      eventHeader.append(eventTitle, eventMeta);
-      const cards = document.createElement('div');
-      cards.className = 'boxing-card-list';
-      event.fights.forEach((fight) => cards.append(createCard(fight)));
-      section.append(eventHeader, cards);
-      list.append(section);
-    });
-    r.append(list);
+    const cards = document.createElement('div');
+    cards.className = 'boxing-card-list';
+    fights.forEach((fight) => cards.append(createCard(fight)));
+    r.append(cards);
   }
 
   state.selectedDate = normalizeDate(document.getElementById('dateInput')?.value) || `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
