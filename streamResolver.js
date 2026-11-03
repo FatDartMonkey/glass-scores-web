@@ -363,8 +363,9 @@ async function fetchCatalog(base, catalog, fetchImpl, search, skip = 0) {
 
 const ADDON_SPORT_GROUPS = [
   { key: 'basketball', label: 'Basketball', icon: '🏀', patterns: /basketball|nba|wnba|ncaam|college hoops/ },
-  { key: 'soccer', label: 'Soccer', icon: '⚽', patterns: /soccer|association football|football(?!.*american)/ },
   { key: 'american-football', label: 'American Football', icon: '🏈', patterns: /american football|nfl|ncaaf|cfb|gridiron/ },
+  { key: 'australian-football', label: 'Australian Football', icon: '🏉', patterns: /afl|australian rules|australian football/ },
+  { key: 'soccer', label: 'Soccer', icon: '⚽', patterns: /soccer|association football|football/ },
   { key: 'hockey', label: 'Hockey', icon: '🏒', patterns: /ice hockey|hockey|nhl/ },
   { key: 'baseball', label: 'Baseball', icon: '⚾', patterns: /baseball|mlb/ },
   { key: 'motorsports', label: 'Motorsports', icon: '🏎️', patterns: /motor.?sport|formula.?1|\bf1\b|nascar|motogp|racing/ },
@@ -375,7 +376,6 @@ const ADDON_SPORT_GROUPS = [
   { key: 'billiards', label: 'Billiards', icon: '🎱', patterns: /billiard|snooker|pool/ },
   { key: 'cricket', label: 'Cricket', icon: '🏏', patterns: /cricket|icc/ },
   { key: 'darts', label: 'Darts', icon: '🎯', patterns: /darts|pdc/ },
-  { key: 'australian-football', label: 'Australian Football', icon: '🏉', patterns: /afl|australian rules|australian football/ },
   { key: 'other-sports', label: 'Other Sports', icon: '🏆', patterns: /other|misc|more sports|multi.?sport/ }
 ];
 
