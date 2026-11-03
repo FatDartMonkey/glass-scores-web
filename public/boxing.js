@@ -111,8 +111,8 @@
     return {
       ...(external || {}),
       ...base,
-      name: base.name || external?.name || fallbackName,
-      fullName: base.fullName || external?.name || fallbackName,
+      name: external?.name || base.name || fallbackName,
+      fullName: external?.name || base.fullName || base.name || fallbackName,
       headshot: base.headshot || external?.headshot || '',
       record: base.record || external?.record || '',
       profile
