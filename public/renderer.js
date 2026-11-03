@@ -1282,7 +1282,7 @@
     };
     row.root.classList.toggle('fighter-row', league === 'UFC');
     row.starBtn.hidden = league === 'UFC';
-    row.starBtn.textContent = fav ? 'â˜…' : '☆';
+    row.starBtn.textContent = fav ? '\u2605' : '☆';
     row.starBtn.classList.toggle('starred', fav);
     row.starBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1921,7 +1921,7 @@
       if (!state.settings.favorites.length) {
         return ['No favorite teams yet', 'Click the ? next to any team or open Settings (⚙) to pick your favorite teams.'];
       }
-      return ['No favorite team games', `None of your starred teams play on ${dateText}. Use ◀ â–¶ to check past or upcoming games.`];
+      return ['No favorite team games', `None of your starred teams play on ${dateText}. Use the previous/next date buttons to check past or upcoming games.`];
     }
     if (state.tab === 'LIVE') {
       const loaded = SCORE_LEAGUES.some((league) => state.data[league].loaded);
@@ -1947,7 +1947,7 @@
     if (!d.loaded) {
       return d.error ? ['Can’t reach ESPN', 'Retrying automatically…'] : ['Loading scores…', ''];
     }
-    return ['No ' + state.tab + ' games', `No games scheduled on ${dateText}. Try ◀ or â–¶ for other dates.`];
+    return ['No ' + state.tab + ' games', `No games scheduled on ${dateText}. Use the previous/next date buttons to view other dates.`];
   }
 
   function updateLiveFilterCounts() {
@@ -3580,7 +3580,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const tbody = el('tbody');
     for (const player of roster) {
       const row = el('tr', player.id ? 'clickable-row pregame-season-row' : 'pregame-season-row');
-      row.title = `${player.fullName || player.name || 'Player'} · ${player.position || 'Player'} · ${player.experience || 'Experience unavailable'} · ${player.college || 'College unavailable'} Ã¢â‚¬â€ click for career stats`;
+      row.title = `${player.fullName || player.name || 'Player'} · ${player.position || 'Player'} · ${player.experience || 'Experience unavailable'} · ${player.college || 'College unavailable'} \u2014 click for career stats`;
       if (player.id) row.onclick = () => openPlayerModal(game.league, player.id, player.fullName || player.name);
 
       const nameCell = el('td', 'boxscore-player-cell pregame-player-cell');
@@ -5568,7 +5568,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     const legend = el('div', 'shot-legend');
-    legend.innerHTML = `<span class="legend-made">● Made (${makes})</span><span class="legend-miss">âœ• Missed (${total - makes})</span>`;
+    legend.innerHTML = `<span class="legend-made">● Made (${makes})</span><span class="legend-miss">\u2715 Missed (${total - makes})</span>`;
 
     els.shotsBody.append(shotDetail, svg, legend);
 
@@ -6657,7 +6657,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const meta = el('span', 'team-picker-meta');
       meta.append(el('span', 'team-picker-name', team.name || team.fullName || abbr));
       meta.append(el('span', 'team-picker-sub', `${team.league} · ${abbr}${team.location && team.location !== team.name ? ' · ' + team.location : ''}`));
-      chip.append(meta, el('span', 'team-picker-star', fav ? 'â˜…' : '☆'));
+      chip.append(meta, el('span', 'team-picker-star', fav ? '\u2605' : '☆'));
       chip.onclick = () => toggleFavoriteTeam(team.league, abbr);
       els.teamChipGrid.append(chip);
     }
@@ -8612,7 +8612,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const copy = el('div', 'right-player-copy');
     const fullName = el('strong', 'right-player-fullname', leader.fullName || leader.name); fullName.title = leader.fullName || leader.name;
     const details = [teamLabel || leader.team || '', leader.position || ''].filter(Boolean).join(' · ');
-    const metric = `${metricLabel || leader.category || 'LEADER'} · ${leader.displayValue || leader.value || 'Ã¢â‚¬â€'}`;
+    const metric = `${metricLabel || leader.category || 'LEADER'} · ${leader.displayValue || leader.value || '\u2014'}`;
     copy.append(fullName, el('span', 'right-player-meta', [details, metric].filter(Boolean).join('  |  '))); card.append(copy);
     if (leader.id && game?.league) {
       card.tabIndex = 0; card.setAttribute('role', 'button');
