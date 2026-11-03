@@ -7449,10 +7449,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
     }
 
-    const legacyStandingsGrid = els.motorsportsDrivers?.closest('.motorsports-standings-grid');
-    if (legacyStandingsGrid) legacyStandingsGrid.hidden = true;
-    if (els.motorsportsDriversMeta) els.motorsportsDriversMeta.textContent = String(data.season || '') + ' SEASON';
-    if (els.motorsportsConstructorsMeta) els.motorsportsConstructorsMeta.textContent = String(data.season || '') + ' SEASON';
+    // The ESPN championship tables are part of the primary Motorsports page.
+    const standingsGrid = els.motorsportsDrivers?.closest('.motorsports-standings-grid');
+    if (standingsGrid) standingsGrid.hidden = false;
+    if (els.motorsportsDriversMeta) els.motorsportsDriversMeta.textContent = 'ESPN · ' + String(data.season || '') + ' SEASON';
+    if (els.motorsportsConstructorsMeta) els.motorsportsConstructorsMeta.textContent = 'ESPN · ' + String(data.season || '') + ' SEASON';
     if (els.motorsportsCalendarMeta) els.motorsportsCalendarMeta.textContent = calendar.length + ' RACE WEEKENDS';
 
     if (els.motorsportsDrivers) {
@@ -7463,10 +7464,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           { label: 'DRIVER', value: (row) => row.name },
           { label: 'TEAM', value: (row) => row.team || '—' },
           { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
-          { label: 'W', value: (row) => row.wins },
-          { label: 'POD', value: (row) => row.podiums || row.top5 }
+          { label: 'WINS', value: (row) => row.wins },
+          { label: 'PODIUMS', value: (row) => row.podiums }
         ],
-        data.errors && data.errors.drivers || 'Driver standings have not been returned by ESPN.'
+        data.errors && data.errors.drivers || 'ESPN driver standings are temporarily unavailable.',
+        30
       ));
     }
 
@@ -7477,10 +7479,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           { label: 'POS', value: (row, index) => row.rank || index + 1, className: 'motorsports-position' },
           { label: 'CONSTRUCTOR', value: (row) => row.name },
           { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
-          { label: 'W', value: (row) => row.wins },
-          { label: 'POD', value: (row) => row.podiums || row.top5 }
+          { label: 'WINS', value: (row) => row.wins }
         ],
-        data.errors && data.errors.constructors || 'Constructor standings have not been returned by ESPN.'
+        data.errors && data.errors.constructors || 'ESPN constructor standings are temporarily unavailable.',
+        30
       ));
     }
 
