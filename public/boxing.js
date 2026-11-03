@@ -8,9 +8,12 @@
   const esc = (value) => String(value ?? '').replace(/[&<>\"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[char]));
 
   function injectStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
+    let style = document.getElementById(STYLE_ID);
+    if (!style) {
+      style = document.createElement('style');
+      style.id = STYLE_ID;
+      document.head.append(style);
+    }
     style.textContent = `
       #${PANEL_ID}{padding:0 22px 42px;overflow:auto;height:100%;box-sizing:border-box}.boxing-shell{max-width:1500px;margin:0 auto}
       .boxing-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:24px 0 18px;position:relative;z-index:1;background:transparent}
@@ -66,7 +69,6 @@
       @media(max-width:700px){#${PANEL_ID} .boxing-detail-matchup{grid-template-columns:1fr}#${PANEL_ID} .boxing-profile-card .boxing-featured-avatar{width:76px;height:76px;flex-basis:76px}}
 
     `;
-    document.head.append(style);
   }
 
   function createNavLink() {
@@ -87,10 +89,34 @@
 
   async function getJson(url) { const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }); const payload = await response.json().catch(() => null); if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'ESPN boxing data is temporarily unavailable.'); return payload; }
   function profileKey(value) { return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
-  function attachProfile(fighter, fallbackName) {
+  function attachProfile(fighter, fallbackName, fight = {}) {
     const base = fighter || { name: fallbackName, fullName: fallbackName };
-    const profile = state.profiles[profileKey(base.fullName || base.name || fallbackName)] || null;
-    return profile ? { ...profile, ...base, name: base.name || profile.name, fullName: base.fullName || profile.name, headshot: base.headshot || profile.headshot, record: base.record || profile.record, profile } : base;
+    const key = profileKey(base.fullName || base.name || fallbackName);
+    const external = state.profiles[key] && !state.profiles[key].unavailable ? state.profiles[key] : null;
+    // A local profile is always constructed from the verified schedule record.
+    // It deliberately does not invent a boxer record, age, stance, or statistics.
+    const localProfile = {
+      name: base.fullName || base.name || fallbackName,
+      division: fight.weightClass || '',
+      event: fight.eventName || '',
+      eventDate: fight.date || '',
+      rounds: fight.rounds || '',
+      location: fight.location || fight.venue || '',
+      broadcast: fight.broadcast || '',
+      record: base.record || '',
+      source: 'Scores and Streams fight-card data',
+      stats: {}
+    };
+    const profile = external ? { ...localProfile, ...external } : localProfile;
+    return {
+      ...(external || {}),
+      ...base,
+      name: base.name || external?.name || fallbackName,
+      fullName: base.fullName || external?.name || fallbackName,
+      headshot: base.headshot || external?.headshot || '',
+      record: base.record || external?.record || '',
+      profile
+    };
   }
   async function loadProfilesForDate(date) {
     const selected = state.fights.filter((fight) => normalizeDate(fight.date) === date);
@@ -103,7 +129,7 @@
       } catch (error) { console.warn('ESPN boxer profiles could not be loaded:', error); }
     }
     state.fights = state.fights.map((fight) => normalizeDate(fight.date) === date ? {
-      ...fight, away: attachProfile(fight.away, fight.fighterA), home: attachProfile(fight.home, fight.fighterB)
+      ...fight, away: attachProfile(fight.away, fight.fighterA, fight), home: attachProfile(fight.home, fight.fighterB, fight)
     } : fight);
   }
   async function load(force = false) {
@@ -125,8 +151,14 @@
       });
       state.events = [...grouped.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.eventName || '').localeCompare(String(b.eventName || '')));
       const selectedDate = normalizeDate(state.selectedDate || document.getElementById('dateInput')?.value);
-      if (selectedDate) await loadProfilesForDate(selectedDate);
       state.loaded = true;
+      // Keep the fight schedule responsive. Boxer biographies/headshots hydrate
+      // after the cards render, rather than holding the entire page for lookups.
+      if (selectedDate) {
+        loadProfilesForDate(selectedDate).then(() => {
+          if (normalizeDate(state.selectedDate || document.getElementById('dateInput')?.value) === selectedDate) render();
+        }).catch((error) => console.warn('Boxing profile enrichment failed:', error));
+      }
     } catch (error) { state.error = String(error?.message || error || 'Could not load ESPN boxing schedule.'); }
     finally { state.loading = false; render(); }
   }
@@ -200,10 +232,10 @@
   function featuredMatchup(fight) {
     const banner = document.createElement('section'); banner.className = 'boxing-featured';
     const label = document.createElement('div'); label.className = 'boxing-featured-label'; label.textContent = 'UPCOMING MATCHUP';
-    const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = fight.weightClass || 'Boxing';
+    const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = fight.weightClass || 'WEIGHT CLASS TBA';
     const leftFighter = fight.away || { name: fight.fighterA, fullName: fight.fighterA };
     const rightFighter = fight.home || { name: fight.fighterB, fullName: fight.fighterB };
-    const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record unavailable'; copy.append(name, record); wrap.append(copy); return wrap; };
+    const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record not listed'; copy.append(name, record); wrap.append(copy); return wrap; };
     const center = document.createElement('div'); center.className = 'boxing-featured-center';
     const vs = document.createElement('div'); vs.className = 'boxing-featured-vs'; vs.textContent = 'VS';
     const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ', ' + fightTimeLabel(fight);
@@ -347,14 +379,14 @@
         statEntries.forEach(([key, value]) => { const fact = document.createElement('div'); fact.className = 'boxing-profile-fact'; const caption = document.createElement('span'); caption.textContent = key.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' ').toUpperCase(); const valueNode = document.createElement('strong'); valueNode.textContent = String(value); fact.append(caption, valueNode); statsGrid.append(fact); });
         profileCard.append(statsGrid);
       }
-      if (profile.profileUrl) { const link = document.createElement('a'); link.href = profile.profileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'ESPN PROFILE ↗'; profileCard.append(link); }
+      if (profile.profileUrl) { const link = document.createElement('a'); link.href = profile.profileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'VIEW BOXER PROFILE ↗'; profileCard.append(link); }
       if (profile.description) { const description = document.createElement('p'); description.className = 'boxing-profile-description'; description.textContent = profile.description; profileCard.append(description); }
       matchup.append(profileCard);
       if (index === 0) { const vs = document.createElement('div'); vs.className = 'boxing-detail-vs'; vs.textContent = 'VS'; matchup.append(vs); }
     });
     body.append(matchup);
     const meta = document.createElement('div'); meta.className = 'boxing-detail-meta';
-    [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['SOURCE', 'ESPN Boxing Schedule / ESPN Fighter Search']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
+    [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['SOURCE', 'ESPN Fight Schedule + verified boxer profile data when available']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
     body.append(meta); overlay.hidden = false;
   }
   function closeFightDetail() { const overlay = document.getElementById('boxingFightDetail'); if (overlay) overlay.hidden = true; state.selectedFight = null; }
