@@ -4,7 +4,7 @@
   const PANEL_ID = 'boxingDatabasePanel';
   const NAV_ATTR = 'data-boxing-nav';
   const STYLE_ID = 'glass-boxing-system-inline-style';
-  const state = { loaded: false, loading: false, error: '', events: [], fights: [], selectedFight: null, selectedDate: '', panelSnapshot: null, mainTabsDisplay: null };
+  const state = { loaded: false, loading: false, error: '', events: [], fights: [], selectedFight: null, selectedDate: '', profiles: {}, panelSnapshot: null, mainTabsDisplay: null };
   const esc = (value) => String(value ?? '').replace(/[&<>\"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[char]));
 
   function injectStyles() {
@@ -73,7 +73,46 @@
   function shortDate(value) { const d = new Date(`${value}T12:00:00`); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(d) : value || 'TBA'; }
 
   async function getJson(url) { const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }); const payload = await response.json().catch(() => null); if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'ESPN boxing data is temporarily unavailable.'); return payload; }
-  async function load(force = false) { if (state.loading) return; state.loading = true; state.error = ''; renderLoading(); try { const direct = await getJson(`/api/boxing/upcoming?days=180${force ? '&force=1' : ''}`); state.fights = (Array.isArray(direct.data) ? direct.data : []).map((fight) => ({ ...fight, date: normalizeDate(fight.date) })).filter((fight) => fight.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.eventName || '').localeCompare(String(b.eventName || '')) || String(a.fighterA || '').localeCompare(String(b.fighterA || ''))); const grouped = new Map(); state.fights.forEach((fight) => { const eventName = String(fight.eventName || 'Boxing card').trim(); const venue = String(fight.venue || fight.location || '').trim(); const broadcast = String(fight.broadcast || '').trim(); const key = [fight.date || 'date-tba', eventName, venue, broadcast].join('|'); if (!grouped.has(key)) grouped.set(key, { date: fight.date, eventName, venue, broadcast, fights: [] }); grouped.get(key).fights.push(fight); }); state.events = [...grouped.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.eventName || '').localeCompare(String(b.eventName || ''))); state.loaded = true; } catch (error) { state.error = String(error?.message || error || 'Could not load ESPN boxing schedule.'); } finally { state.loading = false; render(); } }
+  function profileKey(value) { return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  async function load(force = false) {
+    if (state.loading) return;
+    state.loading = true; state.error = ''; renderLoading();
+    try {
+      const direct = await getJson(`/api/boxing/upcoming?days=180${force ? '&force=1' : ''}`);
+      const rawFights = (Array.isArray(direct.data) ? direct.data : []).map((fight) => ({ ...fight, date: normalizeDate(fight.date) }))
+        .filter((fight) => fight.date)
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.eventName || '').localeCompare(String(b.eventName || '')) || String(a.fighterA || '').localeCompare(String(b.fighterA || '')));
+      const names = [...new Set(rawFights.flatMap((fight) => [fight.away?.fullName || fight.away?.name || fight.fighterA, fight.home?.fullName || fight.home?.name || fight.fighterB]).filter(Boolean))];
+      if (names.length) {
+        try {
+          const profilePayload = await getJson('/api/boxing/profiles?names=' + encodeURIComponent(names.join('|')));
+          state.profiles = profilePayload.profiles || {};
+        } catch (profileError) { console.warn('ESPN boxer profiles could not be loaded:', profileError); }
+      }
+      const attachProfile = (fighter, fallbackName) => {
+        const base = fighter || { name: fallbackName, fullName: fallbackName };
+        const profile = state.profiles[profileKey(base.fullName || base.name || fallbackName)] || null;
+        return profile ? { ...profile, ...base, name: base.name || profile.name, fullName: base.fullName || profile.name, headshot: base.headshot || profile.headshot, record: base.record || profile.record, profile } : base;
+      };
+      state.fights = rawFights.map((fight) => ({
+        ...fight,
+        away: attachProfile(fight.away, fight.fighterA),
+        home: attachProfile(fight.home, fight.fighterB)
+      }));
+      const grouped = new Map();
+      state.fights.forEach((fight) => {
+        const eventName = String(fight.eventName || 'Boxing card').trim();
+        const venue = String(fight.venue || fight.location || '').trim();
+        const broadcast = String(fight.broadcast || '').trim();
+        const key = [fight.date || 'date-tba', eventName, venue, broadcast].join('|');
+        if (!grouped.has(key)) grouped.set(key, { date: fight.date, eventName, venue, broadcast, fights: [] });
+        grouped.get(key).fights.push(fight);
+      });
+      state.events = [...grouped.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.eventName || '').localeCompare(String(b.eventName || '')));
+      state.loaded = true;
+    } catch (error) { state.error = String(error?.message || error || 'Could not load ESPN boxing schedule.'); }
+    finally { state.loading = false; render(); }
+  }
   function renderLoading() { const r = root(); if (r) r.innerHTML = '<div class="boxing-card"><div class="boxing-empty">Loading upcoming boxing cards from ESPN…</div></div>'; }
 
   async function loadRankings(force = false) {
@@ -131,8 +170,8 @@
 
   function initials(name) { return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'BX'; }
 
-  function fighterRecord(fighter) { return String(fighter?.record || fighter?.records || fighter?.fightRecord || fighter?.stats?.record || '').trim(); }
-  function fighterImage(fighter) { return String(fighter?.headshot || fighter?.image || fighter?.imageUrl || fighter?.photo || fighter?.profileImage || fighter?.athlete?.headshot || '').trim(); }
+  function fighterRecord(fighter) { return String(fighter?.record || fighter?.records || fighter?.fightRecord || fighter?.profile?.record || fighter?.stats?.record || '').trim(); }
+  function fighterImage(fighter) { return String(fighter?.headshot || fighter?.image || fighter?.imageUrl || fighter?.photo || fighter?.profileImage || fighter?.profile?.headshot || fighter?.athlete?.headshot || '').trim(); }
   function fighterAbbreviation(fighter) { const name = String(fighter?.fullName || fighter?.name || fighter?.abbr || 'Fighter').trim(); const parts = name.split(/\s+/).filter(Boolean); return parts.length > 1 ? parts[0][0] + '. ' + parts.slice(1).join(' ') : name; }
   function makeAvatar(fighter, className) {
     const frame = document.createElement('span'); frame.className = className;
@@ -239,7 +278,39 @@
     return card;
   }
 
-  function openFightDetail(fight) { state.selectedFight = fight; let overlay = document.getElementById('boxingFightDetail'); if (!overlay) { overlay = document.createElement('div'); overlay.id = 'boxingFightDetail'; overlay.className = 'boxing-detail'; overlay.innerHTML = '<div class="boxing-detail-panel" role="dialog" aria-modal="true"><div class="boxing-detail-head"><strong class="boxing-detail-title"></strong><button class="boxing-detail-close" type="button" aria-label="Close">×</button></div><div class="boxing-detail-body"></div></div>'; document.body.append(overlay); overlay.addEventListener('click', (event) => { if (event.target === overlay) closeFightDetail(); }); overlay.querySelector('.boxing-detail-close').addEventListener('click', closeFightDetail); } const title = overlay.querySelector('.boxing-detail-title'); const body = overlay.querySelector('.boxing-detail-body'); title.textContent = fight.eventName || 'Boxing Fight'; body.innerHTML = ''; const matchup = document.createElement('div'); matchup.className = 'boxing-detail-matchup'; const a = document.createElement('div'); a.className = 'boxing-detail-fighter'; a.textContent = fight.fighterA || fight.away?.name || 'Fighter A'; const vs = document.createElement('div'); vs.className = 'boxing-detail-vs'; vs.textContent = 'VS'; const b = document.createElement('div'); b.className = 'boxing-detail-fighter'; b.textContent = fight.fighterB || fight.home?.name || 'Fighter B'; matchup.append(a, vs, b); body.append(matchup); const meta = document.createElement('div'); meta.className = 'boxing-detail-meta'; [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? `${fight.rounds}` : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['SOURCE', 'ESPN Boxing Schedule']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); }); body.append(meta); overlay.hidden = false; }
+  function openFightDetail(fight) {
+    state.selectedFight = fight;
+    let overlay = document.getElementById('boxingFightDetail');
+    if (!overlay) {
+      overlay = document.createElement('div'); overlay.id = 'boxingFightDetail'; overlay.className = 'boxing-detail';
+      overlay.innerHTML = '<div class="boxing-detail-panel" role="dialog" aria-modal="true"><div class="boxing-detail-head"><strong class="boxing-detail-title"></strong><button class="boxing-detail-close" type="button" aria-label="Close">×</button></div><div class="boxing-detail-body"></div></div>';
+      document.body.append(overlay);
+      overlay.addEventListener('click', (event) => { if (event.target === overlay) closeFightDetail(); });
+      overlay.querySelector('.boxing-detail-close').addEventListener('click', closeFightDetail);
+    }
+    const title = overlay.querySelector('.boxing-detail-title'); const body = overlay.querySelector('.boxing-detail-body');
+    title.textContent = fight.eventName || 'Boxing Fight'; body.replaceChildren();
+    const matchup = document.createElement('div'); matchup.className = 'boxing-detail-matchup';
+    [fight.away || { name: fight.fighterA }, fight.home || { name: fight.fighterB }].forEach((fighter, index) => {
+      const profileCard = document.createElement('section'); profileCard.className = 'boxing-profile-card';
+      const image = makeAvatar(fighter, 'boxing-featured-avatar'); profileCard.append(image);
+      const name = document.createElement('strong'); name.className = 'boxing-detail-fighter'; name.textContent = fighter.fullName || fighter.name || 'Boxer'; profileCard.append(name);
+      const record = document.createElement('span'); record.className = 'boxing-profile-record'; record.textContent = fighterRecord(fighter) || 'Record unavailable'; profileCard.append(record);
+      const profile = fighter.profile || {};
+      const facts = [['NATIONALITY', profile.nationality], ['AGE', profile.age], ['HEIGHT', profile.height], ['WEIGHT', profile.weight], ['REACH', profile.reach], ['STANCE', profile.stance], ['DIVISION', profile.division]];
+      const factGrid = document.createElement('div'); factGrid.className = 'boxing-profile-facts';
+      facts.filter(([, value]) => value).forEach(([label, value]) => { const fact = document.createElement('div'); fact.className = 'boxing-profile-fact'; const caption = document.createElement('span'); caption.textContent = label; const valueNode = document.createElement('strong'); valueNode.textContent = String(value); fact.append(caption, valueNode); factGrid.append(fact); });
+      if (factGrid.childElementCount) profileCard.append(factGrid);
+      if (profile.profileUrl) { const link = document.createElement('a'); link.href = profile.profileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'ESPN PROFILE ↗'; profileCard.append(link); }
+      if (profile.description) { const description = document.createElement('p'); description.className = 'boxing-profile-description'; description.textContent = profile.description; profileCard.append(description); }
+      matchup.append(profileCard);
+      if (index === 0) { const vs = document.createElement('div'); vs.className = 'boxing-detail-vs'; vs.textContent = 'VS'; matchup.append(vs); }
+    });
+    body.append(matchup);
+    const meta = document.createElement('div'); meta.className = 'boxing-detail-meta';
+    [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['SOURCE', 'ESPN Boxing Schedule / ESPN Fighter Search']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
+    body.append(meta); overlay.hidden = false;
+  }
   function closeFightDetail() { const overlay = document.getElementById('boxingFightDetail'); if (overlay) overlay.hidden = true; state.selectedFight = null; }
 
   function render() {
