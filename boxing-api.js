@@ -159,148 +159,232 @@ const ESPN_BOXING_RANKINGS_URL = 'https://www.espn.com/boxing/story/_/id/2167527
 const rankingsCache = { value: null, expiresAt: 0, promise: null };
 
 const fighterProfileCache = new Map();
-const FIGHTER_PROFILE_TTL_MS = 12 * 60 * 60 * 1000;
+const FIGHTER_PROFILE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FIGHTER_PROFILE_NEGATIVE_TTL_MS = 12 * 60 * 60 * 1000;
+const SPORTSDB_BASE = 'https://www.thesportsdb.com/api/v1/json/123';
+let sportsDbQueue = Promise.resolve();
+let lastSportsDbRequestAt = 0;
 
 function normalizeFighterName(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
-function collectSearchObjects(value, output = [], seen = new Set()) {
-  if (!value || typeof value !== 'object' || seen.has(value)) return output;
-  seen.add(value);
-  if (Array.isArray(value)) { for (const item of value) collectSearchObjects(item, output, seen); return output; }
-  const name = value.displayName || value.fullName || value.name || value.title;
-  const id = value.id || value.athleteId || value.uid;
-  if (name && id) output.push(value);
-  for (const child of Object.values(value)) if (child && typeof child === 'object') collectSearchObjects(child, output, seen);
-  return output;
+function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+function safeText(value) {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
 function firstImage(value) {
   if (typeof value === 'string' && /^https?:\/\//i.test(value)) return value;
-  if (Array.isArray(value)) { for (const item of value) { const found = firstImage(item); if (found) return found; } }
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = firstImage(item); if (found) return found; }
+  }
   if (value && typeof value === 'object') {
-    for (const key of ['href', 'url', 'default', 'large', 'full', 'src']) { const found = firstImage(value[key]); if (found) return found; }
+    for (const key of ['href', 'url', 'default', 'large', 'full', 'src']) {
+      const found = firstImage(value[key]);
+      if (found) return found;
+    }
   }
   return '';
 }
-function extractFighterProfile(candidate, requestedName) {
-  const name = String(candidate.displayName || candidate.fullName || candidate.name || candidate.title || requestedName).trim();
-  const description = String(candidate.description || candidate.subtitle || candidate.summary || candidate.shortName || '');
-  const recordMatch = (description + ' ' + JSON.stringify(candidate)).match(/\b(\d{1,3})\s*[-–]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,2}))?\b/);
-  const profileLink = Array.isArray(candidate.links) ? candidate.links.find((link) => /athlete|fighter|profile/i.test(String(link.rel || '').toLowerCase()) && link.href) : null;
-  const stats = candidate.statistics || candidate.stats || candidate.record || {};
-  const read = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') ?? '';
-  return {
-    id: String(candidate.id || candidate.athleteId || candidate.uid),
-    name,
-    headshot: firstImage(candidate.headshot || candidate.image || candidate.images || candidate.thumbnail || candidate.photo),
-    record: typeof stats === 'string' ? stats : (recordMatch ? [recordMatch[1], recordMatch[2], recordMatch[3] || '0'].join('-') : read(stats.displayValue, stats.summary, stats.value)),
-    nationality: read(candidate.nationality, candidate.country, candidate.birthPlace?.country),
-    dateOfBirth: read(candidate.dateOfBirth, candidate.birthDate),
-    age: read(candidate.age),
-    height: read(candidate.height),
-    weight: read(candidate.weight),
-    reach: read(candidate.reach),
-    stance: read(candidate.stance),
-    division: read(candidate.weightClass, candidate.division),
-    stats: typeof stats === 'object' ? stats : {},
-    description,
-    profileUrl: candidate.url || candidate.href || profileLink?.href || '',
-    source: 'ESPN'
-  };
+function extractBoxingRecord(text) {
+  const value = String(text || '');
+  const labelled = value.match(/(?:professional\s+)?(?:boxing\s+)?record(?:\s+of|\s+is|\s+stands?\s+at|:)?\s*(\d{1,3})\s*[-–]\s*(\d{1,3})\s*[-–]\s*(\d{1,2})/i);
+  if (labelled) return labelled[1] + '-' + labelled[2] + '-' + labelled[3];
+  const words = value.match(/\b(\d{1,3})\s+wins?\b[^.]{0,100}?\b(\d{1,3})\s+loss(?:es)?\b[^.]{0,80}?\b(\d{1,2})\s+draws?\b/i);
+  return words ? words[1] + '-' + words[2] + '-' + words[3] : '';
 }
-async function fetchEspnAthleteDetails(athleteId) {
-  const id = encodeURIComponent(String(athleteId || '').trim());
-  if (!id) return null;
-  const urls = [
-    'https://sports.core.api.espn.com/v2/sports/boxing/leagues/boxing/athletes/' + id + '?lang=en&region=us',
-    'https://site.api.espn.com/apis/site/v2/sports/boxing/boxing/athletes/' + id
-  ];
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1)' }, signal: AbortSignal.timeout(8000) });
-      if (response.ok) return await response.json();
-    } catch (_) {}
-  }
-  return null;
+function calculateAge(dateValue) {
+  const date = new Date(dateValue);
+  if (!dateValue || !Number.isFinite(date.getTime())) return '';
+  const today = new Date();
+  let age = today.getFullYear() - date.getFullYear();
+  if (today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) age -= 1;
+  return age >= 0 && age < 100 ? String(age) : '';
 }
-function mergeEspnProfile(base, detail) {
-  if (!detail || typeof detail !== 'object') return base;
-  const read = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') ?? '';
-  const rawRecord = read(detail.recordSummary, detail.record, detail.records, detail.record?.summary);
-  const stats = detail.statistics || detail.stats || base.stats || {};
-  const recordText = typeof rawRecord === 'string' ? rawRecord : read(rawRecord?.displayValue, rawRecord?.summary, rawRecord?.value);
-  return {
-    ...base,
-    name: read(detail.displayName, detail.fullName, detail.name, base.name),
-    headshot: firstImage(detail.headshot || detail.image || detail.images) || base.headshot,
-    record: recordText || base.record,
-    nationality: read(detail.nationality, detail.country, detail.birthPlace?.country, base.nationality),
-    dateOfBirth: read(detail.dateOfBirth, detail.birthDate, base.dateOfBirth),
-    age: read(detail.age, base.age),
-    height: read(detail.displayHeight, detail.height, base.height),
-    weight: read(detail.displayWeight, detail.weight, base.weight),
-    reach: read(detail.reach, base.reach),
-    stance: read(detail.stance, base.stance),
-    division: read(detail.weightClass, detail.division, base.division),
-    stats: stats && typeof stats === 'object' ? stats : base.stats
-  };
+function isBoxingPlayer(candidate) {
+  const sport = safeText(candidate.strSport).toLowerCase();
+  const league = safeText(candidate.strLeague).toLowerCase();
+  const team = safeText(candidate.strTeam).toLowerCase();
+  const position = safeText(candidate.strPosition).toLowerCase();
+  return sport.includes('fighting') || sport.includes('boxing') ||
+    league.includes('boxing') || team.includes('boxing') ||
+    position === 'boxer' || position.includes('professional boxer');
 }
-async function fetchEspnFighterProfile(name) {
+function exactSportsDbMatch(candidate, key) {
+  const names = [candidate.strPlayer, candidate.strPlayerAlternate, candidate.strPlayer2]
+    .map(normalizeFighterName).filter(Boolean);
+  return names.includes(key) && isBoxingPlayer(candidate);
+}
+async function fetchSportsDbFighterProfile(name) {
   const key = normalizeFighterName(name);
   if (!key) return null;
   const cached = fighterProfileCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const urls = [
-    'https://site.web.api.espn.com/apis/search/v2?query=' + encodeURIComponent(name) + '&limit=10&sport=boxing',
-    'https://site.web.api.espn.com/apis/search/v2?query=' + encodeURIComponent(name) + '&limit=10'
-  ];
-  let lastError = null;
-  for (const url of urls) {
+  const run = sportsDbQueue.then(async () => {
+    const wait = Math.max(0, 2100 - (Date.now() - lastSportsDbRequestAt));
+    if (wait) await delay(wait);
+    lastSportsDbRequestAt = Date.now();
+    const url = SPORTSDB_BASE + '/searchplayers.php?p=' + encodeURIComponent(name);
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'ScoresAndStreams/2.1 (boxing profile lookup)' },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error('TheSportsDB player search returned HTTP ' + response.status);
+    const payload = await response.json();
+    const players = Array.isArray(payload?.player) ? payload.player : (Array.isArray(payload?.players) ? payload.players : []);
+    const candidate = players.find((item) => exactSportsDbMatch(item, key));
+    if (!candidate) return null;
+    const description = safeText(candidate.strDescriptionEN || candidate.strDescription);
+    const birthDate = safeText(candidate.dateBorn);
+    const id = safeText(candidate.idPlayer);
+    return {
+      id,
+      name: safeText(candidate.strPlayer) || name,
+      headshot: firstImage(candidate.strCutout) || firstImage(candidate.strThumb) || firstImage(candidate.strRender),
+      record: extractBoxingRecord(description),
+      nationality: safeText(candidate.strNationality),
+      dateOfBirth: birthDate,
+      age: calculateAge(birthDate),
+      height: safeText(candidate.strHeight),
+      weight: safeText(candidate.strWeight),
+      reach: safeText(candidate.strReach),
+      stance: safeText(candidate.strSide),
+      division: safeText(candidate.strTeam) || safeText(candidate.strLeague),
+      stats: {},
+      description,
+      profileUrl: id ? 'https://www.thesportsdb.com/player/' + encodeURIComponent(id) + '-' + String(candidate.strPlayer || name).toLowerCase().replace(/[^a-z0-9]+/g, '-') : '',
+      imageSource: candidate.strCutout || candidate.strThumb ? 'TheSportsDB' : '',
+      source: 'TheSportsDB',
+      unavailable: false
+    };
+  });
+  sportsDbQueue = run.catch(() => null);
+  let value = null;
+  try { value = await run; }
+  catch (error) { console.warn('[boxing] TheSportsDB profile lookup failed for', name, error.message); }
+  fighterProfileCache.set(key, {
+    value,
+    expiresAt: Date.now() + (value ? FIGHTER_PROFILE_TTL_MS : FIGHTER_PROFILE_NEGATIVE_TTL_MS)
+  });
+  return value;
+}
+async function fetchWikipediaFighterProfiles(names) {
+  const profiles = {};
+  const chunks = [];
+  for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40));
+  for (const chunk of chunks) {
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      formatversion: '2',
+      prop: 'pageimages|extracts',
+      piprop: 'thumbnail',
+      pithumbsize: '420',
+      exintro: '1',
+      explaintext: '1',
+      redirects: '1',
+      titles: chunk.join('|'),
+      origin: '*'
+    });
     try {
-      const response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1)' },
+      const response = await fetch('https://en.wikipedia.org/w/api.php?' + params.toString(), {
+        headers: { Accept: 'application/json', 'User-Agent': 'ScoresAndStreams/2.1 (boxing profile lookup)' },
         signal: AbortSignal.timeout(12000)
       });
-      if (!response.ok) throw new Error('ESPN fighter search returned HTTP ' + response.status);
+      if (!response.ok) continue;
       const payload = await response.json();
-      const candidates = collectSearchObjects(payload);
-      const ranked = candidates.map((candidate) => {
-        const candidateName = normalizeFighterName(candidate.displayName || candidate.fullName || candidate.name || candidate.title);
-        const exact = candidateName === key;
-        const partial = candidateName && (candidateName.includes(key) || key.includes(candidateName));
-        const athlete = /athlete|fighter|boxer/i.test(String(candidate.type || candidate.typeName || candidate.category || candidate.href || ''));
-        return { candidate, score: (exact ? 100 : partial ? 45 : 0) + (athlete ? 20 : 0) + (candidate.headshot || candidate.image ? 5 : 0) };
-      }).filter((item) => item.score >= 45).sort((a, b) => b.score - a.score);
-      if (!ranked.length) continue;
-      let profile = extractFighterProfile(ranked[0].candidate, name);
-      if (profile.name && profile.id) {
-        const details = await fetchEspnAthleteDetails(profile.id);
-        profile = mergeEspnProfile(profile, details);
-        fighterProfileCache.set(key, { value: profile, expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
-        return profile;
+      const pages = Array.isArray(payload?.query?.pages) ? payload.query.pages :
+        Object.values(payload?.query?.pages || {});
+      for (const page of pages) {
+        if (!page || page.missing || !page.title) continue;
+        const key = normalizeFighterName(page.title);
+        const requestedName = chunk.find((candidate) => normalizeFighterName(candidate) === key);
+        if (!requestedName) continue;
+        const description = safeText(page.extract);
+        if (!/\bbox(?:er|ing)\b/i.test(description)) continue;
+        profiles[normalizeFighterName(requestedName)] = {
+          id: String(page.pageid || ''),
+          name: page.title,
+          headshot: firstImage(page.thumbnail?.source),
+          record: extractBoxingRecord(description),
+          nationality: '',
+          dateOfBirth: '',
+          age: '',
+          height: '',
+          weight: '',
+          reach: '',
+          stance: '',
+          division: '',
+          stats: {},
+          description,
+          profileUrl: page.content_urls?.desktop?.page || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(page.title.replace(/ /g, '_')),
+          imageSource: page.thumbnail?.source ? 'Wikipedia' : '',
+          source: 'Wikipedia',
+          unavailable: false
+        };
       }
-    } catch (error) { lastError = error; }
+    } catch (error) {
+      console.warn('[boxing] Wikipedia profile batch failed:', error.message);
+    }
   }
-  const empty = { id: '', name, headshot: '', record: '', description: '', profileUrl: '', source: 'ESPN', unavailable: true };
-  fighterProfileCache.set(key, { value: empty, expiresAt: Date.now() + 30 * 60 * 1000 });
-  if (lastError) console.warn('[boxing] ESPN profile lookup failed for', name, lastError.message);
-  return empty;
+  return profiles;
 }
 async function getFighterProfiles(names = []) {
-  const unique = [...new Map((Array.isArray(names) ? names : []).map((name) => [normalizeFighterName(name), String(name || '').trim()]).filter(([key, name]) => key && name)).values()];
+  const unique = [...new Map((Array.isArray(names) ? names : [])
+    .map((name) => [normalizeFighterName(name), String(name || '').trim()])
+    .filter(([key, name]) => key && name)).values()];
   const profiles = {};
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(4, unique.length) }, async () => {
-    while (cursor < unique.length) {
-      const name = unique[cursor++];
-      profiles[normalizeFighterName(name)] = await fetchEspnFighterProfile(name);
-    }
-  });
-  await Promise.all(workers);
-  return { ok: true, source: 'ESPN', updatedAt: Date.now(), profiles };
-}
+  if (!unique.length) return { ok: true, source: 'TheSportsDB + Wikipedia + fight-card data', updatedAt: Date.now(), profiles };
 
+  const wikiProfiles = await fetchWikipediaFighterProfiles(unique);
+  Object.assign(profiles, wikiProfiles);
+
+  // TheSportsDB has boxing athlete records but its free API is rate-limited.
+  // Enrich the first five bouts (up to ten names); the UI does not wait for this API.
+  for (const name of unique.slice(0, 10)) {
+    const key = normalizeFighterName(name);
+    const cached = fighterProfileCache.get(key);
+    let sportsDbProfile = cached && cached.expiresAt > Date.now() ? cached.value : undefined;
+    if (sportsDbProfile === undefined) sportsDbProfile = await fetchSportsDbFighterProfile(name);
+    const wiki = wikiProfiles[key] || null;
+    if (sportsDbProfile) {
+      profiles[key] = {
+        ...wiki,
+        ...sportsDbProfile,
+        headshot: sportsDbProfile.headshot || wiki?.headshot || '',
+        description: sportsDbProfile.description || wiki?.description || '',
+        profileUrl: sportsDbProfile.profileUrl || wiki?.profileUrl || '',
+        imageSource: sportsDbProfile.imageSource || wiki?.imageSource || '',
+        source: sportsDbProfile.headshot ? 'TheSportsDB' : (wiki ? 'TheSportsDB + Wikipedia' : 'TheSportsDB')
+      };
+      fighterProfileCache.set(key, { value: profiles[key], expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
+    } else if (wiki) {
+      profiles[key] = wiki;
+      fighterProfileCache.set(key, { value: wiki, expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
+    } else {
+      const empty = { id: '', name, headshot: '', record: '', description: '', profileUrl: '', source: 'Fight schedule data', unavailable: true };
+      profiles[key] = empty;
+      fighterProfileCache.set(key, { value: empty, expiresAt: Date.now() + FIGHTER_PROFILE_NEGATIVE_TTL_MS });
+    }
+  }
+
+  for (const name of unique.slice(10)) {
+    const key = normalizeFighterName(name);
+    if (profiles[key]) {
+      fighterProfileCache.set(key, { value: profiles[key], expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
+      continue;
+    }
+    profiles[key] = wikiProfiles[key] || {
+      id: '', name, headshot: '', record: '', description: '',
+      profileUrl: '', source: 'Fight schedule data', unavailable: true
+    };
+    fighterProfileCache.set(key, {
+      value: profiles[key],
+      expiresAt: Date.now() + (wikiProfiles[key] ? FIGHTER_PROFILE_TTL_MS : FIGHTER_PROFILE_NEGATIVE_TTL_MS)
+    });
+  }
+  return { ok: true, source: 'TheSportsDB + Wikipedia + fight-card data', updatedAt: Date.now(), profiles };
+}
 
 function parseDivisionalRankings(html) {
   const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
