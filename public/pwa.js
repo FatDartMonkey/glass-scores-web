@@ -4,11 +4,11 @@
   const appRoot = document.documentElement;
   appRoot.classList.add('pwa-web');
 
-  // Load the roster layout separately so the fix is not trapped behind an
-  // aggressively cached monolithic stylesheet on Android Chrome.
+  // Load the roster/card layout fixes separately so Android Chrome does not
+  // keep an older monolithic stylesheet cached after a web deployment.
   const rosterStyles = document.createElement('link');
   rosterStyles.rel = 'stylesheet';
-  rosterStyles.href = '/roster-fix.css?v=20261103-1';
+  rosterStyles.href = '/roster-fix.css?v=20261103-2';
   document.head.appendChild(rosterStyles);
 
   let deferredInstallPrompt = null;
@@ -57,7 +57,7 @@
 
     try {
       const registration = await navigator.serviceWorker.register(
-        `/service-worker.js?v=14`,
+        `/service-worker.js?v=15`,
         { scope: '/' }
       );
 
