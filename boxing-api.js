@@ -329,6 +329,66 @@ async function fetchWikipediaFighterProfiles(names) {
   }
   return profiles;
 }
+const BOXER_PROFILE_OVERRIDES = {
+  'abraham perez': {
+    id: 'salita-abraham-perez',
+    name: 'Abraham Pérez',
+    headshot: 'https://gpqnothlvhcijpufvyhi.supabase.co/storage/v1/object/public/public-media/2026-09/abraham-perez-a92e6f2c.png',
+    record: '15-0-0 (7 KOs)',
+    nationality: '',
+    dateOfBirth: '',
+    age: '27',
+    height: '5 ft 4 in (163 cm)',
+    weight: '112 lb',
+    reach: '5 ft 7 in (170 cm)',
+    stance: 'Orthodox',
+    division: 'Flyweight',
+    stats: { wins: 15, losses: 0, draws: 0, knockouts: 7 },
+    description: 'WBA Interim Flyweight Champion. Official record and tale-of-the-tape data supplied by Salita Promotions.',
+    profileUrl: 'https://www.salitapromotions.com/boxers/abraham-perez',
+    imageSource: 'Salita Promotions',
+    source: 'Salita Promotions',
+    unavailable: false
+  },
+  'yankiel rivera': {
+    id: 'wba-yankiel-rivera-17132',
+    name: 'Yankiel Rivera Figueroa',
+    headshot: 'https://wbaboxing.com/photos/boxers/yankiel-riverafigueroa.jpg',
+    record: '7-0-1',
+    nationality: 'Puerto Rico',
+    dateOfBirth: '2005-11-29',
+    age: '20',
+    height: '5 ft 3 in',
+    weight: '',
+    reach: '',
+    stance: '',
+    division: 'Flyweight',
+    stats: { wins: 7, losses: 0, draws: 1, knockoutRate: '38%' },
+    description: 'Known as “El Doctorcito”. Official boxer profile and record supplied by the World Boxing Association.',
+    profileUrl: 'https://www.wbaboxing.com/wba-boxer-profile?id=17132',
+    imageSource: 'World Boxing Association',
+    source: 'World Boxing Association',
+    unavailable: false
+  },
+  'yankiel rivera figueroa': {
+    id: 'wba-yankiel-rivera-17132',
+    name: 'Yankiel Rivera Figueroa',
+    headshot: 'https://wbaboxing.com/photos/boxers/yankiel-riverafigueroa.jpg',
+    record: '7-0-1',
+    nationality: 'Puerto Rico',
+    dateOfBirth: '2005-11-29',
+    age: '20',
+    height: '5 ft 3 in',
+    division: 'Flyweight',
+    stats: { wins: 7, losses: 0, draws: 1, knockoutRate: '38%' },
+    description: 'Known as “El Doctorcito”. Official boxer profile and record supplied by the World Boxing Association.',
+    profileUrl: 'https://www.wbaboxing.com/wba-boxer-profile?id=17132',
+    imageSource: 'World Boxing Association',
+    source: 'World Boxing Association',
+    unavailable: false
+  }
+};
+
 async function getFighterProfiles(names = []) {
   const unique = [...new Map((Array.isArray(names) ? names : [])
     .map((name) => [normalizeFighterName(name), String(name || '').trim()])
@@ -339,10 +399,21 @@ async function getFighterProfiles(names = []) {
   const wikiProfiles = await fetchWikipediaFighterProfiles(unique);
   Object.assign(profiles, wikiProfiles);
 
-  // TheSportsDB has boxing athlete records but its free API is rate-limited.
-  // Enrich the first five bouts (up to ten names); the UI does not wait for this API.
-  for (const name of unique.slice(0, 10)) {
+  // Curated official profiles take precedence for fighters whose promoter or
+  // sanctioning body publishes a confirmed portrait and tale-of-the-tape.
+  for (const name of unique) {
     const key = normalizeFighterName(name);
+    const official = BOXER_PROFILE_OVERRIDES[key];
+    if (!official) continue;
+    profiles[key] = { ...official };
+    fighterProfileCache.set(key, { value: profiles[key], expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
+  }
+
+  // Resolve TheSportsDB only for the featured bout. Other fighters resolve
+  // from verified Wikipedia matches or through a targeted lookup when opened.
+  for (const name of unique.slice(0, 2)) {
+    const key = normalizeFighterName(name);
+    if (profiles[key]?.source && profiles[key].source !== 'Wikipedia') continue;
     const cached = fighterProfileCache.get(key);
     let sportsDbProfile = cached && cached.expiresAt > Date.now() ? cached.value : undefined;
     if (sportsDbProfile === undefined) sportsDbProfile = await fetchSportsDbFighterProfile(name);
