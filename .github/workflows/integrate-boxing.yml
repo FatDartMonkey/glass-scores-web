@@ -1,0 +1,162 @@
+name: Integrate Boxing Database
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  patch:
+    if: ${{ github.actor != 'github-actions[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch boxing integration
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY2'
+          from pathlib import Path
+
+          root = Path('.')
+          server = root / 'web-server.js'
+          text = server.read_text(encoding='utf-8')
+          marker = '/* GLASS_SCORES_BOXING_API_V1 */'
+          if marker not in text:
+              text = text.replace(
+                  "const apiCore = require('./web-api-core');",
+                  "const apiCore = require('./web-api-core');\nconst boxingApi = require('./boxing-api');\n"
+              )
+              anchor = "  if (url.pathname === '/api/call' && req.method === 'POST') {"
+              routes = r'''
+  /* GLASS_SCORES_BOXING_API_V1 */
+  if (url.pathname.startsWith('/api/boxing')) {
+    const rateBucket = (url.pathname.split('/').filter(Boolean).slice(0, 3).join('-')) || 'boxing';
+    if (!allowRequest(req, rateBucket, 60, 60_000)) {
+      json(res, 429, { ok: false, error: 'Too many boxing requests. Please wait a moment and try again.' });
+      return true;
+    }
+
+    try {
+      if (url.pathname === '/api/boxing/status' && req.method === 'GET') {
+        json(res, 200, { ok: true, configured: boxingApi.isConfigured(), provider: 'Boxing Data API', updatedAt: Date.now() });
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/dashboard' && req.method === 'GET') {
+        if (url.searchParams.get('force') === '1') boxingApi.clearCache();
+        const result = await boxingApi.getDashboard();
+        json(res, 200, result);
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/upcoming' && req.method === 'GET') {
+        const result = await boxingApi.getUpcoming(url.searchParams.get('days') || 14);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/results/today' && req.method === 'GET') {
+        const result = await boxingApi.getResults('today');
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/results/yesterday' && req.method === 'GET') {
+        const result = await boxingApi.getResults('yesterday');
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/rankings' && req.method === 'GET') {
+        const query = Object.fromEntries(url.searchParams.entries());
+        const result = await boxingApi.getRankings(query);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      if (url.pathname === '/api/boxing/fighters' && req.method === 'GET') {
+        const result = await boxingApi.searchFighters(url.searchParams.get('q') || '', url.searchParams.get('per_page') || 20);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      const fighterMatch = url.pathname.match(/^\/api\/boxing\/fighters\/(fi_[A-Za-z0-9_-]+)(?:\/(bouts|next))?$/);
+      if (fighterMatch && req.method === 'GET') {
+        const id = fighterMatch[1];
+        const action = fighterMatch[2] || 'profile';
+        const result = action === 'bouts'
+          ? await boxingApi.getFighterBouts(id)
+          : action === 'next'
+            ? await boxingApi.getFighterNext(id)
+            : await boxingApi.getFighter(id);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      const boutMatch = url.pathname.match(/^\/api\/boxing\/bouts\/((?:bt_|fx_)[A-Za-z0-9_-]+)$/);
+      if (boutMatch && req.method === 'GET') {
+        const result = await boxingApi.getBout(boutMatch[1]);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+
+      json(res, 404, { ok: false, error: 'Boxing endpoint not found.' });
+      return true;
+    } catch (error) {
+      const details = boxingApi.formatError(error);
+      json(res, details.status >= 400 && details.status < 600 ? details.status : 502, {
+        ok: false,
+        error: details.message,
+        code: details.code,
+        plan: details.details?.plan || '',
+        retryAfter: details.details?.retryAfter || ''
+      });
+      return true;
+    }
+  }
+
+'''
+              text = text.replace(anchor, routes + anchor)
+              server.write_text(text, encoding='utf-8')
+
+          env = root / '.env.example'
+          et = env.read_text(encoding='utf-8')
+          if 'BOXING_API_KEY' not in et:
+              et = et.rstrip() + "\n# Boxing Data API (keep server-side; never expose this key to the browser)\nBOXING_API_KEY=\n"
+              env.write_text(et, encoding='utf-8')
+
+          index = root / 'public/index.html'
+          it = index.read_text(encoding='utf-8')
+          script_marker = '/boxing.js?v=boxing-db-v1'
+          if script_marker not in it:
+              needle = '<script src="/renderer.js'
+              pos = it.find(needle)
+              if pos < 0:
+                  raise SystemExit('Could not find renderer.js script tag in index.html')
+              end = it.find('</script>', pos)
+              if end < 0:
+                  raise SystemExit('Could not close renderer.js script tag')
+              end += len('</script>')
+              it = it[:end] + '\n  <script src="/boxing.js?v=boxing-db-v1" defer></script>' + it[end:]
+              index.write_text(it, encoding='utf-8')
+
+          sw = root / 'service-worker.js'
+          st = sw.read_text(encoding='utf-8').replace('scores-and-streams-shell-v24', 'scores-and-streams-shell-v25')
+          sw.write_text(st, encoding='utf-8')
+
+          swp = root / 'public/service-worker.js'
+          if swp.exists():
+              spt = swp.read_text(encoding='utf-8').replace('scores-and-streams-shell-v24', 'scores-and-streams-shell-v25')
+              swp.write_text(spt, encoding='utf-8')
+          PY2
+          if git diff --quiet; then
+            echo "No boxing changes needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web-server.js .env.example public/index.html service-worker.js public/service-worker.js
+          git commit -m "Add boxing database API integration"
+          git push
