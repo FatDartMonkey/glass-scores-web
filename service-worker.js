@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v17';
+const CACHE_NAME = 'scores-and-streams-shell-v18';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -28,7 +28,10 @@ const NETWORK_FIRST_ASSETS = new Set([
   '/web-api.js',
   '/pwa.js',
   '/roster-fix.css',
-  '/manifest.webmanifest'
+  '/manifest.webmanifest',
+  '/stream-player.html',
+  '/stream-player.js',
+  '/web-stream-player.js'
 ]);
 
 self.addEventListener('install', (event) => {
