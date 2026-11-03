@@ -6647,7 +6647,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const card = el('article', 'stream-catalog-card');
       const head = el('div', 'stream-catalog-card-head');
 
-      if (item.poster && /^https:///i.test(item.poster)) {
+      if (item.poster && String(item.poster).toLowerCase().startsWith('https://')) {
         const poster = el('img', 'stream-catalog-poster');
         poster.src = item.poster;
         poster.alt = '';
