@@ -7,7 +7,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 const apiCore = require('./web-api-core');
-const { ensureStreamConfig, resolveStream } = require('./streamResolver');
+const {
+  ensureStreamConfig,
+  resolveStream,
+  listAddonCatalogs,
+  getAddonCatalogItems,
+  resolveAddonCatalogItem
+} = require('./streamResolver');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -242,6 +248,74 @@ async function handleApi(req, res, url) {
       json(res, 200, result);
     } catch (error) {
       json(res, 200, { ok: false, error: String(error?.message || 'Sports data request failed.') });
+    }
+    return true;
+  }
+
+
+  const streamOptions = {
+    configPath: CONFIG_PATH,
+    defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
+    fetchImpl: (target, init) => fetch(target, init)
+  };
+
+  if (url.pathname === '/api/streams/catalogs' && req.method === 'GET') {
+    if (!allowRequest(req, 'stream-catalogs', 30)) {
+      json(res, 429, { ok: false, reason: 'RATE_LIMITED', message: 'Too many catalog refreshes. Wait a moment and try again.' });
+      return true;
+    }
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
+      const result = await listAddonCatalogs(streamOptions);
+      json(res, 200, result);
+    } catch (error) {
+      json(res, 200, { ok: false, reason: 'CATALOGS_UNAVAILABLE', message: String(error?.message || 'Could not load Sports Streams catalogs.') });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/catalog' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-catalog-items', 60)) {
+      json(res, 429, { ok: false, reason: 'RATE_LIMITED', message: 'Too many catalog requests. Wait a moment and try again.' });
+      return true;
+    }
+    const body = await readJson(req);
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
+      const result = await getAddonCatalogItems(
+        body.catalogId,
+        body.catalogType || 'sport',
+        body.skip || 0,
+        body.search || '',
+        streamOptions
+      );
+      json(res, 200, result);
+    } catch (error) {
+      json(res, 200, { ok: false, reason: 'CATALOG_FETCH_FAILED', message: String(error?.message || 'Could not load catalog entries.') });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/resolve' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-item-resolve', 12)) {
+      json(res, 429, { ok: false, reason: 'RATE_LIMITED', message: 'Too many stream lookups. Please wait before trying again.' });
+      return true;
+    }
+    const body = await readJson(req);
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
+      const result = await resolveAddonCatalogItem(
+        body.catalogId,
+        body.catalogType || 'sport',
+        body.metaId,
+        streamOptions
+      );
+      json(res, 200, result);
+    } catch (error) {
+      json(res, 200, { ok: false, reason: 'STREAM_LOOKUP_FAILED', message: String(error?.message || 'Could not resolve this event.') });
     }
     return true;
   }
