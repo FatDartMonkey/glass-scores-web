@@ -585,8 +585,24 @@ function buildAddonCatalogGroups(manifest) {
       return aRank - bRank || String(a.label).localeCompare(String(b.label));
     });
 
+  const allSportsCatalogs = catalogRows.filter((row) =>
+    row.type === 'sport' &&
+    row.sportKey !== 'always-on' &&
+    row.sportKey !== 'all-sports' &&
+    row.sportKey !== 'basketball' &&
+    row.id !== (liveCatalog && liveCatalog.id) &&
+    row.id !== 'sports_today'
+  );
+  const allSports = {
+    key: 'all-sports',
+    label: 'All Sports',
+    icon: '📺',
+    kind: 'all-sports',
+    catalogs: allSportsCatalogs
+  };
+
   return {
-    categories: [alwaysOn, ...sports],
+    categories: [alwaysOn, allSports, ...sports],
     liveCatalog: liveCatalog ? {
       id: liveCatalog.id,
       type: liveCatalog.type || 'sport',
