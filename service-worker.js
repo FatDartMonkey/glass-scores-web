@@ -1,9 +1,9 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v61';
+const CACHE_NAME = 'scores-and-streams-shell-v62';
 const SHELL_ASSETS = [
   '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css',
-  '/sport-match-layout.css', '/pwa-install.css', '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/f1.js', '/f1-stream-card-consistency.js', '/f1-match-card.js', '/manifest.webmanifest',
+  '/sport-match-layout.css', '/pwa-install.css', '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest',
   '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/web-stream-player.js', '/vendor/hls.min.js'
 ];
 const NETWORK_FIRST_ASSETS = new Set(SHELL_ASSETS.filter((asset) => !asset.includes('/icons/') && !asset.includes('/vendor/')));
