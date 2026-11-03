@@ -11677,3 +11677,22 @@ html.pwa-installed body {
     padding-right: 5px !important;
   }
 }
+
+
+/* UFC ESPN fight-history event and finish details. */
+#playerModalBody .ufc-profile-fight-event {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+#playerModalBody .ufc-profile-fight-method {
+  color: #d8dce5;
+  font-size: 10px;
+  font-weight: 750;
+  text-align: right;
+}
+#playerModalBody .ufc-profile-result-badge.draw {
+  color: #f3c969;
+  border-color: rgba(243,201,105,.35);
+  background: rgba(243,201,105,.09);
+}
