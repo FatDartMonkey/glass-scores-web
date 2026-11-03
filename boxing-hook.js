@@ -1,24 +1,25 @@
 'use strict';
 
-// Boxing uses Boxerbook's free public JSON API. No RapidAPI credential is
-// required; the browser only talks to our same-origin /api/call transport.
+// The web server already centralizes authentication, throttling and JSON
+// transport through /api/call. This hook adds the ESPN boxing schedule
+// operations without exposing any provider credentials to the browser.
 const apiCore = require('./web-api-core');
 const boxingApi = require('./boxing-api');
 
 const boxingMethods = {
   'boxing:status': async () => boxingApi.getStatus(),
   'boxing:dashboard': async (forceRefresh = false) => boxingApi.getDashboard(forceRefresh === true),
-  'boxing:upcoming': async (days = 30) => boxingApi.getUpcoming(days),
-  'boxing:results': async (days = 14) => boxingApi.getResults(days),
-  'boxing:rankings': async (division = 'hea', publisher = '') => boxingApi.getRankings(division, publisher)
+  'boxing:upcoming': async (days = 30) => boxingApi.getUpcoming(days)
 };
 
 const originalInvoke = apiCore.invoke;
 const originalChannels = Array.isArray(apiCore.channels) ? apiCore.channels.slice() : [];
+
 apiCore.channels = [...new Set(originalChannels.concat(Object.keys(boxingMethods)))];
 apiCore.invoke = async (method, args = []) => {
   const handler = boxingMethods[method];
   if (handler) return handler(...(Array.isArray(args) ? args : []));
   return originalInvoke(method, args);
 };
+
 module.exports = apiCore;
