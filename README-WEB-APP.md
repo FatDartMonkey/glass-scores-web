@@ -21,6 +21,7 @@ Set these environment variables in the hosting provider's private environment se
 - `PORT` — normally provided automatically by the host.
 - `GLASS_SCORES_DATA_DIR` — a writable persistent directory, if the host provides one.
 - `SPORTS_ADDON_MANIFEST_URL` — optional private Sports Streams manifest URL. Store it as a secret; never commit it or place it in the public folder.
+- `UFCAL_API_KEY` — server-only key for current UFC rankings. Create a free key at https://www.ufcalendar.com/account/api. The free tier documents 1,000 requests/month with no card. The server caches both boards for 12 hours; never commit the real key.
 
 The public directory contains only browser assets. The Electron main process, preload bridge, and web API core are not served as static files.
 

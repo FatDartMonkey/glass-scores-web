@@ -1313,16 +1313,248 @@ function normalizeUfcRankings(json) {
   return { league: 'UFC', isUfcRankings: true, groups, updatedAt: Date.now() };
 }
 
+/* GLASS_SCORES_UFCAL_RANKINGS_V1
+   UFC media-panel P4P + Meta divisional rankings.
+   The API key remains server-side and is never sent to the browser. */
+
+const UFC_RANKINGS_TTL_MS = 12 * 60 * 60 * 1000;
+
+function ufcRankingsDivisionLabel(slug) {
+  const labels = {
+    'mens-pound-for-pound': "Men's Pound-for-Pound",
+    'womens-pound-for-pound': "Women's Pound-for-Pound",
+    'strawweight': 'Strawweight',
+    'flyweight': 'Flyweight',
+    'bantamweight': 'Bantamweight',
+    'featherweight': 'Featherweight',
+    'lightweight': 'Lightweight',
+    'welterweight': 'Welterweight',
+    'middleweight': 'Middleweight',
+    'light-heavyweight': 'Light Heavyweight',
+    'heavyweight': 'Heavyweight',
+    'womens-strawweight': "Women's Strawweight",
+    'womens-flyweight': "Women's Flyweight",
+    'womens-bantamweight': "Women's Bantamweight"
+  };
+
+  const key = String(slug || '').trim().toLowerCase();
+  return labels[key] || key.split('-')
+    .map((part) => part ? part[0].toUpperCase() + part.slice(1) : '')
+    .join(' ');
+}
+
+async function fetchUfcRankingsBoard(apiKey, board) {
+  const url = `https://api.ufcalendar.com/v1/rankings/ufc?board=${encodeURIComponent(board)}`;
+
+  const response = await net.fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (_) {
+    throw new Error('The UFC rankings provider returned an unreadable response.');
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('The UFC rankings API key was rejected. Check UFCAL_API_KEY in Render Environment.');
+    }
+    if (response.status === 429) {
+      throw new Error('The UFC rankings API quota was reached. Check the UFCalendar account usage or wait for its quota reset.');
+    }
+    if (response.status === 403) {
+      throw new Error('The UFC rankings API key does not have access to this board. Check the UFCalendar account plan.');
+    }
+
+    const message = payload && payload.error && payload.error.message;
+    throw new Error(`UFC rankings request failed (HTTP ${response.status})${message ? ': ' + message : ''}`);
+  }
+
+  const data = payload && payload.data;
+  if (!data || !Array.isArray(data.divisions)) {
+    throw new Error(`The UFC ${board} rankings response did not contain divisions.`);
+  }
+
+  return data;
+}
+
+function normalizeUfcRankingsFromBoards(officialBoard, metaBoard) {
+  const groups = [];
+  const p4pSlugs = new Set([
+    'mens-pound-for-pound',
+    'womens-pound-for-pound'
+  ]);
+
+  const addBoardGroups = (board, includeDivision, boardLabel) => {
+    for (const division of board.divisions || []) {
+      if (!division) continue;
+
+      const slug = String(division.division || '').trim().toLowerCase();
+      if (!slug || !includeDivision(slug)) continue;
+
+      const entries = Array.isArray(division.entries) ? division.entries : [];
+      const rows = [];
+
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index] || {};
+        const name = String(
+          entry.name ||
+          (entry.fighter && entry.fighter.name) ||
+          ''
+        ).trim();
+
+        if (!name) continue;
+
+        const parsedRank = Number(entry.rank);
+        const rank = Number.isFinite(parsedRank) && parsedRank >= 0
+          ? parsedRank
+          : index + 1;
+
+        const isChampion = entry.is_champion === true || rank === 0;
+        const movement = entry.movement == null ? null : Number(entry.movement);
+
+        let trend = '—';
+        if (entry.is_new === true) {
+          trend = 'NEW';
+        } else if (Number.isFinite(movement) && movement > 0) {
+          trend = `▲${movement}`;
+        } else if (Number.isFinite(movement) && movement < 0) {
+          trend = `▼${Math.abs(movement)}`;
+        }
+
+        const fighterSlug = String(
+          entry.fighter_slug ||
+          (entry.fighter && entry.fighter.slug) ||
+          ''
+        ).trim();
+
+        const profileUrl = /^[a-z0-9-]+$/i.test(fighterSlug)
+          ? `https://www.ufc.com/athlete/${fighterSlug}`
+          : '';
+
+        rows.push({
+          id: null,
+          ufcalendarId: entry.fighter_id || (entry.fighter && entry.fighter.id) || null,
+          fighterSlug,
+          profileUrl,
+          name,
+          nickname: '',
+          abbr: name,
+          logo: '',
+          headshot: '',
+          rank,
+          rankLabel: isChampion ? 'C' : String(rank),
+          isChampion,
+          recordSummary: '',
+          weightClass: ufcRankingsDivisionLabel(slug),
+          trend
+        });
+      }
+
+      rows.sort((a, b) => a.rank - b.rank);
+
+      if (rows.length) {
+        groups.push({
+          name: ufcRankingsDivisionLabel(slug),
+          boardLabel,
+          hasRecords: false,
+          rows
+        });
+      }
+    }
+  };
+
+  // The media-panel board still carries the two pound-for-pound lists.
+  addBoardGroups(
+    officialBoard,
+    (slug) => p4pSlugs.has(slug),
+    'Media Panel'
+  );
+
+  // UFC's newer Meta board provides the current weight-class rankings.
+  addBoardGroups(
+    metaBoard,
+    (slug) => !p4pSlugs.has(slug),
+    'Meta Rankings'
+  );
+
+  if (!groups.length) {
+    throw new Error('The UFC rankings provider returned no usable rankings.');
+  }
+
+  return {
+    league: 'UFC',
+    isUfcRankings: true,
+    source: 'UFC.com public rankings via UFCalendar',
+    sourceUrl: 'https://www.ufc.com/rankings',
+    snapshotDates: {
+      mediaP4P: officialBoard.snapshot_date || null,
+      metaDivisions: metaBoard.snapshot_date || null
+    },
+    updatedAt: Date.now(),
+    groups
+  };
+}
+
 async function loadStandings(league, force = false) {
-  const config = ENDPOINTS[league];
-  if (!config || !config.standings) throw new Error(`${league} standings are not available from ESPN.`);
   const cached = standingsCache.get(league);
-  if (!force && cached && cached.expiresAt > Date.now()) return cached.value;
+
+  if (league === 'UFC') {
+    const apiKey = String(process.env.UFCAL_API_KEY || '').trim();
+
+    if (!apiKey) {
+      throw new Error(
+        'Current UFC rankings are not configured. Add your free UFCalendar API key as UFCAL_API_KEY in Render Environment, then Save and deploy.'
+      );
+    }
+
+    if (!force && cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
+    const [officialBoard, metaBoard] = await Promise.all([
+      fetchUfcRankingsBoard(apiKey, 'official'),
+      fetchUfcRankingsBoard(apiKey, 'meta')
+    ]);
+
+    const value = normalizeUfcRankingsFromBoards(officialBoard, metaBoard);
+
+    standingsCache.set('UFC', {
+      value,
+      expiresAt: Date.now() + UFC_RANKINGS_TTL_MS
+    });
+
+    return value;
+  }
+
+  const config = ENDPOINTS[league];
+  if (!config || !config.standings) {
+    throw new Error(`${league} standings are not available from ESPN.`);
+  }
+
+  if (!force && cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   const url = `${config.standings}?_t=${Date.now()}`;
   const json = await fetchJson(url);
-  const value = league === 'UFC' ? normalizeUfcRankings(json) : normalizeStandings(json, league);
-  if (!value.groups.length) throw new Error('ESPN returned no standings for this league yet.');
-  standingsCache.set(league, { value, expiresAt: Date.now() + STANDINGS_TTL_MS });
+  const value = normalizeStandings(json, league);
+
+  if (!value.groups.length) {
+    throw new Error('ESPN returned no standings for this league yet.');
+  }
+
+  standingsCache.set(league, {
+    value,
+    expiresAt: Date.now() + STANDINGS_TTL_MS
+  });
+
   return value;
 }
 

@@ -10935,3 +10935,17 @@ html.pwa-installed body {
 }
 
 /* GLASS_SCORES_BIG_DISPLAY_READABILITY_V1_END */
+/* GLASS_SCORES_UFC_RANKINGS_NO_RECORDS_V1
+   UFCalendar rankings do not include records in the board response. */
+
+.ufc-rankings-table.no-records .ufc-rankings-header,
+.ufc-rankings-table.no-records .ufc-fighter-row {
+  grid-template-columns: 32px minmax(0, 1fr) 48px !important;
+}
+
+.ufc-rankings-table.no-records .standing-gb {
+  justify-self: end;
+  text-align: right;
+}
+
+/* GLASS_SCORES_UFC_RANKINGS_NO_RECORDS_V1_END */

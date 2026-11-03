@@ -6460,51 +6460,90 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function ufcDivisionGroupCard(group) {
     const card = el('section', 'standings-group ufc-rankings-group');
-    card.append(el('h2', 'standings-group-title', group.name || 'Weight Class'));
-    const table = el('div', 'standings-table ufc-rankings-table');
+    const boardLabel = group.boardLabel ? ` · ${group.boardLabel}` : '';
+    card.append(el('h2', 'standings-group-title', (group.name || 'Weight Class') + boardLabel));
+
+    const hasRecords = group.hasRecords !== false;
+    const table = el(
+      'div',
+      `standings-table ufc-rankings-table${hasRecords ? '' : ' no-records'}`
+    );
+
     const header = el('div', 'standings-row standings-header ufc-rankings-header');
-    header.append(el('span', '', 'RK'), el('span', '', 'FIGHTER'), el('span', '', 'RECORD'), el('span', '', 'TREND'));
+    header.append(el('span', '', 'RK'), el('span', '', 'FIGHTER'));
+    if (hasRecords) header.append(el('span', '', 'RECORD'));
+    header.append(el('span', '', 'TREND'));
     table.append(header);
 
     const rows = Array.isArray(group.rows) ? group.rows : [];
+
     rows.forEach((fighter, idx) => {
       const isChamp = fighter.isChampion || fighter.rank === 0 || fighter.rankLabel === 'C';
-      const line = el('button', `standings-row ufc-fighter-row${isChamp ? ' standings-row-clinched ufc-champion-row' : ''}`);
+      const line = el(
+        'button',
+        `standings-row ufc-fighter-row${isChamp ? ' standings-row-clinched ufc-champion-row' : ''}`
+      );
+
       line.type = 'button';
-      const rkBadge = el('span', `standing-rank ufc-rank-badge${isChamp ? ' is-champ' : ''}`, fighter.rankLabel || String(fighter.rank ?? idx + 1));
+
+      const rkBadge = el(
+        'span',
+        `standing-rank ufc-rank-badge${isChamp ? ' is-champ' : ''}`,
+        fighter.rankLabel || String(fighter.rank ?? idx + 1)
+      );
+
       const identity = el('span', 'standing-team ufc-fighter-identity');
-      const hsUrl = fighter.headshot || fighter.logo || (fighter.id ? `https://a.espncdn.com/i/headshots/mma/players/full/${fighter.id}.png` : '');
+      const hsUrl = fighter.headshot || fighter.logo ||
+        (fighter.id ? `https://a.espncdn.com/i/headshots/mma/players/full/${fighter.id}.png` : '');
+
       const initials = el('span', 'ufc-fighter-avatar-fallback', playerInitials(fighter.name));
+
       if (hsUrl) {
         const img = el('img', 'standing-logo ufc-fighter-avatar');
         img.src = hsUrl;
         img.alt = fighter.name;
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
-        img.addEventListener('error', () => { if (img.isConnected) img.replaceWith(initials); }, { once: true });
+        img.addEventListener('error', () => {
+          if (img.isConnected) img.replaceWith(initials);
+        }, { once: true });
         identity.append(img);
       } else {
         identity.append(initials);
       }
+
       const nameWrap = el('span', 'ufc-fighter-name-wrap');
       nameWrap.append(el('span', 'standing-name', fighter.name || 'Fighter'));
-      if (fighter.nickname) nameWrap.append(el('span', 'ufc-fighter-nickname', fighter.nickname));
+
+      if (fighter.nickname) {
+        nameWrap.append(el('span', 'ufc-fighter-nickname', fighter.nickname));
+      }
+
       identity.append(nameWrap);
+
       if (isChamp) {
         identity.append(el('span', 'standing-playoff-pill pill-clinched', 'CHAMPION'));
       }
-      line.append(
-        rkBadge,
-        identity,
-        el('span', 'standing-record', fighter.recordSummary || '—'),
-        el('span', 'standing-gb', fighter.trend || '—')
-      );
-      if (fighter.id) {
+
+      line.append(rkBadge, identity);
+
+      if (hasRecords) {
+        line.append(el('span', 'standing-record', fighter.recordSummary || '—'));
+      }
+
+      line.append(el('span', 'standing-gb', fighter.trend || '—'));
+
+      if (fighter.profileUrl) {
+        line.title = `Open ${fighter.name}'s UFC athlete page`;
+        line.onclick = () => window.open(fighter.profileUrl, '_blank', 'noopener,noreferrer');
+      } else if (fighter.id) {
         line.title = `View ${fighter.name}'s UFC fighter profile`;
         line.onclick = () => openPlayerModal('UFC', fighter.id, fighter.name);
       }
+
       table.append(line);
     });
+
     card.append(table);
     return card;
   }
@@ -6513,9 +6552,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const title = STANDINGS_LABELS[league] || league;
     if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : `${title} Standings`;
     if (els.standingsLeagueSelect) els.standingsLeagueSelect.value = league;
+
+    const standingsSubtitle = document.querySelector('#standingsPanel .hub-subtitle');
+    if (standingsSubtitle) {
+      standingsSubtitle.textContent = league === 'UFC'
+        ? 'UFC media-panel pound-for-pound rankings and Meta divisional rankings.'
+        : 'Conference and division rankings, updated from ESPN.';
+    }
+
     if (!els.standingsContent) return;
 
-    els.standingsContent.replaceChildren(el('div', 'empty', league === 'UFC' ? 'Loading UFC divisional fighter rankings from ESPN…' : 'Loading standings from ESPN…'));
+    els.standingsContent.replaceChildren(el('div', 'empty', league === 'UFC' ? 'Loading current UFC Media Panel and Meta rankings…' : 'Loading standings from ESPN…'));
     const result = await getStandings(league, forceRefresh);
     if (!result || !result.ok || !result.standings || !result.standings.groups?.length) {
       els.standingsContent.replaceChildren(el('div', 'empty', result?.error || 'Standings are not available for this competition.'));
@@ -6524,6 +6571,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (league === 'UFC') {
       const allGroups = result.standings.groups;
+      const dates = result.standings.snapshotDates || {};
+
+      if (standingsSubtitle) {
+        standingsSubtitle.textContent =
+          `Media Panel P4P: ${dates.mediaP4P || '—'} · Meta divisions: ${dates.metaDivisions || '—'} · Source: UFC.com via UFCalendar`;
+      }
 
       const grid = el('div', 'ufc-divisions-grid');
 
