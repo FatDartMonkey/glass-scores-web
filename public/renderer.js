@@ -1299,7 +1299,7 @@
     const leaders = getFootballTeamLeaders(team, game);
     if (!leaders.length) return;
     const panel = el('div', `card-leader-side football-card-leader-side ${side}`);
-    panel.append(el('span', 'card-leader-heading', `${team.abbr || team.name || 'TEAM'}`));
+    panel.append(el('span', 'card-leader-heading', `${team.abbr || team.name || 'TEAM'} LEADERS`));
     const stats = el('div', 'card-leader-stats');
     for (const item of leaders) {
       const leader = item.leader;
@@ -1308,6 +1308,12 @@
       const chip = el('div', 'leader-chip football-stat-row');
       const nameEl = el('span', 'leader-name football-leader-lastname', lastName);
       nameEl.title = fullName;
+
+      const copy = el('span', 'leader-copy football-leader-copy');
+      copy.append(
+        el('span', 'leader-label', item.label),
+        nameEl
+      );
       const rawStatLine = String(leader.displayValue || leader.value || '—');
 
       // Replace QB completions/attempts with completion percentage.
@@ -1328,7 +1334,7 @@
         : rawStatLine;
 
       const statEl = el('strong', 'leader-number football-leader-statline', statLine);
-      chip.append(nameEl, statEl);
+      chip.append(copy, statEl);
       if (leader.id) {
         chip.style.cursor = 'pointer';
         chip.title = `View ${fullName}'s career stats`;
