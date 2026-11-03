@@ -8224,7 +8224,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const race = f1RaceForGame(game);
       const eventName = [game.eventName, game.event?.name, game.competition?.name, game.name, game.title]
         .find((value) => value && !/^(formula\\s*1|f1)$/i.test(String(value).trim()));
-      const raceName = String(eventName || race?.name || 'Formula 1 Grand Prix');
+      const raceName = String(race?.name || eventName || 'Formula 1 Grand Prix');
       const live = game.state === 'in';
       heading.append(el('span', 'featured-live-dot' + (isPinned ? ' featured-pinned-dot' : '')), el('span', '', isPinned ? 'PINNED RACE' : live ? 'LIVE NOW' : 'UPCOMING RACE'), el('span', 'featured-meta', 'FORMULA 1'));
       if (isPinned) {
