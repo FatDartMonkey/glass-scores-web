@@ -619,11 +619,15 @@ async function resolveAddonCatalogItem(catalogId, catalogType, metaId, options =
       options.fetchImpl,
       STREAM_CACHE_MS
     );
-    const allSources = hlsSourcesFrom(payload);
-    const streams = allSources.filter((source) => source.type !== 'dash');
-    const unsupported = allSources.filter((source) => source.type === 'dash');
+    const streams = hlsSourcesFrom(payload);
     const typeCounts = streams.reduce((counts, stream) => {
-      const key = stream.type === 'hls' ? 'hls' : stream.type === 'file' ? 'file' : 'auto';
+      const key = stream.type === 'hls'
+        ? 'hls'
+        : stream.type === 'dash'
+          ? 'dash'
+          : stream.type === 'file'
+            ? 'file'
+            : 'auto';
       counts[key] = (counts[key] || 0) + 1;
       return counts;
     }, {});
@@ -636,12 +640,10 @@ async function resolveAddonCatalogItem(catalogId, catalogType, metaId, options =
         : Array.isArray(payload && payload.results) ? payload.results.length : 0,
       streams,
       typeCounts,
-      unsupportedCount: unsupported.length,
+      unsupportedCount: 0,
       message: streams.length
         ? ''
-        : unsupported.length
-          ? 'This event only returned DASH sources. DASH playback is not installed in the current player yet.'
-          : 'The addon did not return any compatible direct media sources for this event.'
+        : 'The addon did not return any compatible direct media sources for this event.'
     };
   } catch (error) {
     if (error && error.code === 'RATE_LIMITED') {
