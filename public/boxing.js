@@ -234,12 +234,11 @@
     title.textContent = 'Boxing';
     const subtitle = document.createElement('p');
     subtitle.className = 'boxing-subtitle';
-    subtitle.textContent = 'Fights scheduled for the selected date.';
+    subtitle.textContent = state.activeView === 'rankings' ? 'ESPN top 10 fighters across the professional weight divisions.' : 'Fights scheduled for the selected date.';
     heading.append(kicker, title, subtitle);
     const count = document.createElement('div');
     count.className = 'boxing-count';
     count.textContent = `${fights.length} ${fights.length === 1 ? 'FIGHT' : 'FIGHTS'}`;
-    header.append(heading, count);
     if (state.activeView === 'rankings') count.textContent = (state.rankings?.divisions || []).length + ' DIVISIONS';
     header.append(heading, count);
     r.append(header);
