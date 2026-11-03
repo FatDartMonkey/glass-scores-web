@@ -12415,3 +12415,28 @@ html.pwa-installed body {
 }
 #dateBar #dateLabel { display: inline-block; white-space: nowrap !important; line-height: 1.25 !important; }
 #dateBar .date-nav-btn { flex: 0 0 30px; width: 30px; height: 36px; min-height: 36px; }
+
+/* Shared date selector: keep "Wed, Nov 4" on one line (never wraps the day number). */
+@media (min-width: 1001px) {
+  .score-controls .date-bar { flex: 0 0 220px; min-width: 210px; max-width: 220px; }
+}
+#dateBar .date-center { flex: 1 1 auto; white-space: nowrap; }
+#dateBar .date-label-btn { flex: 0 0 auto; white-space: nowrap !important; }
+#dateBar #dateLabel { white-space: nowrap !important; }
+
+/* Standings page header (title, subtitle and sport selector). */
+.standings-page-header {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
+  padding: 4px 2px 14px;
+}
+.standings-page-title h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.1; font-weight: 900; }
+.standings-page-title .hub-subtitle { margin: 0; font-size: 11px; }
+.standings-league-select {
+  min-height: 38px; padding: 0 12px; border-radius: 10px; font-weight: 800; font-size: 12px;
+  color: inherit; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+}
+.standings-league-select option { color: #111; background: #fff; }
+.standings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 11px; align-content: start; }
+@media (max-width: 620px) {
+  .standings-page-header { flex-direction: column; align-items: stretch; }
+}

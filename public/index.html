@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=espn-f1-standings-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=standings-boxing-f1-20261103-2">
 </head>
 <body>
 <main class="shell">
@@ -120,7 +120,16 @@
           <section id="featuredGame" class="featured-game" hidden></section>
           <section id="list" class="list" aria-live="polite"></section>
         </section>
-        <section id="standingsPanel" class="home-view-panel standings-panel" hidden><div id="standingsContent"></div></section>
+        <section id="standingsPanel" class="home-view-panel standings-panel" hidden>
+          <header class="standings-page-header">
+            <div class="standings-page-title">
+              <h1 id="standingsTitle">Standings</h1>
+              <p class="hub-subtitle">Conference and division rankings, updated from ESPN.</p>
+            </div>
+            <select id="standingsLeagueSelect" class="standings-league-select" aria-label="Choose sport or league"></select>
+          </header>
+          <div id="standingsContent"></div>
+        </section>
 
         <section id="motorsportsPanel" class="home-view-panel motorsports-panel" hidden>
           <div class="motorsports-page-header">
@@ -235,6 +244,6 @@
   <script src="/web-api.js?v=pwa-installability-fix-20261103-4"></script>
   <script src="/pwa.js?v=boxing-rankings-20261103-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=espn-f1-standings-20261103-1"></script>
+  <script src="/renderer.js?v=standings-boxing-f1-20261103-2"></script>
 </body>
 </html>

@@ -6659,13 +6659,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
 
   const STANDINGS_LABELS = {
-    NBA: 'NBA', NFL: 'NFL', MLB: 'MLB', SOCCER: 'Premier League', CBB: 'College Basketball', CFB: 'College Football', UFC: 'MMA Rankings', F1: 'Formula 1'
+    NBA: 'NBA', NFL: 'NFL', MLB: 'MLB', SOCCER: 'Premier League', CBB: 'College Basketball', CFB: 'College Football', UFC: 'MMA Rankings', F1: 'Formula 1', BOXING: 'Boxing Rankings'
   };
 
   state.ufcWeightClassFilter = 'ALL';
 
   function selectedStandingsLeague() {
-    if (state.homeView === 'standings' && els.standingsLeagueSelect?.value === 'F1') return 'F1';
+    if (state.homeView === 'standings' && state.standingsPick && STANDINGS_LABELS[state.standingsPick]) return state.standingsPick;
     const selected = state.tab === 'F1' ? 'F1' : (SCORE_LEAGUES.includes(state.tab) ? state.tab : 'NBA');
     return selected;
   }
@@ -7682,6 +7682,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function setHomeView(view, categoryKey = '') {
     const normalized = view === 'playoffs' ? 'standings' : view;
     if (!['scores', 'standings', 'motorsports'].includes(normalized)) return;
+    if (normalized !== 'standings') state.standingsPick = '';
     state.homeView = normalized;
     renderViewControls();
     if (normalized === 'standings') await loadStandingsForView(true);
@@ -7708,7 +7709,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function populateLeagueSelects() {
     for (const [select, leagues] of [
-      [els.standingsLeagueSelect, ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC', 'F1']],
+      [els.standingsLeagueSelect, ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC', 'F1', 'BOXING']],
       [els.playoffLeagueSelect, ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC']]
     ]) {
       if (!select || select.options.length) continue;
@@ -8200,11 +8201,38 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return card;
   }
 
+  function boxingDivisionCard(division) {
+    const card = el('section', 'standings-group boxing-rankings-group');
+    const fighters = Array.isArray(division.fighters) ? division.fighters : [];
+    card.append(el('h2', 'standings-group-title', division.label || division.name || 'Weight Class'));
+    const table = el('div', 'standings-table');
+    const header = el('div', 'standings-row standings-header boxing-standings-row');
+    header.append(el('span', '', 'RK'), el('span', '', 'FIGHTER'), el('span', 'standing-record', 'RECORD'));
+    table.append(header);
+    if (!fighters.length) table.append(el('div', 'empty', 'No ranked fighters returned.'));
+    fighters.forEach((fighter, index) => {
+      const isChamp = !!fighter.title;
+      const row = el('div', 'standings-row boxing-standings-row' + (isChamp ? ' standings-row-clinched' : ''));
+      row.append(el('span', 'standing-rank', String(fighter.rank ?? index + 1)));
+      const identity = el('span', 'standing-team');
+      const names = el('span', 'ufc-fighter-name-wrap');
+      names.append(el('span', 'standing-name', fighter.name || 'Unknown fighter'));
+      const sub = fighter.nextFight ? `NEXT · ${fighter.nextFight}` : (fighter.lastFight ? `LAST · ${fighter.lastFight}` : '');
+      if (sub) names.append(el('span', 'boxing-standing-sub', sub));
+      identity.append(names);
+      if (isChamp) identity.append(el('span', 'standing-playoff-pill pill-clinched', 'CHAMPION'));
+      row.append(identity, el('span', 'standing-record', fighter.record || '—'));
+      table.append(row);
+    });
+    card.append(table);
+    return card;
+  }
+
   async function renderStandingsPage(league, forceRefresh = false) {
 
 
     const title = STANDINGS_LABELS[league] || league;
-    if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : `${title} Standings`;
+    if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : (league === 'BOXING' ? 'Boxing Divisional Rankings' : `${title} Standings`);
     if (els.standingsLeagueSelect) els.standingsLeagueSelect.value = league;
 
     const standingsSubtitle = document.querySelector('#standingsPanel .hub-subtitle');
@@ -8215,6 +8243,30 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     if (!els.standingsContent) return;
+
+    if (league === 'BOXING') {
+      if (standingsSubtitle) standingsSubtitle.textContent = 'ESPN top 10 fighters per professional weight division. Rankings may change after results.';
+      els.standingsContent.replaceChildren(el('div', 'empty', 'Loading boxing divisional rankings from ESPN…'));
+      let payload = null;
+      try {
+        const response = await fetch('/api/boxing/rankings' + (forceRefresh ? '?force=1' : ''), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+        payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'Boxing rankings are temporarily unavailable.');
+      } catch (error) {
+        els.standingsContent.replaceChildren(el('div', 'empty', String(error?.message || error || 'Boxing rankings are not available right now.')));
+        return;
+      }
+      const divisions = Array.isArray(payload?.divisions) ? payload.divisions : [];
+      if (!divisions.length) {
+        els.standingsContent.replaceChildren(el('div', 'empty', 'ESPN did not return any boxing divisional rankings.'));
+        return;
+      }
+      if (payload.updatedAt && standingsSubtitle) {
+        standingsSubtitle.textContent += ` Updated ${new Date(payload.updatedAt).toLocaleString()}.`;
+      }
+      els.standingsContent.replaceChildren(...divisions.map(boxingDivisionCard));
+      return;
+    }
 
     if (league === 'F1') {
       if (standingsSubtitle) standingsSubtitle.textContent = 'Formula 1 driver and constructor championship standings · OpenF1 / ESPN data.';
@@ -8834,6 +8886,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function setTab(tab) {
     // Compatibility: old Favorites navigation requests now go to Home.
     if (tab === 'FAV') tab = 'LIVE';
+    state.standingsPick = '';
 
     // A league click is navigation back to Scores. Previously setTab only
     // changed the selected league, leaving Motorsports visible underneath.
@@ -9058,7 +9111,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   });
   if (document.getElementById('railSettings')) document.getElementById('railSettings').addEventListener('click', openSettingsDrawer);
-  if (els.standingsLeagueSelect) els.standingsLeagueSelect.addEventListener('change', () => renderStandingsPage(els.standingsLeagueSelect.value, true));
+  if (els.standingsLeagueSelect) els.standingsLeagueSelect.addEventListener('change', () => {
+    state.standingsPick = els.standingsLeagueSelect.value;
+    void renderStandingsPage(els.standingsLeagueSelect.value, true);
+  });
+  // Boxing and Formula 1 have their own pages; opening Standings from them should land on their standings.
+  document.addEventListener('scores:standings-sport', (event) => {
+    const league = String(event.detail?.league || '').toUpperCase();
+    if (STANDINGS_LABELS[league]) state.standingsPick = league;
+  });
   els.detailTabs.forEach((btn) => btn.addEventListener('click', async () => {
     const view = btn.dataset.view;
     setDetailView(view);
