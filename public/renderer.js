@@ -834,7 +834,97 @@
     return SCORE_LEAGUES.slice();
   }
 
+  function motorsportsRaceDateKeys() {
+    const data = state.motorsports && state.motorsports.data;
+    const openF1 = data && data.openF1 || {};
+    const meetings = Array.isArray(openF1.meetings) ? openF1.meetings : [];
+    const dates = new Set();
+
+    for (const meeting of meetings) {
+      if (!meeting || meeting.isCancelled) continue;
+      const sessions = Array.isArray(meeting.sessions) ? meeting.sessions : [];
+      const raceSessions = sessions.filter((session) =>
+        !session.isCancelled &&
+        /^race$/i.test(String(session.type || session.name || '').trim())
+      );
+      const candidates = raceSessions.length
+        ? raceSessions.map((session) => session.dateStart)
+        : [meeting.dateStart];
+
+      for (const value of candidates) {
+        const date = new Date(value || '');
+        if (!Number.isFinite(date.getTime())) continue;
+        const localDate = new Date(
+          date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0
+        );
+        dates.add(toEspnDateLocal(localDate));
+      }
+    }
+    return [...dates].filter(Boolean).sort();
+  }
+
+  function jumpToMotorsportsRaceDate(direction) {
+    const dates = motorsportsRaceDateKeys();
+    if (!dates.length) {
+      if (els.motorsportsStatus) {
+        els.motorsportsStatus.textContent =
+          'The F1 race calendar is not loaded yet. Refresh F1 data and try again.';
+      }
+      return;
+    }
+
+    const current = toEspnDateLocal(state.selectedDate);
+    const target = direction > 0
+      ? dates.find((date) => date > current)
+      : dates.slice().reverse().find((date) => date < current);
+
+    if (!target) {
+      if (els.motorsportsStatus) {
+        els.motorsportsStatus.textContent = direction > 0
+          ? 'You are already on the latest race date in the loaded F1 calendar.'
+          : 'You are already on the earliest race date in the loaded F1 calendar.';
+      }
+      return;
+    }
+
+    const [year, month, day] = target.split('-').map(Number);
+    state.selectedDate = new Date(year, month - 1, day, 12, 0, 0, 0);
+    cards.clear();
+    paintDateBar();
+    renderList();
+    renderFeaturedGame();
+  }
+
   async function findNearestEventDate(direction) {
+    if (direction !== -1 && direction !== 1) return;
+
+    // In Motorsports, the shared date arrows move between F1 race dates.
+    // Do not query the currently selected basketball/football score tab.
+    if (state.homeView === 'motorsports') {
+      if (nextGameDateSearchInFlight) return;
+      if (!state.motorsports.loaded && !state.motorsports.loading) {
+        await loadMotorsportsPage(false);
+      }
+      const buttons = [els.prevDay, els.nextDay];
+      buttons.forEach((button) => {
+        if (button) {
+          button.disabled = true;
+          button.setAttribute('aria-busy', 'true');
+        }
+      });
+      try {
+        jumpToMotorsportsRaceDate(direction);
+      } finally {
+        buttons.forEach((button) => {
+          if (button) {
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+          }
+        });
+      }
+      return;
+    }
+
     if (nextGameDateSearchInFlight) return;
     if (direction !== -1 && direction !== 1) return;
 
