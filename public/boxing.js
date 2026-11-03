@@ -206,6 +206,30 @@
     r.append(cards);
   }
 
+  // The shared score-date arrows request Boxing's next/previous scheduled fight date.
+  document.addEventListener('scores:boxing-date-navigation', async (event) => {
+    const direction = Number(event.detail?.direction);
+    const resolve = typeof event.detail?.resolve === 'function' ? event.detail.resolve : () => {};
+    if (direction !== -1 && direction !== 1) { resolve({ moved: false }); return; }
+    try {
+      if (!state.loaded && !state.loading) await load();
+      const dates = [...new Set((Array.isArray(state.fights) ? state.fights : [])
+        .map((fight) => normalizeDate(fight.date)).filter(Boolean))].sort();
+      const current = normalizeDate(state.selectedDate || document.getElementById('dateInput')?.value);
+      const target = direction > 0 ? dates.find((date) => date > current)
+        : dates.slice().reverse().find((date) => date < current);
+      if (!target) { resolve({ moved: false }); return; }
+      const dateInput = document.getElementById('dateInput');
+      if (!dateInput) { resolve({ moved: false }); return; }
+      dateInput.value = target;
+      dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+      resolve({ moved: true, date: target });
+    } catch (error) {
+      console.error('Boxing date navigation failed:', error);
+      resolve({ moved: false, error: String(error?.message || error) });
+    }
+  });
+
   state.selectedDate = normalizeDate(document.getElementById('dateInput')?.value) || `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
   document.addEventListener('scores:selected-date-change', (event) => syncSelectedDate(event.detail?.date));
   const dateInput = document.getElementById('dateInput');
