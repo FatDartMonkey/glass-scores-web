@@ -29,6 +29,7 @@
     if (path === 'api/boxing/results/today') return ['boxing:results', ['today']];
     if (path === 'api/boxing/results/yesterday') return ['boxing:results', ['yesterday']];
     if (path === 'api/boxing/rankings') return ['boxing:rankings', [parseQuery(url)]];
+    if (path === 'api/boxing/profiles') return ['boxing:profiles', [(url.searchParams.get('names') || '').split('|').filter(Boolean)]];
     if (path === 'api/boxing/fighters') return ['boxing:fighters:search', [url.searchParams.get('q') || '', url.searchParams.get('per_page') || 20]];
 
     const fighter = path.match(/^api\/boxing\/fighters\/(fi_[A-Za-z0-9_-]+)(?:\/(bouts|next))?$/);
