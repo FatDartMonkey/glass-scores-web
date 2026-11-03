@@ -241,12 +241,35 @@
     top.append(time, open);
 
     function fighterRow(fighter, corner) {
-      const row = document.createElement('div'); row.className = 'team fighter-row corner-' + corner;
-      const marker = document.createElement('span'); marker.className = 'corner';
+      const row = document.createElement('div');
+      row.className = 'team fighter-row corner-' + corner;
+
+      const marker = document.createElement('span');
+      marker.className = 'corner';
+      marker.setAttribute('aria-hidden', 'true');
+
+      // Keep the avatar and name inside one flex item. Shared score-card CSS
+      // positions direct .team children, so do not make the avatar a sibling
+      // of the name in the outer .team row.
+      const main = document.createElement('div');
+      main.className = 'fighter-main';
+
       const frame = makeAvatar(fighter, 'team-logo-frame card-team-logo-frame');
-      const abbr = document.createElement('span'); abbr.className = 'abbr'; abbr.textContent = fighterAbbreviation(fighter);
-      const record = document.createElement('span'); record.className = 'record'; record.textContent = fighterRecord(fighter);
-      row.append(marker, frame, abbr, record); return row;
+      const copy = document.createElement('div');
+      copy.className = 'fighter-copy';
+
+      const abbr = document.createElement('span');
+      abbr.className = 'abbr';
+      abbr.textContent = fighterAbbreviation(fighter);
+      copy.append(abbr);
+
+      const record = document.createElement('span');
+      record.className = 'record';
+      record.textContent = fighterRecord(fighter);
+
+      main.append(frame, copy);
+      row.append(marker, main, record);
+      return row;
     }
 
     const away = fighterRow(fight.away || { name: fight.fighterA, fullName: fight.fighterA }, 'red');
