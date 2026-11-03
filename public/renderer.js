@@ -5704,7 +5704,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.playerModalTitle.textContent = m.name;
     }
 
-    const history = Array.isArray(profile.fightHistory)
+    const history = Array.isArray(profile.fightHistory) && profile.fightHistory.length
       ? profile.fightHistory
       : Array.isArray(profile.seasonGames)
         ? profile.seasonGames
@@ -5712,7 +5712,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           ? profile.recentGames
           : [];
 
-    const record = fighter.record || '';
+    const derivedRecord = [fighter.wins, fighter.losses, fighter.draws]
+      .every((value) => value !== null && value !== undefined)
+      ? [fighter.wins, fighter.losses, fighter.draws].join('-')
+      : '';
+    const record = fighter.record || derivedRecord;
     const weightClass = fighter.weightClass || m.position || '';
     const headshot = fighter.headshot || m.headshot || '';
 
@@ -6016,7 +6020,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           el(
             'div',
             'ufc-profile-empty',
-            'No fight-by-fight history is available in ESPN?s current athlete profile response for this fighter.'
+            'ESPN has not returned fight-by-fight results for this fighter yet. Try refreshing the profile later.'
           )
         );
 
@@ -6042,23 +6046,30 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           'Opponent not listed';
 
         const date = fight.date || fight.displayDate || '';
+        const eventName = fight.eventName || fight.eventTitle || fight.event || '';
+        const method = fight.method || fight.finish || fight.resultDescription || '';
+        const phase = fight.phase ||
+          [fight.round ? 'Round ' + fight.round : '', fight.time || ''].filter(Boolean).join(' · ');
 
         const resultClass =
           /^W\b/i.test(result) || /^WIN\b/i.test(result)
             ? 'win'
             : /^L\b/i.test(result) || /^LOSS\b/i.test(result)
               ? 'loss'
-              : 'other';
+              : /^D\b/i.test(result) || /^DRAW/i.test(result)
+                ? 'draw'
+                : 'other';
 
         const left = el('div', 'ufc-profile-fight-main');
-
         left.append(
           el('span', 'ufc-profile-fight-date', date || 'Date not listed'),
           el('strong', 'ufc-profile-fight-opponent', String(opponent))
         );
+        if (eventName) {
+          left.append(el('span', 'ufc-profile-fight-event', String(eventName)));
+        }
 
         const right = el('div', 'ufc-profile-fight-result');
-
         right.append(
           el(
             'span',
@@ -6066,20 +6077,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             result || 'RESULT NOT LISTED'
           )
         );
-
-        if (fight.phase) {
-          right.append(
-            el('span', 'ufc-profile-fight-phase', fight.phase)
-          );
-        }
+        if (method) right.append(el('span', 'ufc-profile-fight-method', String(method)));
+        if (phase) right.append(el('span', 'ufc-profile-fight-phase', phase));
 
         card.append(left, right);
-
-        if (fight.score) {
-          card.append(
-            el('span', 'ufc-profile-fight-score', fight.score)
-          );
-        }
+        if (fight.score) card.append(el('span', 'ufc-profile-fight-score', fight.score));
 
         list.append(card);
       });
