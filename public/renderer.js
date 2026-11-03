@@ -8010,6 +8010,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   async function renderStandingsPage(league, forceRefresh = false) {
+
+
+    const title = STANDINGS_LABELS[league] || league;
+    if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : `${title} Standings`;
+    if (els.standingsLeagueSelect) els.standingsLeagueSelect.value = league;
+
+    const standingsSubtitle = document.querySelector('#standingsPanel .hub-subtitle');
+    if (standingsSubtitle) {
+      standingsSubtitle.textContent = league === 'UFC'
+        ? 'UFC media-panel pound-for-pound rankings and Meta divisional rankings.'
+        : 'Conference and division rankings, updated from ESPN.';
+    }
+
+    if (!els.standingsContent) return;
+
     if (league === 'F1') {
       if (standingsSubtitle) standingsSubtitle.textContent = 'Formula 1 driver and constructor championship standings · OpenF1 / ESPN data.';
       if (!state.motorsports?.loaded || forceRefresh) await loadMotorsportsPage(forceRefresh);
@@ -8043,19 +8058,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.standingsContent.replaceChildren(grid);
       return;
     }
-
-    const title = STANDINGS_LABELS[league] || league;
-    if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : `${title} Standings`;
-    if (els.standingsLeagueSelect) els.standingsLeagueSelect.value = league;
-
-    const standingsSubtitle = document.querySelector('#standingsPanel .hub-subtitle');
-    if (standingsSubtitle) {
-      standingsSubtitle.textContent = league === 'UFC'
-        ? 'UFC media-panel pound-for-pound rankings and Meta divisional rankings.'
-        : 'Conference and division rankings, updated from ESPN.';
-    }
-
-    if (!els.standingsContent) return;
 
     els.standingsContent.replaceChildren(el('div', 'empty', league === 'UFC' ? 'Loading current UFC Media Panel and Meta rankings…' : 'Loading standings from ESPN…'));
     const result = await getStandings(league, forceRefresh);
