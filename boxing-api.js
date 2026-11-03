@@ -85,22 +85,37 @@ async function getRankings(division='hea',publisher=''){
  const slug=String(division||'hea').toLowerCase().replace(/[^a-z]/g,'').slice(0,8);
  if(!DIVISIONS.includes(slug))throw new BoxingApiError('Unknown boxing weight division.','400','boxing_invalid_division');
  const payload=await providerFetch('/rankings/'+encodeURIComponent(slug),publisher?{publisher:String(publisher).toLowerCase()}: {});
- const groups=extractArray(payload,['rankings','boxers','entries']);
- const rankingGroups=groups.length?groups:(payload&&typeof payload==='object'?[payload]:[]);
- const data=[];
- for(const group of rankingGroups){
-  if(!group||typeof group!=='object')continue;
-  const directBoxer=group.boxer&&typeof group.boxer==='object'?group.boxer:group.fighter&&typeof group.fighter==='object'?group.fighter:group;
-  const directName=str(first(directBoxer.name,directBoxer.full_name,group.boxer_name,group.fighter_name));
-  if(directName&&!Array.isArray(group.entries)&&!Array.isArray(group.rankings)&&!Array.isArray(group.boxers)&&!group.champion){data.push({...group,boxer:directBoxer,name:directName,rank:first(group.rank,group.position,group.place,group.number),record:record(first(directBoxer.record,group.record)),division:slug,publisher:String(publisher||group.publisher||'')});continue;}
-  const groupDivision=str(first(group.division?.name,group.division,group.weight_class,group.weightClass,slug));
-  const groupPublisher=str(first(group.publisher?.name,group.publisher,group.organization?.name,group.organization,group.body,group.source,publisher));
-  const champion=group.champion&&typeof group.champion==='object'?group.champion:null;
-  if(champion){const name=str(first(champion.name,champion.full_name,champion.boxer_name));if(name)data.push({rank:'C',name,boxer:champion,record:record(champion.record),country:champion.country,status:'Champion',division:groupDivision,publisher:groupPublisher});}
-  const entries=arr(group.entries).length?group.entries:arr(group.rankings).length?group.rankings:arr(group.boxers).length?group.boxers:[];
-  for(const entry of entries){const boxer=entry.boxer&&typeof entry.boxer==='object'?entry.boxer:entry.fighter&&typeof entry.fighter==='object'?entry.fighter:entry;const name=str(first(boxer.name,boxer.full_name,entry.boxer_name,entry.fighter_name,entry.name,entry.full_name));if(!name)continue;data.push({...entry,boxer,name,rank:first(entry.rank,entry.position,entry.place,entry.number),record:record(first(boxer.record,entry.record,entry.pro_record)),country:first(boxer.country,entry.country),division:groupDivision,publisher:groupPublisher});}
- }
- return{ok:true,provider:'Boxerbook',...metadata(payload),division:slug,publisher:String(publisher||'all').toUpperCase(),data};
+ const data=[],seen=new Set(),visited=new Set();
+ const nameOf=value=>str(first(value?.name,value?.full_name,value?.fullName,value?.boxer_name,value?.fighter_name,value?.athlete_name,value?.display_name));
+ const add=(entry,boxer,context={})=>{
+  const name=nameOf(boxer)||nameOf(entry);if(!name)return;
+  const rank=first(entry?.rank,entry?.position,entry?.place,entry?.number,entry?.ranking,context.rank);
+  const org=str(first(entry?.publisher?.name,entry?.publisher,entry?.organization?.name,entry?.organization,entry?.body,context.publisher,publisher));
+  const key=[org,String(rank??''),name.toLowerCase()].join('|');if(seen.has(key))return;seen.add(key);
+  data.push({...entry,boxer,name,rank:rank??(data.length+1),record:record(first(boxer?.record,entry?.record,entry?.pro_record)),country:first(boxer?.country,entry?.country),status:first(entry?.status,entry?.title_status,context.status),division:str(first(entry?.division?.name,entry?.division,context.division,slug)),publisher:org});
+ };
+ const walk=(node,context={},depth=0)=>{
+  if(!node||depth>9)return;
+  if(Array.isArray(node)){for(const item of node)walk(item,context,depth+1);return;}
+  if(typeof node!=='object')return;
+  if(visited.has(node))return;visited.add(node);
+  const next={...context,
+   division:first(node.division?.name,node.division,node.weight_class,node.weightClass,context.division),
+   publisher:first(node.publisher?.name,node.publisher,node.organization?.name,node.organization,node.body,context.publisher),
+   rank:first(node.rank,node.position,node.place,node.number,context.rank),
+   status:first(node.status,node.title_status,context.status)};
+  const champ=node.champion&&typeof node.champion==='object'?node.champion:null;
+  if(champ)add({rank:'C',status:'Champion',publisher:next.publisher,division:next.division},champ,next);
+  const boxer=node.boxer&&typeof node.boxer==='object'?node.boxer:node.fighter&&typeof node.fighter==='object'?node.fighter:node;
+  const directName=nameOf(boxer)||nameOf(node);
+  const hasRank=first(node.rank,node.position,node.place,node.number,node.ranking)!==undefined;
+  if(directName&&(hasRank||node.boxer||node.fighter||node.boxer_name||node.fighter_name))add(node,boxer,next);
+  for(const key of ['data','rankings','entries','boxers','fighters','items','results','divisions','organizations','publishers','contenders','list','ranked_boxers','ranked_fighters']){
+   if(node[key]!==undefined)walk(node[key],next,depth+1);
+  }
+ };
+ walk(payload,{division:slug,publisher});
+ return{ok:true,provider:'Boxerbook',...metadata(payload),division:slug,publisher:String(publisher||'all').toUpperCase(),count:data.length,data};
 }
 async function getDashboard(force=false){if(force)cache.clear();const settled=await Promise.allSettled([getUpcoming(30),getResults(14)]);const u=settled[0],r=settled[1];return{ok:true,configured:true,provider:'Boxerbook',source:'Boxerbook · Open boxing data',updatedAt:Date.now(),upcoming:u.status==='fulfilled'?u.value.data:[],results:r.status==='fulfilled'?r.value.data:[],upcomingError:u.status==='rejected'?String(u.reason?.message||u.reason):'',resultsError:r.status==='rejected'?String(r.reason?.message||r.reason):''};}
 async function getStatus(){return{ok:true,configured:true,provider:'Boxerbook',source:'Free public API · no key required',cachedEntries:cache.size};}
