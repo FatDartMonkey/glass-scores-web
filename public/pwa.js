@@ -3,7 +3,7 @@
 (() => {
   const appRoot=document.documentElement;
   appRoot.classList.add('pwa-web');
-  const installStyles=document.createElement('link');installStyles.rel='stylesheet';installStyles.href='/pwa-install.css?v=install-ui-v1';document.head.appendChild(installStyles);
+  const installStyles=document.createElement('link');installStyles.rel='stylesheet';installStyles.href='/pwa-install.css?v=install-ui-v2';document.head.appendChild(installStyles);
   const rosterStyles=document.createElement('link');rosterStyles.rel='stylesheet';rosterStyles.href='/roster-fix.css?v=20261103-3';document.head.appendChild(rosterStyles);
   const matchLayoutStyles=document.createElement('link');matchLayoutStyles.rel='stylesheet';matchLayoutStyles.href='/sport-match-layout.css?v=strict-match-layout-v5';document.head.appendChild(matchLayoutStyles);
   const mojibakeReplacements=[['\u00e2\u2020\u0090','←'],['\u00e2\u2020\u2019','→'],['\u00e2\u2014\u20ac','◀'],['\u00e2\u02dc\u2020','☆'],['\u00e2\u0161\u2122','⚙'],['\u00c3\u2014','×'],['\u00e2\u2020\u0091','↑'],['\u00e2\u2020\u0093','↓'],['\u00e2\u2020\u201d','↔'],['\u00e2\u20ac\u201d','—'],['\u00e2\u20ac\u2013','–'],['\u00e2\u20ac\u00a6','…'],['\u00c2\u00b7','·'],['\u00c2\u00a0',' '],['\u00e2\u0098\u2020','†'],['\u00e2\u0098\u2021','‡']];
@@ -18,7 +18,7 @@
     const installed=isStandalone();
     appRoot.classList.toggle('pwa-installed',installed);
     const button=installButton();
-    if(button){button.hidden=installed;button.disabled=false;}
+    if(button){button.hidden=installed||!deferredInstallPrompt;button.disabled=false;}
   }
   function showInstallHelp(){
     let panel=document.getElementById('pwaInstallHelp');
@@ -36,7 +36,7 @@
   }
   function bindInstallButton(){
     const button=installButton();if(!button||button.dataset.bound)return;
-    button.dataset.bound='1';button.hidden=isStandalone();
+    button.dataset.bound='1';button.hidden=isStandalone()||!deferredInstallPrompt;
     button.addEventListener('click',async()=>{
       if(deferredInstallPrompt){
         const prompt=deferredInstallPrompt;deferredInstallPrompt=null;button.disabled=true;
@@ -59,7 +59,7 @@
   async function registerServiceWorker(){
     if(!('serviceWorker'in navigator)||!window.isSecureContext)return null;
     try{
-      const registration=await navigator.serviceWorker.register('/service-worker.js?v=38',{scope:'/'});
+      const registration=await navigator.serviceWorker.register('/service-worker.js?v=40',{scope:'/'});
       await navigator.serviceWorker.ready;
       if(registration.waiting)registration.waiting.postMessage({type:'SKIP_WAITING'});
       registration.update().catch(()=>{});
@@ -73,5 +73,5 @@
   async function loadF1StreamConsistency(){try{await loadScript('/f1-stream-card-consistency.js?v=f1-card-v2');await loadScript('/f1-match-card.js?v=f1-match-v1');}catch(error){console.warn('F1 legacy card consistency system could not be loaded:',error);}}
   if(document.readyState==='complete')registerServiceWorker();else window.addEventListener('load',registerServiceWorker,{once:true});loadBoxingSystem();loadF1System();loadF1StreamConsistency();
 
-  window.scoresStreamsPwaStatus=async function(){let registration=null;try{if('serviceWorker'in navigator)registration=await navigator.serviceWorker.getRegistration('/');}catch(_){}return{secureContext:window.isSecureContext,protocol:location.protocol,standalone:isStandalone(),serviceWorkerSupported:'serviceWorker'in navigator,serviceWorkerRegistered:!!registration,serviceWorkerControlling:!!navigator.serviceWorker.controller,installPromptAvailable:!!deferredInstallPrompt,installButtonPresent:!!installButton(),manifest:!!document.querySelector('link[rel="manifest"]'),manifestUrl:document.querySelector('link[rel="manifest"]')?.href||null};};
+  window.scoresStreamsPwaStatus=async function(){let registration=null,manifest=null,manifestError=null,iconChecks=[];try{if('serviceWorker'in navigator)registration=await navigator.serviceWorker.getRegistration('/');}catch(error){manifestError=String(error)}try{const manifestUrl=document.querySelector('link[rel="manifest"]')?.href;if(manifestUrl){const response=await fetch(manifestUrl,{cache:'no-store'});if(!response.ok)throw new Error('Manifest HTTP '+response.status);manifest=await response.json();for(const icon of(manifest.icons||[])){try{const result=await fetch(new URL(icon.src,manifestUrl),{cache:'no-store'});iconChecks.push({src:icon.src,ok:result.ok,status:result.status,type:result.headers.get('content-type')});}catch(error){iconChecks.push({src:icon.src,ok:false,error:String(error)});}}}}catch(error){manifestError=String(error)}return{secureContext:window.isSecureContext,protocol:location.protocol,standalone:isStandalone(),serviceWorkerSupported:'serviceWorker'in navigator,serviceWorkerRegistered:!!registration,serviceWorkerActive:!!(registration&&registration.active),serviceWorkerControlling:!!navigator.serviceWorker.controller,serviceWorkerScope:registration?.scope||null,serviceWorkerScript:registration?.active?.scriptURL||null,installPromptAvailable:!!deferredInstallPrompt,installButtonPresent:!!installButton(),manifestLoaded:!!manifest,manifestName:manifest?.name||null,manifestDisplay:manifest?.display||null,manifestStartUrl:manifest?.start_url||null,manifestError,iconChecks};};
 })();
