@@ -10,7 +10,7 @@ const boxingMethods = {
   'boxing:status': async () => boxingApi.getStatus(),
   'boxing:dashboard': async (forceRefresh = false) => boxingApi.getDashboard(forceRefresh === true),
   'boxing:upcoming': async (days = 30, forceRefresh = false) => boxingApi.getUpcoming(days, forceRefresh === true),
-  'boxing:rankings': async (options = {}) => boxingApi.getRankings(options && options.force === true)
+  'boxing:rankings': async (options = {}) => boxingApi.getRankings(!!(options && (options.force === true || options.force === '1')))
 };
 
 const originalInvoke = apiCore.invoke;
