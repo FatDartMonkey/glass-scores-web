@@ -376,6 +376,17 @@ const ADDON_SPORT_GROUPS = [
   { key: 'billiards', label: 'Billiards', icon: '🎱', patterns: /billiard|snooker|pool/ },
   { key: 'cricket', label: 'Cricket', icon: '🏏', patterns: /cricket|icc/ },
   { key: 'darts', label: 'Darts', icon: '🎯', patterns: /darts|pdc/ },
+  { key: 'volleyball', label: 'Volleyball', icon: '🏐', patterns: /volleyball/ },
+  { key: 'table-tennis', label: 'Table Tennis', icon: '🏓', patterns: /table tennis|ping pong/ },
+  { key: 'badminton', label: 'Badminton', icon: '🏸', patterns: /badminton/ },
+  { key: 'handball', label: 'Handball', icon: '🤾', patterns: /handball/ },
+  { key: 'cycling', label: 'Cycling', icon: '🚴', patterns: /cycling|bicycle|tour de france/ },
+  { key: 'wrestling', label: 'Wrestling', icon: '🤼', patterns: /wrestling/ },
+  { key: 'athletics', label: 'Athletics', icon: '🏃', patterns: /athletics|track and field/ },
+  { key: 'swimming', label: 'Swimming', icon: '🏊', patterns: /swimming|aquatics/ },
+  { key: 'winter-sports', label: 'Winter Sports', icon: '🎿', patterns: /skiing|ski jump|winter sport|figure skating|biathlon/ },
+  { key: 'esports', label: 'Esports', icon: '🎮', patterns: /esports|e sports|gaming/ },
+  { key: 'horse-racing', label: 'Horse Racing', icon: '🏇', patterns: /horse racing|horse.?race/ },
   { key: 'other-sports', label: 'Other Sports', icon: '🏆', patterns: /other|misc|more sports|multi.?sport/ }
 ];
 
@@ -398,10 +409,15 @@ function addonCatalogText(catalog) {
 
 function isAlwaysOnCatalog(value) {
   const text = normalizeText(typeof value === 'string' ? value : addonCatalogText(value));
-  return /(?:24\s*7|24\s*hours?|24h|always on|always available|round the clock|continuous|non stop)/i.test(text);
+  return /(?:24\s*7|24\s*hours?|24h|always.?on|always.?available|round the clock|continuous|non.?stop)/i.test(text);
 }
 
 function isAlwaysOnMeta(meta) {
+  const extra = Array.isArray(meta && meta.extra)
+    ? meta.extra.map((item) => typeof item === 'string' ? item : JSON.stringify(item)).join(' ')
+    : (meta && meta.extra && typeof meta.extra === 'object'
+      ? Object.values(meta.extra).join(' ')
+      : String(meta && meta.extra || ''));
   const text = normalizeText([
     meta && meta.id,
     meta && meta.name,
@@ -409,7 +425,11 @@ function isAlwaysOnMeta(meta) {
     meta && meta.description,
     meta && meta.releaseInfo,
     meta && meta.year,
-    Array.isArray(meta && meta.genres) ? meta.genres.join(' ') : ''
+    meta && meta.type,
+    meta && meta.kind,
+    meta && meta.channel,
+    Array.isArray(meta && meta.genres) ? meta.genres.join(' ') : '',
+    extra
   ].filter(Boolean).join(' '));
   return isAlwaysOnCatalog(text);
 }
@@ -421,8 +441,20 @@ function classifyAddonSport(catalog) {
   if (/sports_live|sports_today|all sports|live sports|today sport/.test(id + ' ' + name)) {
     return { key: 'all-sports', label: 'All Sports', icon: '📺' };
   }
-  return ADDON_SPORT_GROUPS.find((item) => item.patterns.test(id + ' ' + name))
-    || { key: 'other-sports', label: 'Other Sports', icon: '🏆' };
+  const known = ADDON_SPORT_GROUPS.find((item) => item.patterns.test(id + ' ' + name));
+  if (known) return known;
+
+  // Keep newly added addon sports discoverable as their own category instead
+  // of collapsing every unmapped sport into one generic bucket.
+  if (/other|misc|more sports|multi.?sport/.test(id + ' ' + name)) {
+    return { key: 'other-sports', label: 'Other Sports', icon: '🏆' };
+  }
+  const rawId = String(catalog && catalog.id || catalog && catalog.name || 'other-sport');
+  const catalogKey = rawId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'other-sport';
+  const label = String(catalog && (catalog.name || catalog.title) || rawId)
+    .replace(/^sports[\s:_-]*/i, '')
+    .trim() || 'Other Sport';
+  return { key: 'catalog-' + catalogKey, label, icon: '🏆' };
 }
 
 function buildAddonCatalogGroups(manifest) {
@@ -497,14 +529,20 @@ function buildAddonCatalogGroups(manifest) {
   const sportOrder = ADDON_SPORT_GROUPS.map((item) => item.key);
   const sports = [...grouped.values()]
     .filter((group) => group.kind === 'sport' && group.catalogs.length)
-    .sort((a, b) => sportOrder.indexOf(a.key) - sportOrder.indexOf(b.key));
+    .sort((a, b) => {
+      const aIndex = sportOrder.indexOf(a.key);
+      const bIndex = sportOrder.indexOf(b.key);
+      const aRank = aIndex < 0 ? 999 : aIndex;
+      const bRank = bIndex < 0 ? 999 : bIndex;
+      return aRank - bRank || String(a.label).localeCompare(String(b.label));
+    });
 
   const categories = [alwaysOn, allSports, ...sports];
   return {
     categories,
     catalogCount: catalogRows.length,
     sportCount: sports.length,
-    supportedStreamTypes: ['hls', 'file', 'auto']
+    supportedStreamTypes: ['hls', 'dash', 'file', 'auto']
   };
 }
 
