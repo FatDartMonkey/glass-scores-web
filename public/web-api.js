@@ -179,7 +179,7 @@
       }
     },
     resolveLiveStream,
-    fetchStreamCatalogs: () => callStreamApi('/api/streams/catalogs'),
+    fetchStreamCatalogs: (forceRefresh = false) => callStreamApi('/api/streams/catalogs' + (forceRefresh ? '?force=1' : '')), 
     fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
     resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
     openStreamWindow,
