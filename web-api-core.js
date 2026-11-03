@@ -2108,6 +2108,287 @@ function normalizeF1Event(event) {
   };
 }
 
+
+const openF1SeasonCache = new Map();
+const OPENF1_SEASON_TTL_MS = 90 * 1000;
+
+async function fetchOpenF1Rows(resource, params = {}) {
+  const url = new URL('https://api.openf1.org/v1/' + resource);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+  });
+  const result = await fetchJson(url.toString());
+  return Array.isArray(result) ? result : [];
+}
+
+function normalizeOpenF1Meeting(row) {
+  return {
+    meetingKey: String(row.meeting_key || ''),
+    name: row.meeting_official_name || row.meeting_name ||
+      (row.country_name ? row.country_name + ' Grand Prix' : 'Formula 1 Grand Prix'),
+    country: row.country_name || '',
+    countryCode: row.country_code || '',
+    location: row.location || '',
+    circuit: row.circuit_short_name || row.location || '',
+    circuitType: row.circuit_type || '',
+    circuitImage: row.circuit_image || '',
+    countryFlag: row.country_flag || '',
+    dateStart: row.date_start || '',
+    dateEnd: row.date_end || '',
+    gmtOffset: row.gmt_offset || '',
+    sessions: []
+  };
+}
+
+function normalizeOpenF1Session(row) {
+  return {
+    sessionKey: String(row.session_key || ''),
+    meetingKey: String(row.meeting_key || ''),
+    name: row.session_name || row.session_type || 'Session',
+    type: row.session_type || row.session_name || 'Session',
+    dateStart: row.date_start || '',
+    dateEnd: row.date_end || '',
+    isCancelled: row.is_cancelled === true,
+    year: Number(row.year || 0)
+  };
+}
+
+function openF1SessionIsRace(session) {
+  return String(session && (session.type || session.name) || '').trim().toLowerCase() === 'race';
+}
+
+function openF1SessionIsActiveOrFuture(session, now = Date.now()) {
+  const end = Date.parse(session && session.dateEnd || '');
+  return !session.isCancelled && Number.isFinite(end) && end >= now;
+}
+
+function openF1SortSessions(rows) {
+  return rows.slice().sort((a, b) => Date.parse(a.dateStart || '') - Date.parse(b.dateStart || ''));
+}
+
+function formatOpenF1Duration(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return '';
+  const minutes = Math.floor(number / 60);
+  const seconds = number - minutes * 60;
+  return minutes > 0
+    ? String(minutes) + ':' + seconds.toFixed(3).padStart(6, '0')
+    : seconds.toFixed(3) + 's';
+}
+
+async function loadOpenF1Season(year, forceRefresh = false) {
+  const cacheKey = String(year);
+  const cached = openF1SeasonCache.get(cacheKey);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const [meetingsResult, sessionsResult] = await Promise.allSettled([
+    fetchOpenF1Rows('meetings', { year }),
+    fetchOpenF1Rows('sessions', { year })
+  ]);
+  if (meetingsResult.status === 'rejected' && sessionsResult.status === 'rejected') {
+    throw new Error('OpenF1 could not return the F1 meeting and session schedule.');
+  }
+
+  const meetings = meetingsResult.status === 'fulfilled'
+    ? meetingsResult.value.map(normalizeOpenF1Meeting) : [];
+  const sessions = sessionsResult.status === 'fulfilled'
+    ? sessionsResult.value.map(normalizeOpenF1Session) : [];
+  const meetingMap = new Map(meetings.map((meeting) => [meeting.meetingKey, meeting]));
+
+  for (const session of sessions) {
+    let meeting = meetingMap.get(session.meetingKey);
+    if (!meeting) {
+      meeting = {
+        meetingKey: session.meetingKey,
+        name: 'Formula 1 Grand Prix',
+        country: '',
+        countryCode: '',
+        location: '',
+        circuit: '',
+        circuitType: '',
+        circuitImage: '',
+        countryFlag: '',
+        dateStart: session.dateStart,
+        dateEnd: session.dateEnd,
+        gmtOffset: '',
+        sessions: []
+      };
+      meetings.push(meeting);
+      meetingMap.set(meeting.meetingKey, meeting);
+    }
+    meeting.sessions.push(session);
+  }
+
+  meetings.forEach((meeting) => {
+    meeting.sessions = openF1SortSessions(meeting.sessions);
+    const starts = meeting.sessions.map((session) => Date.parse(session.dateStart || '')).filter(Number.isFinite);
+    const ends = meeting.sessions.map((session) => Date.parse(session.dateEnd || '')).filter(Number.isFinite);
+    if (!meeting.dateStart && starts.length) meeting.dateStart = new Date(Math.min(...starts)).toISOString();
+    if (!meeting.dateEnd && ends.length) meeting.dateEnd = new Date(Math.max(...ends)).toISOString();
+  });
+  meetings.sort((a, b) => Date.parse(a.dateStart || '') - Date.parse(b.dateStart || ''));
+
+  const now = Date.now();
+  let upcomingRaces = openF1SortSessions(
+    sessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
+  );
+  let nextSeasonSchedule = null;
+
+  if (!upcomingRaces.length) {
+    try {
+      const [nextMeetings, nextSessions] = await Promise.all([
+        fetchOpenF1Rows('meetings', { year: Number(year) + 1 }),
+        fetchOpenF1Rows('sessions', { year: Number(year) + 1 })
+      ]);
+      const normalizedMeetings = nextMeetings.map(normalizeOpenF1Meeting);
+      const normalizedSessions = nextSessions.map(normalizeOpenF1Session);
+      const nextMap = new Map(normalizedMeetings.map((meeting) => [meeting.meetingKey, meeting]));
+      normalizedSessions.forEach((session) => {
+        const meeting = nextMap.get(session.meetingKey);
+        if (meeting) meeting.sessions.push(session);
+      });
+      normalizedMeetings.forEach((meeting) => {
+        meeting.sessions = openF1SortSessions(meeting.sessions);
+      });
+      nextSeasonSchedule = {
+        year: Number(year) + 1,
+        meetings: normalizedMeetings.sort((a, b) => Date.parse(a.dateStart || '') - Date.parse(b.dateStart || '')),
+        sessions: normalizedSessions
+      };
+      upcomingRaces = openF1SortSessions(
+        normalizedSessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
+      );
+    } catch (_) {}
+  }
+
+  const nextRaceSession = upcomingRaces[0] || null;
+  const scheduleMeetings = nextSeasonSchedule ? meetings.concat(nextSeasonSchedule.meetings) : meetings.slice();
+  const scheduleSessions = nextSeasonSchedule ? sessions.concat(nextSeasonSchedule.sessions) : sessions.slice();
+  const scheduleMeetingMap = new Map(scheduleMeetings.map((meeting) => [meeting.meetingKey, meeting]));
+  const nextRaceMeeting = nextRaceSession ? scheduleMeetingMap.get(nextRaceSession.meetingKey) || null : null;
+  const nextMeetingSessions = nextRaceMeeting
+    ? openF1SortSessions(nextRaceMeeting.sessions.filter((session) => openF1SessionIsActiveOrFuture(session, now)))
+    : [];
+  const nextScheduledSession = openF1SortSessions(
+    scheduleSessions.filter((session) => openF1SessionIsActiveOrFuture(session, now))
+  )[0] || null;
+
+  const latestCompletedRace = openF1SortSessions(
+    sessions.filter((session) => openF1SessionIsRace(session) && !session.isCancelled &&
+      Number.isFinite(Date.parse(session.dateEnd || '')) && Date.parse(session.dateEnd || '') < now)
+  ).slice(-1)[0] || null;
+
+  let latestRaceData = null;
+  let driverChampionship = [];
+  let constructorChampionship = [];
+  let latestRaceError = '';
+
+  if (latestCompletedRace && latestCompletedRace.sessionKey) {
+    const sessionKey = latestCompletedRace.sessionKey;
+    const [driversResult, resultsResult, driverChampResult, teamChampResult] = await Promise.allSettled([
+      fetchOpenF1Rows('drivers', { session_key: sessionKey }),
+      fetchOpenF1Rows('session_result', { session_key: sessionKey }),
+      fetchOpenF1Rows('championship_drivers', { session_key: sessionKey }),
+      fetchOpenF1Rows('championship_teams', { session_key: sessionKey })
+    ]);
+
+    const drivers = driversResult.status === 'fulfilled' ? driversResult.value : [];
+    const driverByNumber = new Map(drivers.map((driver) => [String(driver.driver_number), driver]));
+    const meeting = scheduleMeetingMap.get(latestCompletedRace.meetingKey) ||
+      meetingMap.get(latestCompletedRace.meetingKey) || null;
+
+    const raceRows = resultsResult.status === 'fulfilled' ? resultsResult.value : [];
+    raceRows.sort((a, b) => Number(a.position || 999) - Number(b.position || 999));
+    latestRaceData = {
+      session: latestCompletedRace,
+      meeting,
+      results: raceRows.map((result) => {
+        const driver = driverByNumber.get(String(result.driver_number)) || {};
+        const status = result.dsq ? 'DSQ' : result.dns ? 'DNS' : result.dnf ? 'DNF' : '';
+        return {
+          position: Number(result.position || 0) || null,
+          driverNumber: Number(result.driver_number || 0) || null,
+          name: driver.full_name || driver.broadcast_name || driver.name_acronym ||
+            ('Driver ' + String(result.driver_number || '')),
+          acronym: driver.name_acronym || '',
+          team: driver.team_name || '',
+          teamColour: driver.team_colour || '',
+          headshot: driver.headshot_url || '',
+          duration: formatOpenF1Duration(result.duration),
+          gap: result.gap_to_leader === 0 ? 'LEADER' :
+            (Number.isFinite(Number(result.gap_to_leader)) ? '+' + Number(result.gap_to_leader).toFixed(3) + 's' : ''),
+          laps: Number(result.number_of_laps || 0) || null,
+          status
+        };
+      })
+    };
+
+    if (driverChampResult.status === 'fulfilled' && driverChampResult.value.length) {
+      driverChampionship = driverChampResult.value
+        .slice()
+        .sort((a, b) => Number(a.position_current || 999) - Number(b.position_current || 999))
+        .map((row) => {
+          const driver = driverByNumber.get(String(row.driver_number)) || {};
+          return {
+            id: String(row.driver_number || ''),
+            name: driver.full_name || driver.broadcast_name || driver.name_acronym ||
+              ('Driver ' + String(row.driver_number || '')),
+            team: driver.team_name || '',
+            headshot: driver.headshot_url || '',
+            rank: Number(row.position_current || 0) || null,
+            points: Number(row.points_current || 0),
+            wins: '',
+            podiums: ''
+          };
+        });
+    }
+
+    if (teamChampResult.status === 'fulfilled' && teamChampResult.value.length) {
+      constructorChampionship = teamChampResult.value
+        .slice()
+        .sort((a, b) => Number(a.position_current || 999) - Number(b.position_current || 999))
+        .map((row) => ({
+          id: String(row.team_name || ''),
+          name: row.team_name || 'Constructor',
+          rank: Number(row.position_current || 0) || null,
+          points: Number(row.points_current || 0),
+          wins: '',
+          podiums: ''
+        }));
+    }
+
+    if (driversResult.status === 'rejected' || resultsResult.status === 'rejected') {
+      latestRaceError = 'OpenF1 race results are temporarily unavailable.';
+    }
+  }
+
+  const value = {
+    year: Number(year),
+    meetings: scheduleMeetings,
+    sessions: scheduleSessions,
+    nextRace: nextRaceSession ? {
+      meeting: nextRaceMeeting,
+      session: nextRaceSession,
+      sessions: nextMeetingSessions
+    } : null,
+    nextSession: nextScheduledSession,
+    latestRace: latestRaceData,
+    drivers: driverChampionship,
+    constructors: constructorChampionship,
+    errors: {
+      meetings: meetingsResult.status === 'rejected'
+        ? String(meetingsResult.reason && meetingsResult.reason.message || meetingsResult.reason || '') : '',
+      sessions: sessionsResult.status === 'rejected'
+        ? String(sessionsResult.reason && sessionsResult.reason.message || sessionsResult.reason || '') : '',
+      latestRace: latestRaceError
+    },
+    updatedAt: Date.now()
+  };
+
+  openF1SeasonCache.set(cacheKey, { value, expiresAt: Date.now() + OPENF1_SEASON_TTL_MS });
+  return value;
+}
+
 async function loadMotorsportsF1(forceRefresh = false) {
   const cached = motorsportsF1Cache.get('F1');
   if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
@@ -2150,28 +2431,47 @@ async function loadMotorsportsF1(forceRefresh = false) {
     .map(normalizeF1Event)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
-  const [driversResult, constructorsResult] = await Promise.allSettled([
+  const [driversResult, constructorsResult, openF1Result] = await Promise.allSettled([
     loadF1Standings(seasonYear, 0),
-    loadF1Standings(seasonYear, 1)
+    loadF1Standings(seasonYear, 1),
+    loadOpenF1Season(seasonYear, forceRefresh)
   ]);
+  const openF1 = openF1Result.status === 'fulfilled' ? openF1Result.value : null;
+  const openF1Calendar = openF1 && Array.isArray(openF1.meetings)
+    ? openF1.meetings.map((meeting) => ({
+        id: meeting.meetingKey,
+        name: meeting.name,
+        location: meeting.location,
+        country: meeting.country,
+        circuit: meeting.circuit,
+        startDate: meeting.dateStart,
+        endDate: meeting.dateEnd,
+        sessions: meeting.sessions || []
+      }))
+    : [];
+  const openF1Drivers = openF1 && Array.isArray(openF1.drivers) ? openF1.drivers : [];
+  const openF1Constructors = openF1 && Array.isArray(openF1.constructors) ? openF1.constructors : [];
 
   const value = {
     ok: true,
     season: seasonYear,
+    openF1,
     league: {
       name: (league && league.name) || 'Formula 1',
       abbreviation: (league && league.abbreviation) || 'F1',
       logo: league && Array.isArray(league.logos) && league.logos[0] && league.logos[0].href || ''
     },
-    calendar,
+    calendar: openF1Calendar.length ? openF1Calendar : calendar,
     events,
-    drivers: driversResult.status === 'fulfilled' ? driversResult.value : [],
-    constructors: constructorsResult.status === 'fulfilled' ? constructorsResult.value : [],
+    drivers: openF1Drivers.length ? openF1Drivers : (driversResult.status === 'fulfilled' ? driversResult.value : []),
+    constructors: openF1Constructors.length ? openF1Constructors : (constructorsResult.status === 'fulfilled' ? constructorsResult.value : []),
     errors: {
-      drivers: driversResult.status === 'rejected'
-        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : '',
-      constructors: constructorsResult.status === 'rejected'
-        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : ''
+      drivers: openF1Drivers.length ? '' : (driversResult.status === 'rejected'
+        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : ''),
+      constructors: openF1Constructors.length ? '' : (constructorsResult.status === 'rejected'
+        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : ''),
+      openF1: openF1Result.status === 'rejected'
+        ? String(openF1Result.reason && openF1Result.reason.message || openF1Result.reason || '') : ''
     },
     updatedAt: Date.now()
   };
