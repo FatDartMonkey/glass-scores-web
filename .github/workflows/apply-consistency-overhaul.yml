@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   patch:
-    if: ${{ !contains(github.event.head_commit.message, 'Apply consistency overhaul') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,8 +26,7 @@ jobs:
           new = "const apiCore = require('./boxing-hook');"
           if old not in text:
               raise SystemExit('web-server.js API core import was not found; refusing to patch.')
-          text = text.replace(old, new, 1)
-          server.write_text(text, encoding='utf-8')
+          server.write_text(text.replace(old, new, 1), encoding='utf-8')
 
           renderer = Path('public/renderer.js')
           text = renderer.read_text(encoding='utf-8')
@@ -42,37 +40,33 @@ jobs:
           replacement = r'''  function renderStreamHub() {
     const grid = els.streamCatalogGrid;
     if (!grid) return;
-
     grid.replaceChildren();
 
+    const hub = state.streamsHub || {};
     const search = String(els.streamCatalogSearch?.value || '').trim().toLowerCase();
-    const typeFilter = String(state.streamHubType || 'all').toLowerCase();
-    const category = Array.isArray(state.streamHubCatalogs)
-      ? state.streamHubCatalogs.find((item) => String(item?.sport || '').toLowerCase() === 'formula1')
-      : null;
-    const items = Array.isArray(category?.items) ? category.items : [];
+    const typeFilter = String(hub.typeFilter || 'all').toLowerCase();
+    const items = Array.isArray(hub.items) ? hub.items : [];
 
     const filtered = items.filter((item) => {
-      const haystack = [item.title, item.name, item.description, item.category, item.type]
+      const haystack = [item.title, item.name, item.description, item.catalogName, item.sportLabel, item.type]
         .filter(Boolean).join(' ').toLowerCase();
       if (search && !haystack.includes(search)) return false;
-      if (typeFilter !== 'all' && String(item.streamType || item.type || 'auto').toLowerCase() !== typeFilter) return false;
+      if (typeFilter !== 'all' && streamTypeGroup(item.streamType || item.type || 'auto') !== typeFilter) return false;
       return true;
     });
 
-    if (!filtered.length) {
-      const empty = el('div', 'empty');
-      empty.append(
-        el('strong', '', 'No live Formula 1 streams found'),
-        document.createTextNode('Refresh the stream catalog or adjust the filters.')
-      );
-      grid.append(empty);
-      if (els.streamCatalogStatus) els.streamCatalogStatus.textContent = 'Formula 1 · 0 live events';
-      return;
+    if (els.streamCatalogStatus) {
+      els.streamCatalogStatus.textContent = filtered.length
+        ? `Formula 1 · ${filtered.length} live ${filtered.length === 1 ? 'event' : 'events'} · unified matchup cards`
+        : (hub.error || 'No live Formula 1 streams found.');
     }
 
-    if (els.streamCatalogStatus) {
-      els.streamCatalogStatus.textContent = `Formula 1 · ${filtered.length} live ${filtered.length === 1 ? 'event' : 'events'} · unified matchup cards`;
+    if (!filtered.length) {
+      const empty = el('div', 'empty');
+      empty.append(el('strong', '', 'No live Formula 1 streams found'), document.createTextNode('Refresh the stream catalog or adjust the filters.'));
+      grid.append(empty);
+      if (els.streamCatalogMore) els.streamCatalogMore.hidden = true;
+      return;
     }
 
     const paintSide = (side, abbr, label) => {
@@ -116,7 +110,7 @@ jobs:
           if (!item.sourcesLoaded) await loadStreamHubItemSources(item);
           const freshStreams = Array.isArray(item.streams) ? item.streams : [];
           if (!freshStreams.length) return;
-          await openAddonStreamPlayer(item, freshStreams[0]);
+          await openAddonStreamPlayer(item, 0);
         } catch (error) {
           if (els.streamCatalogStatus) els.streamCatalogStatus.textContent = String(error?.message || error || 'Could not open this Formula 1 stream.');
         }
@@ -129,34 +123,27 @@ jobs:
 
       view.leaders.replaceChildren();
       view.leaders.classList.add('team-leader-layout');
-      const meta = el('div', 'card-leader-side away');
-      meta.append(el('span', 'card-leader-heading', 'STREAM STATUS'));
-      const metaStats = el('div', 'card-leader-stats');
+      const statusPanel = el('div', 'card-leader-side away');
+      statusPanel.append(el('span', 'card-leader-heading', 'STREAM STATUS'));
+      const statusStats = el('div', 'card-leader-stats');
       const statusChip = el('div', 'leader-chip');
       const statusCopy = el('span', 'leader-copy');
       statusCopy.append(el('span', 'leader-label', 'SOURCES'), el('span', 'leader-name', sourceCount ? `${sourceCount} PROVIDER` : 'CHECKING'));
       statusChip.append(statusCopy, el('strong', 'leader-number', hlsCount ? `${hlsCount} HLS` : 'SCAN'));
-      metaStats.append(statusChip);
-      meta.append(metaStats);
-      view.leaders.append(meta);
+      statusStats.append(statusChip); statusPanel.append(statusStats); view.leaders.append(statusPanel);
 
-      const eventMeta = el('div', 'card-leader-side home');
-      eventMeta.append(el('span', 'card-leader-heading', 'EVENT'));
+      const eventPanel = el('div', 'card-leader-side home');
+      eventPanel.append(el('span', 'card-leader-heading', 'EVENT'));
       const eventStats = el('div', 'card-leader-stats');
       const eventChip = el('div', 'leader-chip');
       const eventCopy = el('span', 'leader-copy');
       eventCopy.append(el('span', 'leader-label', 'LIVE FEED'), el('span', 'leader-name', title));
-      eventChip.append(eventCopy, el('strong', 'leader-number', item.streamType || 'DIRECT'));
-      eventStats.append(eventChip);
-      eventMeta.append(eventStats);
-      view.leaders.append(eventMeta);
+      eventChip.append(eventCopy, el('strong', 'leader-number', streamTypeLabel(streamTypeGroup(item.streamType || item.type || 'auto'))));
+      eventStats.append(eventChip); eventPanel.append(eventStats); view.leaders.append(eventPanel);
 
-      view.root.onclick = async () => {
-        await loadStreamHubItemSources(item);
-      };
+      view.root.onclick = async () => { await loadStreamHubItemSources(item); };
       grid.append(view.root);
     }
-
     if (els.streamCatalogMore) els.streamCatalogMore.hidden = true;
   }
 '''
@@ -176,5 +163,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add web-server.js public/renderer.js .github/workflows/apply-consistency-overhaul.yml
-          git diff --cached --quiet || git commit -m "Apply consistency overhaul"
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Apply consistency overhaul"
           git push
