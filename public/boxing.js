@@ -44,6 +44,60 @@
   async function getJson(url) { const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }); const payload = await response.json().catch(() => null); if (!response.ok || payload?.ok === false) throw new Error(payload?.error || payload?.message || 'ESPN boxing data is temporarily unavailable.'); return payload; }
   async function load(force = false) { if (state.loading) return; state.loading = true; state.error = ''; renderLoading(); try { const direct = await getJson(`/api/boxing/upcoming?days=180${force ? '&force=1' : ''}`); state.fights = (Array.isArray(direct.data) ? direct.data : []).map((fight) => ({ ...fight, date: normalizeDate(fight.date) })).filter((fight) => fight.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.eventName || '').localeCompare(String(b.eventName || '')) || String(a.fighterA || '').localeCompare(String(b.fighterA || ''))); const grouped = new Map(); state.fights.forEach((fight) => { const eventName = String(fight.eventName || 'Boxing card').trim(); const venue = String(fight.venue || fight.location || '').trim(); const broadcast = String(fight.broadcast || '').trim(); const key = [fight.date || 'date-tba', eventName, venue, broadcast].join('|'); if (!grouped.has(key)) grouped.set(key, { date: fight.date, eventName, venue, broadcast, fights: [] }); grouped.get(key).fights.push(fight); }); state.events = [...grouped.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.eventName || '').localeCompare(String(b.eventName || ''))); state.loaded = true; } catch (error) { state.error = String(error?.message || error || 'Could not load ESPN boxing schedule.'); } finally { state.loading = false; render(); } }
   function renderLoading() { const r = root(); if (r) r.innerHTML = '<div class="boxing-card"><div class="boxing-empty">Loading upcoming boxing cards from ESPN…</div></div>'; }
+
+  async function loadRankings(force = false) {
+    if (state.rankingsLoading) return;
+    if (state.rankings && !force) { render(); return; }
+    state.rankingsLoading = true;
+    state.rankingsError = '';
+    render();
+    try {
+      const payload = await getJson('/api/boxing/rankings' + (force ? '?force=1' : ''));
+      if (!Array.isArray(payload.divisions) || !payload.divisions.length) throw new Error('ESPN did not return any divisional rankings.');
+      state.rankings = payload;
+    } catch (error) { state.rankingsError = String(error?.message || error || 'Could not load ESPN divisional rankings.'); }
+    finally { state.rankingsLoading = false; render(); }
+  }
+
+  function renderRankingsView(container) {
+    const toolbar = document.createElement('div'); toolbar.className = 'boxing-rankings-toolbar';
+    const note = document.createElement('span'); note.className = 'boxing-rankings-note';
+    const updated = state.rankings?.updatedAt ? new Date(state.rankings.updatedAt).toLocaleString() : '';
+    note.textContent = state.rankingsLoading ? 'Loading ESPN divisional rankings…' : (state.rankings ? 'ESPN top 10 · Updated ' + updated + ' · Rankings may change after results' : 'ESPN divisional rankings');
+    const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'boxing-btn';
+    refresh.textContent = state.rankingsLoading ? 'LOADING…' : '↻ REFRESH RANKINGS'; refresh.disabled = state.rankingsLoading;
+    refresh.addEventListener('click', () => loadRankings(true)); toolbar.append(note, refresh); container.append(toolbar);
+    if (state.rankingsLoading && !state.rankings) { const loading = document.createElement('div'); loading.className = 'boxing-rankings-empty'; loading.textContent = 'Loading ESPN weight-class rankings…'; container.append(loading); return; }
+    if (state.rankingsError && !state.rankings) { const error = document.createElement('div'); error.className = 'boxing-error'; const strong = document.createElement('strong'); strong.textContent = 'ESPN rankings unavailable'; error.append(strong, document.createTextNode(state.rankingsError)); container.append(error); return; }
+    const divisions = Array.isArray(state.rankings?.divisions) ? state.rankings.divisions : [];
+    if (!divisions.length) { const empty = document.createElement('div'); empty.className = 'boxing-rankings-empty'; empty.textContent = 'No divisional rankings were returned by ESPN.'; container.append(empty); return; }
+    const grid = document.createElement('div'); grid.className = 'boxing-rankings-grid';
+    divisions.forEach((division) => {
+      const card = document.createElement('section'); card.className = 'boxing-division-card';
+      const heading = document.createElement('div'); heading.className = 'boxing-division-heading';
+      const name = document.createElement('strong'); name.textContent = division.label || division.name || 'Weight Class';
+      const count = document.createElement('span'); count.textContent = (division.fighters || []).length + ' RANKED'; heading.append(name, count);
+      const table = document.createElement('table'); table.className = 'boxing-rank-table';
+      const thead = document.createElement('thead'); const headRow = document.createElement('tr');
+      ['#', 'FIGHTER', 'RECORD', 'RECENT / NEXT'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
+      thead.append(headRow); const tbody = document.createElement('tbody');
+      (Array.isArray(division.fighters) ? division.fighters : []).forEach((fighter) => {
+        const tr = document.createElement('tr');
+        const pos = document.createElement('td'); pos.className = 'boxing-rank-pos'; pos.textContent = String(fighter.rank || '—');
+        const fighterCell = document.createElement('td'); fighterCell.className = 'boxing-rank-name';
+        const fighterName = document.createElement('span'); fighterName.textContent = fighter.name || 'Unknown fighter'; fighterCell.append(fighterName);
+        if (fighter.title) { const badge = document.createElement('span'); badge.className = 'boxing-rank-title'; badge.textContent = 'CHAMPION'; fighterCell.append(badge); }
+        const record = document.createElement('td'); record.className = 'boxing-rank-record'; record.textContent = fighter.record || '—';
+        const details = document.createElement('td');
+        if (fighter.lastFight) { const last = document.createElement('span'); last.className = 'boxing-rank-detail'; last.textContent = 'LAST · ' + fighter.lastFight; details.append(last); }
+        if (fighter.nextFight) { const next = document.createElement('span'); next.className = 'boxing-rank-detail'; next.textContent = 'NEXT · ' + fighter.nextFight; details.append(next); }
+        tr.append(pos, fighterCell, record, details); tbody.append(tr);
+      });
+      table.append(thead, tbody); card.append(heading, table); grid.append(card);
+    });
+    container.append(grid);
+  }
+
   function initials(name) { return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'BX'; }
 
   function fightTimeLabel(fight) {
