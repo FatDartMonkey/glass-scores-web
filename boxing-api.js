@@ -162,7 +162,7 @@ const fighterProfileCache = new Map();
 const FIGHTER_PROFILE_TTL_MS = 12 * 60 * 60 * 1000;
 
 function normalizeFighterName(value) {
-  return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 function collectSearchObjects(value, output = [], seen = new Set()) {
@@ -176,7 +176,7 @@ function collectSearchObjects(value, output = [], seen = new Set()) {
   return output;
 }
 function firstImage(value) {
-  if (typeof value === 'string' && /^https?:\\/\\//i.test(value)) return value;
+  if (typeof value === 'string' && /^https?:\/\//i.test(value)) return value;
   if (Array.isArray(value)) { for (const item of value) { const found = firstImage(item); if (found) return found; } }
   if (value && typeof value === 'object') {
     for (const key of ['href', 'url', 'default', 'large', 'full', 'src']) { const found = firstImage(value[key]); if (found) return found; }
@@ -186,7 +186,7 @@ function firstImage(value) {
 function extractFighterProfile(candidate, requestedName) {
   const name = String(candidate.displayName || candidate.fullName || candidate.name || candidate.title || requestedName).trim();
   const description = String(candidate.description || candidate.subtitle || candidate.summary || candidate.shortName || '');
-  const recordMatch = (description + ' ' + JSON.stringify(candidate)).match(/\\b(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})(?:\\s*[-–]\\s*(\\d{1,2}))?\\b/);
+  const recordMatch = (description + ' ' + JSON.stringify(candidate)).match(/\b(\d{1,3})\s*[-–]\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,2}))?\b/);
   const profileLink = Array.isArray(candidate.links) ? candidate.links.find((link) => /athlete|fighter|profile/i.test(String(link.rel || '').toLowerCase()) && link.href) : null;
   const stats = candidate.statistics || candidate.stats || candidate.record || {};
   const read = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') ?? '';
