@@ -1,6 +1,6 @@
 'use strict';
 
-// Boxing uses the free Boxerbook JSON API. The browser only talks to our
+// Boxing uses the RapidAPI Boxing Data API. The browser only talks to our
 // /api/call transport so provider details remain centralized server-side.
 const apiCore = require('./web-api-core');
 const boxingApi = require('./boxing-api');
