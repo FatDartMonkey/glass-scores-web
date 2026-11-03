@@ -118,6 +118,19 @@
     return payload;
   }
 
+  async function callStreamApi(path, body) {
+    const response = await fetchWithAccess(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    let payload;
+    try { payload = await response.json(); }
+    catch (_) { throw new Error(`The Sports Streams service returned HTTP ${response.status}.`); }
+    if (!response.ok) throw new Error(payload.message || payload.error || `Sports Streams error ${response.status}`);
+    return payload;
+  }
+
   function openStreamWindow(payload) {
     const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     localStorage.setItem(STREAM_KEY_PREFIX + id, JSON.stringify(payload || {}));
@@ -166,6 +179,9 @@
       }
     },
     resolveLiveStream,
+    fetchStreamCatalogs: () => callStreamApi('/api/streams/catalogs'),
+    fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
+    resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
     openStreamWindow,
     onStreamPlayerClosed: (callback) => {
       if (typeof callback !== 'function') return;
