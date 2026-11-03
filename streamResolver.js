@@ -370,6 +370,7 @@ const ADDON_SPORT_GROUPS = [
   { key: 'baseball', label: 'Baseball', icon: '⚾', patterns: /baseball|mlb/ },
   { key: 'motorsports', label: 'Motorsports', icon: '🏎️', patterns: /motor.?sport|formula.?1|\bf1\b|nascar|motogp|racing/ },
   { key: 'fight-sports', label: 'Fight Sports', icon: '🥊', patterns: /fight|ufc|mma|boxing|kick.?boxing/ },
+  { key: 'table-tennis', label: 'Table Tennis', icon: '🏓', patterns: /table tennis|ping pong/ },
   { key: 'tennis', label: 'Tennis', icon: '🎾', patterns: /tennis|atp|wta/ },
   { key: 'rugby', label: 'Rugby', icon: '🏉', patterns: /rugby/ },
   { key: 'golf', label: 'Golf', icon: '⛳', patterns: /golf|pga|lpga/ },
@@ -377,7 +378,6 @@ const ADDON_SPORT_GROUPS = [
   { key: 'cricket', label: 'Cricket', icon: '🏏', patterns: /cricket|icc/ },
   { key: 'darts', label: 'Darts', icon: '🎯', patterns: /darts|pdc/ },
   { key: 'volleyball', label: 'Volleyball', icon: '🏐', patterns: /volleyball/ },
-  { key: 'table-tennis', label: 'Table Tennis', icon: '🏓', patterns: /table tennis|ping pong/ },
   { key: 'badminton', label: 'Badminton', icon: '🏸', patterns: /badminton/ },
   { key: 'handball', label: 'Handball', icon: '🤾', patterns: /handball/ },
   { key: 'cycling', label: 'Cycling', icon: '🚴', patterns: /cycling|bicycle|tour de france/ },
@@ -444,7 +444,14 @@ function classifyAddonSport(catalog) {
   const id = String(catalog && catalog.id || '').toLowerCase();
   const name = addonCatalogText(catalog);
   if (isAlwaysOnCatalog(catalog)) return { key: 'always-on', label: '24/7 Channels', icon: '📡' };
-  if (/sports_live|sports_today|all sports|live sports|today sport/.test(id + ' ' + name)) {
+  const catalogName = normalizeText([
+    catalog && catalog.name,
+    catalog && catalog.title,
+    catalog && catalog.description
+  ].filter(Boolean).join(' '));
+  const genericCatalogId = /^sports_(?:live|today)(?:_|$)/.test(id);
+  const genericCatalogName = /(?:^|\s)(?:all sports|sports live|live sports|sports today|today sports?)(?:\s|$)/.test(catalogName);
+  if (genericCatalogId || genericCatalogName) {
     return { key: 'all-sports', label: 'All Sports', icon: '📺' };
   }
   const known = ADDON_SPORT_GROUPS.find((item) => item.patterns.test(id + ' ' + name));
