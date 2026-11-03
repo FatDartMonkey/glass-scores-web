@@ -15,13 +15,7 @@
     const parts = String(value || '').trim().split(/\s+/).filter(Boolean);
     return (parts.slice(0, 2).map((part) => part[0]).join('') || 'F1').toUpperCase();
   }
-  function makeSide(abbr, label) {
-    const row = el('div', 'team');
-    const star = el('button', 'star-btn', '☆'); star.type = 'button'; star.hidden = true;
-    const frame = el('span', 'team-logo-frame card-team-logo-frame'); frame.append(el('span', 'team-logo-fallback', initials(abbr)));
-    row.append(star, frame, el('span', 'abbr', abbr), el('span', 'record', label), el('span', 'score', ''));
-    return row;
-  }
+
 
   function transform(card) {
     if (!card || card.getAttribute(CARD_MARK) === '1') return;
@@ -58,10 +52,7 @@
     });
     top.append(watchBtn);
 
-    const away = makeSide('F1', 'FORMULA 1');
-    const home = makeSide('RACE', title || 'Formula 1 Live');
-    away.title = 'Formula 1'; home.title = title;
-
+    const raceName = el('div', 'f1-race-card-name', title || description || 'Formula 1 Grand Prix');
     const leaders = el('div', 'card-leaders'); leaders.classList.add('team-leader-layout');
     const statusPanel = el('div', 'card-leader-side away'); statusPanel.append(el('span', 'card-leader-heading', 'STREAM STATUS'));
     const statusStats = el('div', 'card-leader-stats'); const statusChip = el('div', 'leader-chip'); const statusCopy = el('span', 'leader-copy');
@@ -74,7 +65,7 @@
     eventChip.append(eventCopy, el('strong', 'leader-number', 'F1')); eventStats.append(eventChip); eventPanel.append(eventStats);
     leaders.append(statusPanel, eventPanel);
 
-    replacement.append(top, away, home, leaders);
+    replacement.append(top, raceName, leaders);
     if (sourcePanel) replacement.append(sourcePanel);
     if (originalExpand) { originalExpand.hidden = true; replacement.append(originalExpand); }
     replacement.addEventListener('click', (event) => {
