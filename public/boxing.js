@@ -3,7 +3,7 @@
 (() => {
   const PANEL_ID = 'boxingDatabasePanel';
   const NAV_ATTR = 'data-boxing-nav';
-  const STYLE_ID = 'glass-boxing-system-style';
+  const STYLE_ID = 'glass-boxing-system-inline-style';
   const state = { loaded: false, loading: false, error: '', events: [], fights: [], selectedFight: null, selectedDate: '', panelSnapshot: null, mainTabsDisplay: null };
   const esc = (value) => String(value ?? '').replace(/[&<>\"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[char]));
 
