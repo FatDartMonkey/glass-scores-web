@@ -6657,8 +6657,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.streamSidebarCategories.replaceChildren();
     const categories = state.streamsHub.categories.filter((category) =>
       category.key !== 'fight-sports' &&
-      category.key !== 'basketball' &&
-      category.key !== 'all-sports'
+      category.key !== 'basketball'
     );
     if (els.streamSidebarHeading) els.streamSidebarHeading.hidden = categories.length === 0;
     for (const category of categories) {
@@ -7000,7 +6999,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
               const inferred = inferStreamSportLabel(entry);
               if (inferred.label === 'Basketball') continue;
             }
-            const key = catalog.id + ':' + entry.id;
+            const inferred = isAlwaysOn ? null : inferStreamSportLabel(entry);
+            const key = category.key === 'all-sports'
+              ? String(entry.id)
+              : catalog.id + ':' + entry.id;
             if (dedupe.has(key)) continue;
             dedupe.add(key);
             hub.items.push(Object.assign({}, entry, {
@@ -7008,8 +7010,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
               catalogId: catalog.id,
               catalogType: catalog.type || 'sport',
               catalogName: catalog.name || (response.catalog && response.catalog.name) || catalog.id,
-              sportLabel: isAlwaysOn ? '24/7 Channels' : category.label,
-              sportIcon: category.icon,
+              sportLabel: isAlwaysOn ? '24/7 Channels' :
+                category.key === 'all-sports' ? inferred.label : category.label,
+              sportIcon: category.key === 'all-sports' ? inferred.icon : category.icon,
               categoryKey: category.key,
               isLiveNow: !isAlwaysOn,
               sourcesLoaded: false,
@@ -7061,7 +7064,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         throw new Error((result && result.message) || 'Could not read the Sports Streams addon manifest.');
       }
       hub.categories = (Array.isArray(result.categories) ? result.categories : [])
-        .filter((category) => category && category.key !== 'basketball' && category.key !== 'all-sports');
+        .filter((category) => category && category.key !== 'basketball');
       hub.liveCatalog = result.liveCatalog || null;
       hub.categoriesLoaded = true;
       hub.categoryProgress.clear();
