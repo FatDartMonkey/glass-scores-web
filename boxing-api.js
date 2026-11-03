@@ -188,11 +188,22 @@ function extractFighterProfile(candidate, requestedName) {
   const description = String(candidate.description || candidate.subtitle || candidate.summary || candidate.shortName || '');
   const recordMatch = (description + ' ' + JSON.stringify(candidate)).match(/\\b(\\d{1,3})\\s*[-–]\\s*(\\d{1,3})(?:\\s*[-–]\\s*(\\d{1,2}))?\\b/);
   const profileLink = Array.isArray(candidate.links) ? candidate.links.find((link) => /athlete|fighter|profile/i.test(String(link.rel || '').toLowerCase()) && link.href) : null;
+  const stats = candidate.statistics || candidate.stats || candidate.record || {};
+  const read = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') ?? '';
   return {
     id: String(candidate.id || candidate.athleteId || candidate.uid),
     name,
     headshot: firstImage(candidate.headshot || candidate.image || candidate.images || candidate.thumbnail || candidate.photo),
-    record: recordMatch ? [recordMatch[1], recordMatch[2], recordMatch[3] || '0'].join('-') : '',
+    record: typeof stats === 'string' ? stats : (recordMatch ? [recordMatch[1], recordMatch[2], recordMatch[3] || '0'].join('-') : read(stats.displayValue, stats.summary, stats.value)),
+    nationality: read(candidate.nationality, candidate.country, candidate.birthPlace?.country),
+    dateOfBirth: read(candidate.dateOfBirth, candidate.birthDate),
+    age: read(candidate.age),
+    height: read(candidate.height),
+    weight: read(candidate.weight),
+    reach: read(candidate.reach),
+    stance: read(candidate.stance),
+    division: read(candidate.weightClass, candidate.division),
+    stats: typeof stats === 'object' ? stats : {},
     description,
     profileUrl: candidate.url || candidate.href || profileLink?.href || '',
     source: 'ESPN'
