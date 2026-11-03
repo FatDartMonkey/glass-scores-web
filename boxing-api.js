@@ -33,8 +33,8 @@ async function providerFetch(path,query={}){
 }
 function fighterPair(item){
  const fighters=item?.fighters||item?.boxers||item?.contestants||item?.participants||{};
- const a=first(fighters.fighter_1,fighters.fighter1,fighters.boxer_1,fighters.boxer1,fighters.red,fighters.a,fighters.away,item?.fighter_1,item?.fighter1,item?.boxer_1,item?.boxer1,item?.red,item?.fighter_a,item?.boxer_a,item?.away,item?.side_a);
- const b=first(fighters.fighter_2,fighters.fighter2,fighters.boxer_2,fighters.boxer2,fighters.blue,fighters.b,fighters.home,item?.fighter_2,item?.fighter2,item?.boxer_2,item?.boxer2,item?.blue,item?.fighter_b,item?.boxer_b,item?.home,item?.side_b);
+ const a=first(fighters.fighter_1,fighters.fighter1,fighters.boxer_1,fighters.boxer1,fighters.red,fighters.a,fighters.away,fighters.corner_a,fighters.red_corner,item?.a,item?.fighterA,item?.boxerA,item?.red_corner,item?.redCorner,item?.fighter_1,item?.fighter1,item?.boxer_1,item?.boxer1,item?.red,item?.fighter_a,item?.boxer_a,item?.away,item?.side_a);
+ const b=first(fighters.fighter_2,fighters.fighter2,fighters.boxer_2,fighters.boxer2,fighters.blue,fighters.b,fighters.home,fighters.corner_b,fighters.blue_corner,item?.b,item?.fighterB,item?.boxerB,item?.blue_corner,item?.blueCorner,item?.fighter_2,item?.fighter2,item?.boxer_2,item?.boxer2,item?.blue,item?.fighter_b,item?.boxer_b,item?.home,item?.side_b);
  return[a,b];
 }
 function normalizeFight(item,mode='upcoming'){
@@ -42,23 +42,23 @@ function normalizeFight(item,mode='upcoming'){
  const[a,b]=fighterPair(item),aName=str(a),bName=str(b);if(!aName||!bName)return null;
  const event=item.event&&typeof item.event==='object'?item.event:{};
  const result=item.result&&typeof item.result==='object'?item.result:(item.results&&typeof item.results==='object'?item.results:{});
- const rawDate=first(item.start_time_utc,item.startTimeUtc,item.start_time,item.scheduled_at,item.date_time,item.datetime,item.date,event.start_time_utc,event.start_time,item.event_date);
+ const rawDate=first(item.start_time_utc,item.startTimeUtc,item.start_time,item.scheduled_at,item.scheduled_for,item.date_time,item.datetime,item.date_utc,item.scheduled_date,item.date,event.start_time_utc,event.start_time,event.scheduled_at,event.date_time,event.date_utc,event.date,item.event_date);
  const date=dateOnly(rawDate);if(!date)return null;
  const status=str(first(item.status,item.state)).toLowerCase();
  const winnerValue=first(result.winner,item.winner,item.winner_name);
  const winner=typeof winnerValue==='object'?str(winnerValue):str(winnerValue);
  const outcome=str(first(result.method,result.outcome,item.method,item.outcome,item.result_method));
- const finished=!!(winner||outcome||str(item.result_method))||['finished','complete','completed','final','result'].includes(status);
+ const finished=!!(winner||outcome||str(item.result_method))||['finished','complete','completed','final','result','official'].includes(status);
  const live=['live','in_progress','in progress'].includes(status);
  const division=str(first(item.division?.name,item.division,item.weight_class,item.weightClass,event.division));
  const broadcasters=first(item.broadcasters,item.broadcast,event.broadcasters,event.broadcast,event.where_to_watch);
  const broadcast=Array.isArray(broadcasters)?broadcasters.map(x=>str(x?.name||x?.title||x)).filter(Boolean).join(' · '):str(broadcasters);
  const location=str(first(item.venue,event.venue,item.location,event.location,item.city));
  const id=str(first(item.id,item.bout_id,item.event_id))||[date,aName,bName].join('-').toLowerCase().replace(/[^a-z0-9-]+/g,'-');
- const aRecord=record(first(a?.record,a?.record_before,a?.record_entering,a?.record_at_bout,item.fighter_a_record));
- const bRecord=record(first(b?.record,b?.record_before,b?.record_entering,b?.record_at_bout,item.fighter_b_record));
- const aImage=str(first(a?.image,a?.image_url,a?.photo,a?.photo_url,a?.portrait));
- const bImage=str(first(b?.image,b?.image_url,b?.photo,b?.photo_url,b?.portrait));
+ const aRecord=record(first(a?.record,a?.record_before,a?.record_entering,a?.record_at_bout,a?.record_entering_bout,item.fighter_a_record,item.a_record));
+ const bRecord=record(first(b?.record,b?.record_before,b?.record_entering,b?.record_at_bout,b?.record_entering_bout,item.fighter_b_record,item.b_record));
+ const aImage=str(first(a?.image,a?.image_url,a?.photo,a?.photo_url,a?.portrait,a?.headshot));
+ const bImage=str(first(b?.image,b?.image_url,b?.photo,b?.photo_url,b?.portrait,b?.headshot));
  const sourceUrl=str(first(item.url,item.source_url,event.url))||('https://boxerbook.com/bouts/'+encodeURIComponent(id));
  const rounds=Number(first(item.scheduled_rounds,item.rounds,item.round_count))||null;
  return{id,eventId:str(first(event.id,item.event_id))||id,date,startTimeUtc:rawDate||date,eventName:str(first(event.name,event.title,item.event_name,item.title))||'Boxing Event',venue:str(first(event.venue,item.venue)),location,city:str(first(event.city,item.city)),country:str(first(event.country,item.country)),broadcast,titleFight:!!first(item.title,item.title_fight,item.titles),title:str(first(item.title_name,item.title_fight_name)),weightClass:division,rounds,winner,method:outcome,resultRound:Number(first(result.round,item.result_round,item.round_ended))||null,scores:arr(item.scores).map(str),state:finished?'post':live?'in':'pre',live,finished,source:'Boxerbook',sourceUrl,fighterA:aName,fighterB:bName,fighterARecord:aRecord,fighterBRecord:bRecord,fighterAHeadshot:aImage,fighterBHeadshot:bImage,away:{id:str(a?.id)||id+'-a',name:aName,fullName:aName,abbr:initials(aName),score:0,record:aRecord,headshot:aImage},home:{id:str(b?.id)||id+'-b',name:bName,fullName:bName,abbr:initials(bName),score:0,record:bRecord,headshot:bImage}};
@@ -68,7 +68,7 @@ async function getUpcoming(days=30){
  const horizon=Math.min(30,Math.max(1,Number(days)||30));
  const payload=await providerFetch('/schedule',{when:'upcoming',days:horizon,limit:50,offset:0});
  const scheduled=extractArray(payload,['schedule','upcoming']);
- const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||entry.start_time_utc||entry.start_time,date:bout.date||entry.date}));});
+ const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups||entry?.contests);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||bout.startTimeUtc||bout.start_time||entry.start_time_utc||entry.startTimeUtc||entry.start_time,date:bout.date||bout.scheduled_date||entry.date||entry.scheduled_date}));});
  const data=flattened.map(x=>normalizeFight(x,'upcoming')).filter(Boolean);
  const unique=[...new Map(data.map(f=>[f.id,f])).values()].sort((a,b)=>timestamp(a.startTimeUtc)-timestamp(b.startTimeUtc));
  return{ok:true,provider:'Boxerbook',...metadata(payload),updatedAt:Date.now(),data:unique};
