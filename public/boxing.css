@@ -449,3 +449,221 @@
     font-size: 8px !important;
   }
 }
+
+
+/* Featured boxing matchup — external fail-safe styles.
+   The inline Boxing loader refreshes its style node on each script execution;
+   keeping these rules here prevents a stale/injected style tag from leaving
+   the featured matchup as a plain text stack. */
+#boxingDatabasePanel .boxing-featured {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 190px) minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 22px !important;
+  width: 100% !important;
+  min-height: 205px !important;
+  margin: 8px 0 14px !important;
+  padding: 48px 24px 20px !important;
+  box-sizing: border-box !important;
+  border: 1px solid rgba(255,255,255,.13) !important;
+  border-radius: 18px !important;
+  background: linear-gradient(145deg, rgba(55,67,89,.34), rgba(255,255,255,.035)) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 12px 34px rgba(0,0,0,.12) !important;
+  overflow: hidden !important;
+}
+#boxingDatabasePanel .boxing-featured-label {
+  position: absolute !important;
+  top: 17px !important;
+  left: 20px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 10px !important;
+  font-weight: 900 !important;
+  letter-spacing: .14em !important;
+  color: rgba(243,245,255,.86) !important;
+}
+#boxingDatabasePanel .boxing-featured-label::before {
+  content: "" !important;
+  display: inline-block !important;
+  width: 8px !important;
+  height: 8px !important;
+  flex: 0 0 8px !important;
+  border-radius: 50% !important;
+  background: #f05a72 !important;
+  box-shadow: 0 0 10px rgba(240,90,114,.55) !important;
+}
+#boxingDatabasePanel .boxing-featured-class {
+  position: absolute !important;
+  top: 16px !important;
+  right: 20px !important;
+  max-width: 46% !important;
+  font-size: 10px !important;
+  font-weight: 850 !important;
+  letter-spacing: .07em !important;
+  text-transform: uppercase !important;
+  color: rgba(218,226,245,.75) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+#boxingDatabasePanel .boxing-featured-side {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 14px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+#boxingDatabasePanel .boxing-featured-side.right {
+  flex-direction: row-reverse !important;
+  text-align: right !important;
+}
+#boxingDatabasePanel .boxing-featured-avatar {
+  display: grid !important;
+  place-items: center !important;
+  flex: 0 0 82px !important;
+  width: 82px !important;
+  height: 82px !important;
+  min-width: 82px !important;
+  min-height: 82px !important;
+  max-width: 82px !important;
+  max-height: 82px !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(255,255,255,.2) !important;
+  border-radius: 50% !important;
+  background: linear-gradient(145deg, rgba(86,139,220,.28), rgba(255,255,255,.065)) !important;
+  box-shadow: 0 5px 20px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.12) !important;
+  font-size: 20px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+}
+#boxingDatabasePanel .boxing-featured-avatar img,
+#boxingDatabasePanel .boxing-profile-card .boxing-featured-avatar img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: center 20% !important;
+  border-radius: 50% !important;
+}
+#boxingDatabasePanel .boxing-featured-copy {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+#boxingDatabasePanel .boxing-featured-name {
+  font-size: 15px !important;
+  font-weight: 900 !important;
+  line-height: 1.25 !important;
+  overflow-wrap: anywhere !important;
+}
+#boxingDatabasePanel .boxing-featured-record {
+  margin-top: 5px !important;
+  font-size: 11px !important;
+  font-weight: 750 !important;
+  color: rgba(218,226,245,.68) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#boxingDatabasePanel .boxing-featured-center {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 11px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  text-align: center !important;
+}
+#boxingDatabasePanel .boxing-featured-vs {
+  font-size: 11px !important;
+  font-weight: 950 !important;
+  letter-spacing: .22em !important;
+  color: rgba(224,229,242,.55) !important;
+}
+#boxingDatabasePanel .boxing-featured-time {
+  padding: 7px 12px !important;
+  border: 1px solid rgba(65,205,137,.22) !important;
+  border-radius: 999px !important;
+  background: rgba(45,190,120,.13) !important;
+  color: #8ce6b5 !important;
+  font-size: 10px !important;
+  font-weight: 900 !important;
+  white-space: nowrap !important;
+}
+#boxingDatabasePanel .boxing-featured-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+#boxingDatabasePanel .boxing-featured-actions button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  min-height: 32px !important;
+  padding: 0 11px !important;
+  border: 1px solid rgba(210,218,237,.22) !important;
+  border-radius: 9px !important;
+  background: rgba(255,255,255,.075) !important;
+  color: rgba(245,247,255,.94) !important;
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  letter-spacing: .04em !important;
+  cursor: pointer !important;
+}
+#boxingDatabasePanel .boxing-featured-actions button.watch {
+  border-color: rgba(48,202,125,.48) !important;
+  background: linear-gradient(180deg, rgba(34,174,103,.28), rgba(22,130,76,.2)) !important;
+  color: #a5f4c9 !important;
+}
+#boxingDatabasePanel .boxing-featured-actions button:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+@media (max-width: 1120px) {
+  #boxingDatabasePanel .boxing-featured {
+    grid-template-columns: minmax(0,1fr) minmax(120px,150px) minmax(0,1fr) !important;
+    gap: 12px !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+  #boxingDatabasePanel .boxing-featured-avatar {
+    flex-basis: 62px !important;
+    width: 62px !important;
+    height: 62px !important;
+    min-width: 62px !important;
+    min-height: 62px !important;
+    max-width: 62px !important;
+    max-height: 62px !important;
+  }
+}
+@media (max-width: 700px) {
+  #boxingDatabasePanel .boxing-featured {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important;
+    gap: 14px 8px !important;
+    padding: 46px 12px 14px !important;
+  }
+  #boxingDatabasePanel .boxing-featured-side,
+  #boxingDatabasePanel .boxing-featured-side.right {
+    flex-direction: column !important;
+    text-align: center !important;
+    gap: 7px !important;
+  }
+  #boxingDatabasePanel .boxing-featured-center {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+  }
+  #boxingDatabasePanel .boxing-featured-avatar {
+    flex-basis: 56px !important;
+    width: 56px !important;
+    height: 56px !important;
+    min-width: 56px !important;
+    min-height: 56px !important;
+    max-width: 56px !important;
+    max-height: 56px !important;
+  }
+  #boxingDatabasePanel .boxing-featured-name { font-size: 12px !important; }
+}
