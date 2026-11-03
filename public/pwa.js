@@ -4,6 +4,13 @@
   const appRoot = document.documentElement;
   appRoot.classList.add('pwa-web');
 
+  // Load the roster layout separately so the fix is not trapped behind an
+  // aggressively cached monolithic stylesheet on Android Chrome.
+  const rosterStyles = document.createElement('link');
+  rosterStyles.rel = 'stylesheet';
+  rosterStyles.href = '/roster-fix.css?v=20261103-1';
+  document.head.appendChild(rosterStyles);
+
   let deferredInstallPrompt = null;
 
   const standaloneQuery = window.matchMedia
@@ -84,8 +91,6 @@
     }
   }
 
-  // Register immediately, and also retry after DOMContentLoaded in case
-  // Android Chrome is still establishing the secure document context.
   registerServiceWorker();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', registerServiceWorker, { once: true });
