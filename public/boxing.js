@@ -295,6 +295,7 @@
     }
   });
 
+  const localNow = new Date();
   state.selectedDate = normalizeDate(document.getElementById('dateInput')?.value) || `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
   document.addEventListener('scores:selected-date-change', (event) => syncSelectedDate(event.detail?.date));
   const dateInput = document.getElementById('dateInput');
