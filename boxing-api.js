@@ -66,7 +66,7 @@ function normalizeFight(item,mode='upcoming'){
 function metadata(payload){return{asOf:str(first(payload?.as_of,payload?.updated_at,payload?.updatedAt))||'',attribution:str(payload?.attribution)||'Contains data from Boxerbook (https://boxerbook.com), © QuadroM LLC, licensed under ODbL',sourceUrl:'https://boxerbook.com'};}
 async function getUpcoming(days=30){
  const horizon=Math.min(30,Math.max(1,Number(days)||30));
- const payload=await providerFetch('/schedule',{when:'upcoming',days:horizon,limit:50,offset:0});
+ const payload=await providerFetch('/schedule',{when:'30d',days:horizon,limit:50,offset:0});
  const scheduled=extractArray(payload,['schedule','upcoming']);
  const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups||entry?.contests);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||bout.startTimeUtc||bout.start_time||entry.start_time_utc||entry.startTimeUtc||entry.start_time,date:bout.date||bout.scheduled_date||entry.date||entry.scheduled_date}));});
  const data=flattened.map(x=>normalizeFight(x,'upcoming')).filter(Boolean);
@@ -85,7 +85,16 @@ async function getRankings(division='hea',publisher=''){
  const slug=String(division||'hea').toLowerCase().replace(/[^a-z]/g,'').slice(0,8);
  if(!DIVISIONS.includes(slug))throw new BoxingApiError('Unknown boxing weight division.','400','boxing_invalid_division');
  const payload=await providerFetch('/rankings/'+encodeURIComponent(slug),publisher?{publisher:String(publisher).toLowerCase()}: {});
- const data=extractArray(payload,['rankings','boxers','entries']);
+ const groups=extractArray(payload,['rankings','boxers','entries']);
+ const data=[];
+ for(const group of groups){
+  const groupDivision=str(first(group.division?.name,group.division,group.weight_class,group.weightClass,slug));
+  const groupPublisher=str(first(group.publisher?.name,group.publisher,group.organization?.name,group.organization,group.body,group.source,publisher));
+  const champion=group.champion&&typeof group.champion==='object'?group.champion:null;
+  if(champion){const name=str(first(champion.name,champion.full_name,champion.boxer_name));if(name)data.push({rank:'C',name,boxer:champion,record:record(champion.record),country:champion.country,status:'Champion',division:groupDivision,publisher:groupPublisher});}
+  const entries=arr(group.entries).length?group.entries:arr(group.rankings).length?group.rankings:arr(group.boxers).length?group.boxers:[];
+  for(const entry of entries){const boxer=entry.boxer&&typeof entry.boxer==='object'?entry.boxer:entry.fighter&&typeof entry.fighter==='object'?entry.fighter:entry;const name=str(first(boxer.name,boxer.full_name,entry.boxer_name,entry.fighter_name,entry.name,entry.full_name));if(!name)continue;data.push({...entry,boxer,name,rank:first(entry.rank,entry.position,entry.place,entry.number),record:record(first(boxer.record,entry.record,entry.pro_record)),country:first(boxer.country,entry.country),division:groupDivision,publisher:groupPublisher});}
+ }
  return{ok:true,provider:'Boxerbook',...metadata(payload),division:slug,publisher:String(publisher||'all').toUpperCase(),data};
 }
 async function getDashboard(force=false){if(force)cache.clear();const settled=await Promise.allSettled([getUpcoming(30),getResults(14)]);const u=settled[0],r=settled[1];return{ok:true,configured:true,provider:'Boxerbook',source:'Boxerbook · Open boxing data',updatedAt:Date.now(),upcoming:u.status==='fulfilled'?u.value.data:[],results:r.status==='fulfilled'?r.value.data:[],upcomingError:u.status==='rejected'?String(u.reason?.message||u.reason):'',resultsError:r.status==='rejected'?String(r.reason?.message||r.reason):''};}
