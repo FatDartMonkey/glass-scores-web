@@ -352,13 +352,309 @@ function extractMetas(payload) {
   return [];
 }
 
-async function fetchCatalog(base, catalog, fetchImpl, search) {
+async function fetchCatalog(base, catalog, fetchImpl, search, skip = 0) {
   const url = new URL(apiUrl(base, 'catalog', catalog.type || 'sport', catalog.id));
-  url.searchParams.set('skip', '0');
-  if (search) url.searchParams.set('search', search);
+  url.searchParams.set('skip', String(Math.max(0, Math.floor(Number(skip) || 0))));
+  if (search) url.searchParams.set('search', String(search).slice(0, 100));
   const payload = await fetchCachedJson(url.toString(), fetchImpl, CATALOG_CACHE_MS);
   return extractMetas(payload).filter((meta) => meta && meta.id);
 }
+
+
+const ADDON_SPORT_GROUPS = [
+  { key: 'basketball', label: 'Basketball', icon: '🏀', patterns: /basketball|nba|wnba|ncaam|college hoops/ },
+  { key: 'soccer', label: 'Soccer', icon: '⚽', patterns: /soccer|association football|football(?!.*american)/ },
+  { key: 'american-football', label: 'American Football', icon: '🏈', patterns: /american football|nfl|ncaaf|cfb|gridiron/ },
+  { key: 'hockey', label: 'Hockey', icon: '🏒', patterns: /ice hockey|hockey|nhl/ },
+  { key: 'baseball', label: 'Baseball', icon: '⚾', patterns: /baseball|mlb/ },
+  { key: 'motorsports', label: 'Motorsports', icon: '🏎️', patterns: /motor.?sport|formula.?1|\bf1\b|nascar|motogp|racing/ },
+  { key: 'fight-sports', label: 'Fight Sports', icon: '🥊', patterns: /fight|ufc|mma|boxing|kick.?boxing/ },
+  { key: 'tennis', label: 'Tennis', icon: '🎾', patterns: /tennis|atp|wta/ },
+  { key: 'rugby', label: 'Rugby', icon: '🏉', patterns: /rugby/ },
+  { key: 'golf', label: 'Golf', icon: '⛳', patterns: /golf|pga|lpga/ },
+  { key: 'billiards', label: 'Billiards', icon: '🎱', patterns: /billiard|snooker|pool/ },
+  { key: 'cricket', label: 'Cricket', icon: '🏏', patterns: /cricket|icc/ },
+  { key: 'darts', label: 'Darts', icon: '🎯', patterns: /darts|pdc/ },
+  { key: 'australian-football', label: 'Australian Football', icon: '🏉', patterns: /afl|australian rules|australian football/ },
+  { key: 'other-sports', label: 'Other Sports', icon: '🏆', patterns: /other|misc|more sports|multi.?sport/ }
+];
+
+function addonCatalogText(catalog) {
+  const extra = Array.isArray(catalog && catalog.extra)
+    ? catalog.extra.map((item) => typeof item === 'string' ? item : JSON.stringify(item)).join(' ')
+    : (catalog && catalog.extra && typeof catalog.extra === 'object'
+      ? Object.values(catalog.extra).join(' ')
+      : String(catalog && catalog.extra || ''));
+  return normalizeText([
+    catalog && catalog.id,
+    catalog && catalog.name,
+    catalog && catalog.title,
+    catalog && catalog.description,
+    catalog && catalog.genre,
+    catalog && catalog.genres,
+    extra
+  ].filter(Boolean).join(' '));
+}
+
+function isAlwaysOnCatalog(value) {
+  const text = normalizeText(typeof value === 'string' ? value : addonCatalogText(value));
+  return /(?:24\s*7|24\s*hours?|24h|always on|always available|round the clock|continuous|non stop)/i.test(text);
+}
+
+function isAlwaysOnMeta(meta) {
+  const text = normalizeText([
+    meta && meta.id,
+    meta && meta.name,
+    meta && meta.title,
+    meta && meta.description,
+    meta && meta.releaseInfo,
+    meta && meta.year,
+    Array.isArray(meta && meta.genres) ? meta.genres.join(' ') : ''
+  ].filter(Boolean).join(' '));
+  return isAlwaysOnCatalog(text);
+}
+
+function classifyAddonSport(catalog) {
+  const id = String(catalog && catalog.id || '').toLowerCase();
+  const name = addonCatalogText(catalog);
+  if (isAlwaysOnCatalog(catalog)) return { key: 'always-on', label: '24/7 Channels', icon: '📡' };
+  if (/sports_live|sports_today|all sports|live sports|today sport/.test(id + ' ' + name)) {
+    return { key: 'all-sports', label: 'All Sports', icon: '📺' };
+  }
+  return ADDON_SPORT_GROUPS.find((item) => item.patterns.test(id + ' ' + name))
+    || { key: 'other-sports', label: 'Other Sports', icon: '🏆' };
+}
+
+function buildAddonCatalogGroups(manifest) {
+  const source = Array.isArray(manifest && manifest.catalogs) ? manifest.catalogs : [];
+  const catalogRows = source
+    .filter((catalog) => catalog && catalog.id && (!catalog.type || catalog.type === 'sport'))
+    .map((catalog) => ({
+      id: String(catalog.id),
+      type: String(catalog.type || 'sport'),
+      name: String(catalog.name || catalog.title || catalog.id),
+      description: String(catalog.description || ''),
+      extra: catalog.extra || [],
+      sportKey: '',
+      sportLabel: '',
+      is24x7: isAlwaysOnCatalog(catalog),
+      isDedicated: true
+    }));
+
+  const grouped = new Map();
+  for (const row of catalogRows) {
+    const sport = classifyAddonSport(row);
+    row.sportKey = sport.key;
+    row.sportLabel = sport.label;
+    const key = sport.key;
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        key,
+        label: sport.label,
+        icon: sport.icon,
+        kind: key === 'always-on' ? 'always-on' : key === 'all-sports' ? 'all-sports' : 'sport',
+        catalogs: []
+      });
+    }
+    grouped.get(key).catalogs.push(row);
+  }
+
+  let alwaysOn = grouped.get('always-on');
+  const dedicatedAlwaysOn = !!alwaysOn;
+  if (!alwaysOn) {
+    // Some always-on feeds are listed as ordinary live events (not as a
+    // dedicated 24/7 catalog). Search the live/today and tennis catalogs
+    // for explicit always-on entries when the user opens the 24/7 section.
+    const fallback = catalogRows.filter((row) =>
+      row.id === 'sports_live' ||
+      row.id === 'sports_today' ||
+      row.sportKey === 'tennis'
+    );
+    alwaysOn = {
+      key: 'always-on',
+      label: '24/7 Channels',
+      icon: '📡',
+      kind: 'always-on',
+      catalogs: fallback,
+      fallbackScan: true
+    };
+  } else {
+    alwaysOn.fallbackScan = false;
+  }
+
+  let allSports = grouped.get('all-sports');
+  if (!allSports) {
+    const generic = catalogRows.filter((row) => row.id === 'sports_live' || row.id === 'sports_today');
+    allSports = {
+      key: 'all-sports',
+      label: 'All Sports',
+      icon: '📺',
+      kind: 'all-sports',
+      catalogs: generic.length ? generic : catalogRows.filter((row) => row.sportKey !== 'always-on')
+    };
+  }
+
+  const sportOrder = ADDON_SPORT_GROUPS.map((item) => item.key);
+  const sports = [...grouped.values()]
+    .filter((group) => group.kind === 'sport' && group.catalogs.length)
+    .sort((a, b) => sportOrder.indexOf(a.key) - sportOrder.indexOf(b.key));
+
+  const categories = [alwaysOn, allSports, ...sports];
+  return {
+    categories,
+    catalogCount: catalogRows.length,
+    sportCount: sports.length,
+    supportedStreamTypes: ['hls', 'file', 'auto']
+  };
+}
+
+async function loadAddonContext(options = {}) {
+  const configPath = options.configPath;
+  const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
+  const base = addonBase(manifestUrl);
+  const manifest = options.forceRefresh === true
+    ? await fetchJson(manifestUrl, options.fetchImpl)
+    : await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
+
+  const resources = Array.isArray(manifest && manifest.resources) ? manifest.resources : [];
+  const hasCatalog = resources.some((resource) =>
+    resource === 'catalog' || (resource && resource.name === 'catalog')
+  );
+  const hasStreams = resources.some((resource) =>
+    resource === 'stream' || (resource && resource.name === 'stream')
+  );
+  if (!hasCatalog || !hasStreams) {
+    throw new Error('The configured addon does not expose both catalog and stream resources.');
+  }
+
+  return { manifest, base, configPath };
+}
+
+async function listAddonCatalogs(options = {}) {
+  try {
+    const context = await loadAddonContext(options);
+    const grouped = buildAddonCatalogGroups(context.manifest);
+    return { ok: true, ...grouped };
+  } catch (error) {
+    if (error && error.code === 'RATE_LIMITED') {
+      return { ok: false, reason: 'RATE_LIMITED', message: error.message, retryAt: error.retryAt };
+    }
+    return {
+      ok: false,
+      reason: 'CATALOGS_UNAVAILABLE',
+      message: String(error && error.message || error || 'Could not load Sports Streams catalogs.')
+    };
+  }
+}
+
+async function getAddonCatalogItems(catalogId, catalogType = 'sport', skip = 0, search = '', options = {}) {
+  const id = String(catalogId || '').trim();
+  const type = String(catalogType || 'sport').trim();
+  const offset = Math.max(0, Math.min(500, Math.floor(Number(skip) || 0)));
+  if (!id || id.length > 160 || !/^[a-z0-9_-]{1,32}$/i.test(type)) {
+    return { ok: false, reason: 'INVALID_CATALOG', message: 'Invalid catalog selection.' };
+  }
+
+  try {
+    const context = await loadAddonContext(options);
+    const catalog = (context.manifest.catalogs || []).find((item) =>
+      item && String(item.id || '') === id && String(item.type || 'sport') === type
+    );
+    if (!catalog) {
+      return { ok: false, reason: 'CATALOG_NOT_FOUND', message: 'That catalog is not present in the configured addon.' };
+    }
+
+    const metas = await fetchCatalog(context.base, catalog, options.fetchImpl, search, offset);
+    const items = metas.map((meta) => ({
+      id: String(meta.id),
+      title: String(meta.name || meta.title || meta.description || meta.id).slice(0, 180),
+      description: String(meta.description || '').slice(0, 500),
+      poster: String(meta.poster || meta.logo || ''),
+      background: String(meta.background || ''),
+      releaseInfo: String(meta.releaseInfo || meta.year || ''),
+      genres: Array.isArray(meta.genres) ? meta.genres.map(String).slice(0, 10) : [],
+      is24x7: isAlwaysOnMeta(meta),
+      raw: meta
+    }));
+    return {
+      ok: true,
+      catalog: { id, type, name: String(catalog.name || catalog.title || id) },
+      items,
+      skip: offset,
+      nextSkip: offset + metas.length,
+      hasMore: metas.length >= 20 && offset + metas.length < 500
+    };
+  } catch (error) {
+    if (error && error.code === 'RATE_LIMITED') {
+      return { ok: false, reason: 'RATE_LIMITED', message: error.message, retryAt: error.retryAt };
+    }
+    return {
+      ok: false,
+      reason: 'CATALOG_FETCH_FAILED',
+      message: String(error && error.message || error || 'Could not load catalog entries.')
+    };
+  }
+}
+
+async function resolveAddonCatalogItem(catalogId, catalogType, metaId, options = {}) {
+  const id = String(catalogId || '').trim();
+  const type = String(catalogType || 'sport').trim();
+  const eventId = String(metaId || '').trim();
+  if (!id || id.length > 160 || !eventId || eventId.length > 500 ||
+      !/^[a-z0-9_-]{1,32}$/i.test(type)) {
+    return { ok: false, reason: 'INVALID_EVENT', message: 'Invalid stream catalog event.' };
+  }
+
+  try {
+    const context = await loadAddonContext(options);
+    const catalog = (context.manifest.catalogs || []).find((item) =>
+      item && String(item.id || '') === id && String(item.type || 'sport') === type
+    );
+    if (!catalog) {
+      return { ok: false, reason: 'CATALOG_NOT_FOUND', message: 'That catalog is not present in the configured addon.' };
+    }
+
+    const payload = await fetchCachedJson(
+      apiUrl(context.base, 'stream', type, eventId),
+      options.fetchImpl,
+      STREAM_CACHE_MS
+    );
+    const allSources = hlsSourcesFrom(payload);
+    const streams = allSources.filter((source) => source.type !== 'dash');
+    const unsupported = allSources.filter((source) => source.type === 'dash');
+    const typeCounts = streams.reduce((counts, stream) => {
+      const key = stream.type === 'hls' ? 'hls' : stream.type === 'file' ? 'file' : 'auto';
+      counts[key] = (counts[key] || 0) + 1;
+      return counts;
+    }, {});
+    return {
+      ok: true,
+      catalog: { id, type, name: String(catalog.name || catalog.title || id) },
+      eventId,
+      providerSourceCount: Array.isArray(payload && payload.streams)
+        ? payload.streams.length
+        : Array.isArray(payload && payload.results) ? payload.results.length : 0,
+      streams,
+      typeCounts,
+      unsupportedCount: unsupported.length,
+      message: streams.length
+        ? ''
+        : unsupported.length
+          ? 'This event only returned DASH sources. DASH playback is not installed in the current player yet.'
+          : 'The addon did not return any compatible direct media sources for this event.'
+    };
+  } catch (error) {
+    if (error && error.code === 'RATE_LIMITED') {
+      return { ok: false, reason: 'RATE_LIMITED', message: error.message, retryAt: error.retryAt };
+    }
+    return {
+      ok: false,
+      reason: 'STREAM_LOOKUP_FAILED',
+      message: String(error && error.message || error || 'Could not resolve this event.')
+    };
+  }
+}
+
 
 function sourceHeaders(stream) {
   const hints = stream && stream.behaviorHints && stream.behaviorHints.proxyHeaders;
@@ -1149,6 +1445,9 @@ function clearResolverCache() {
 module.exports = {
   ensureStreamConfig,
   resolveStream,
+  listAddonCatalogs,
+  getAddonCatalogItems,
+  resolveAddonCatalogItem,
   validateHlsUrl,
   clearResolverCache
 };
