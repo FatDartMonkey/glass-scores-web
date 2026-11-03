@@ -8,8 +8,70 @@
   // keep an older monolithic stylesheet cached after a web deployment.
   const rosterStyles = document.createElement('link');
   rosterStyles.rel = 'stylesheet';
-  rosterStyles.href = '/roster-fix.css?v=20261103-2';
+  rosterStyles.href = '/roster-fix.css?v=20261103-3';
   document.head.appendChild(rosterStyles);
+
+  // The renderer contains a few legacy strings that were saved as UTF-8
+  // bytes decoded as Latin-1/Windows-1252. Repair those strings at the DOM
+  // boundary so generated cards/search results display real punctuation.
+  const mojibakeReplacements = [
+    ['\u00e2\u2020\u0090', '←'],
+    ['\u00e2\u2020\u2019', '→'],
+    ['\u00e2\u2020\u0091', '↑'],
+    ['\u00e2\u2020\u0093', '↓'],
+    ['\u00e2\u2020\u00a0', '↔'],
+    ['\u00e2\u20ac\u201d', '—'],
+    ['\u00e2\u20ac\u2013', '–'],
+    ['\u00e2\u20ac\u00a6', '…'],
+    ['\u00c2\u00b7', '·'],
+    ['\u00c2\u00a0', ' '],
+    ['\u00e2\u0098\u2020', '†'],
+    ['\u00e2\u0098\u2021', '‡'],
+    ['\u00e2\u0098\u2026', '…'],
+    ['\u00e2\u0098\u2020', '†'],
+    ['\u00e2\u0098\u2020', '†']
+  ];
+
+  function repairText(value) {
+    let result = String(value || '');
+    for (const [bad, good] of mojibakeReplacements) {
+      result = result.split(bad).join(good);
+    }
+    return result;
+  }
+
+  function repairNode(node) {
+    if (!node) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const repaired = repairText(node.nodeValue);
+      if (repaired !== node.nodeValue) node.nodeValue = repaired;
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let current;
+    while ((current = walker.nextNode())) nodes.push(current);
+    for (const textNode of nodes) {
+      const repaired = repairText(textNode.nodeValue);
+      if (repaired !== textNode.nodeValue) textNode.nodeValue = repaired;
+    }
+  }
+
+  repairNode(document.documentElement);
+  if (typeof MutationObserver === 'function') {
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) repairNode(node);
+        if (record.type === 'characterData') repairNode(record.target);
+      }
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+  }
 
   let deferredInstallPrompt = null;
 
@@ -57,7 +119,7 @@
 
     try {
       const registration = await navigator.serviceWorker.register(
-        `/service-worker.js?v=15`,
+        `/service-worker.js?v=17`,
         { scope: '/' }
       );
 
