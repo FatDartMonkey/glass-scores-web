@@ -19,8 +19,79 @@
     return next;
   }
 
+  // GLASS_SCORES_SHARED_ACCESS_V1
+  let accessFlow = null;
+
+  async function ensureAccess() {
+    if (accessFlow) return accessFlow;
+
+    accessFlow = (async () => {
+      const response = await fetch('/api/auth/session', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+
+      let session;
+      try { session = await response.json(); }
+      catch (_) { throw new Error('Could not verify Glass Scores access.'); }
+
+      if (!response.ok) {
+        throw new Error(session.error || 'Could not verify Glass Scores access.');
+      }
+
+      if (!session.required || session.authenticated) return true;
+
+      const password = window.prompt('Enter the Glass Scores access password:');
+
+      if (password === null || !password.trim()) {
+        throw new Error('Glass Scores requires an access password.');
+      }
+
+      const loginResponse = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ password })
+      });
+
+      let login;
+      try { login = await loginResponse.json(); }
+      catch (_) { throw new Error('Invalid sign-in response from Glass Scores.'); }
+
+      if (!loginResponse.ok || !login.ok) {
+        window.alert(login.error || 'Glass Scores sign-in failed.');
+        throw new Error(login.error || 'Glass Scores sign-in failed.');
+      }
+
+      return true;
+    })();
+
+    try { return await accessFlow; }
+    finally { accessFlow = null; }
+  }
+
+  async function fetchWithAccess(url, options) {
+    await ensureAccess();
+
+    const send = () => fetch(
+      url,
+      Object.assign({}, options || {}, { credentials: 'same-origin' })
+    );
+
+    let response = await send();
+
+    if (response.status === 401) {
+      await ensureAccess();
+      response = await send();
+    }
+
+    return response;
+  }
   async function callApi(method, args = []) {
-    const response = await fetch('/api/call', {
+    const response = await fetchWithAccess('/api/call', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ method, args })
@@ -34,7 +105,7 @@
   }
 
   async function resolveLiveStream(game) {
-    const response = await fetch('/api/stream/resolve', {
+    const response = await fetchWithAccess('/api/stream/resolve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ game })

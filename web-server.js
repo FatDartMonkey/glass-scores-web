@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -28,6 +29,61 @@ const MIME = {
 
 const allowedMethods = new Set(apiCore.channels);
 const rateLimits = new Map();
+/* GLASS_SCORES_SHARED_ACCESS_V1 */
+const ACCESS_REQUIRED =
+  String(process.env.REQUIRE_ACCESS_PASSWORD || '').toLowerCase() === 'true';
+
+const ACCESS_PASSWORD = String(process.env.GLASS_SCORES_ACCESS_PASSWORD || '');
+const ACCESS_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const accessSessions = new Map();
+
+if (ACCESS_REQUIRED && ACCESS_PASSWORD.length < 16) {
+  throw new Error('GLASS_SCORES_ACCESS_PASSWORD must be at least 16 characters.');
+}
+
+function getAccessCookie(req) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const item = part.trim();
+    if (item.startsWith('glass_scores_session=')) {
+      return item.slice('glass_scores_session='.length);
+    }
+  }
+  return '';
+}
+
+function setAccessCookie(req, res, id, maxAge) {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0].trim().toLowerCase();
+  const secure = !!req.socket?.encrypted || forwardedProto === 'https';
+
+  res.setHeader(
+    'Set-Cookie',
+    `glass_scores_session=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
+  );
+}
+
+function hasValidAccessSession(req) {
+  const id = getAccessCookie(req);
+  if (!id) return false;
+
+  const expiresAt = accessSessions.get(id);
+  if (!expiresAt) return false;
+
+  if (expiresAt <= Date.now()) {
+    accessSessions.delete(id);
+    return false;
+  }
+
+  return true;
+}
+
+function matchesAccessPassword(candidate) {
+  const expected = Buffer.from(ACCESS_PASSWORD, 'utf8');
+  const supplied = Buffer.from(String(candidate || ''), 'utf8');
+
+  if (expected.length !== supplied.length) return false;
+  return crypto.timingSafeEqual(expected, supplied);
+}
 
 function json(res, status, payload) {
   const body = Buffer.from(JSON.stringify(payload));
@@ -96,6 +152,67 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  // GLASS_SCORES_SHARED_ACCESS_V1
+  if (url.pathname === '/api/auth/session' && req.method === 'GET') {
+    json(res, 200, {
+      ok: true,
+      required: ACCESS_REQUIRED,
+      authenticated: !ACCESS_REQUIRED || hasValidAccessSession(req)
+    });
+    return true;
+  }
+
+  if (url.pathname === '/api/auth/login' && req.method === 'POST') {
+    if (!ACCESS_REQUIRED) {
+      json(res, 200, { ok: true, required: false });
+      return true;
+    }
+
+    if (!allowRequest(req, 'auth-login', 12)) {
+      json(res, 429, { ok: false, error: 'Too many sign-in attempts. Wait and try again.' });
+      return true;
+    }
+
+    const body = await readJson(req);
+
+    if (!matchesAccessPassword(body.password)) {
+      json(res, 401, { ok: false, error: 'Incorrect Glass Scores access password.' });
+      return true;
+    }
+
+    const id = crypto.randomBytes(32).toString('hex');
+    accessSessions.set(id, Date.now() + ACCESS_SESSION_TTL_MS);
+
+    if (accessSessions.size > 5000) {
+      const now = Date.now();
+      for (const [key, expiresAt] of accessSessions) {
+        if (expiresAt <= now) accessSessions.delete(key);
+      }
+    }
+
+    setAccessCookie(req, res, id, Math.floor(ACCESS_SESSION_TTL_MS / 1000));
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
+    accessSessions.delete(getAccessCookie(req));
+    setAccessCookie(req, res, '', 0);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (
+    ACCESS_REQUIRED &&
+    url.pathname.startsWith('/api/') &&
+    url.pathname !== '/api/health' &&
+    url.pathname !== '/api/auth/session' &&
+    url.pathname !== '/api/auth/login' &&
+    !hasValidAccessSession(req)
+  ) {
+    json(res, 401, { ok: false, error: 'Sign in to use Glass Scores.' });
+    return true;
+  }
   if (url.pathname === '/api/call' && req.method === 'POST') {
     if (!allowRequest(req, 'api', 180)) {
       json(res, 429, { ok: false, error: 'Too many requests. Please wait a moment and try again.' });
