@@ -6542,10 +6542,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
 
+  function isExcludedStreamCategory(category) {
+    if (!category || typeof category !== 'object') return false;
+    const key = String(category.key || '').trim().toLowerCase();
+    const label = String(category.label || category.name || '').trim().toLowerCase();
+    const kind = String(category.kind || '').trim().toLowerCase();
+    const combined = `${key} ${label} ${kind}`;
+    const alwaysOn = /24\s*\/\s*7|always[\s_-]*on/.test(combined);
+    const americanFootball = /^american[\s_-]*football(?:[\s_-]*streams?)?$/.test(key) ||
+      /^american football(?: streams?)?$/.test(label);
+    return alwaysOn || americanFootball;
+  }
+
   const STREAM_HUB_SPORT_HINTS = [
     { label: 'Basketball', icon: '🏀', words: ['basketball', 'nba', 'wnba', 'college basketball'] },
-    { label: 'Soccer', icon: '⚽', words: ['soccer', 'football', 'premier league', 'champions league'] },
-    { label: 'American Football', icon: '🏈', words: ['american football', 'nfl', 'college football', 'ncaaf'] },
+    { label: 'Soccer', icon: '⚽', words: ['soccer', 'premier league', 'champions league'] },
     { label: 'Hockey', icon: '🏒', words: ['hockey', 'nhl'] },
     { label: 'Baseball', icon: '⚾', words: ['baseball', 'mlb'] },
     { label: 'Motorsports', icon: '🏎️', words: ['motorsport', 'formula 1', 'f1', 'nascar', 'motogp'] },
@@ -6657,7 +6668,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.streamSidebarCategories.replaceChildren();
     const categories = state.streamsHub.categories.filter((category) =>
       category.key !== 'fight-sports' &&
-      category.key !== 'basketball'
+      category.key !== 'basketball' &&
+      !isExcludedStreamCategory(category)
     );
     if (els.streamSidebarHeading) els.streamSidebarHeading.hidden = categories.length === 0;
     for (const category of categories) {
@@ -6668,9 +6680,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       );
       button.type = 'button';
       button.dataset.streamCategoryKey = category.key;
-      button.title = category.key === 'always-on'
-        ? 'Browse continuous 24/7 sports channels'
-        : 'Show only currently live ' + (category.label || 'sports') + ' streams';
+      button.title = 'Show only currently live ' + (category.label || 'sports') + ' streams';
       button.setAttribute('aria-pressed', String(
         state.homeView === 'streams' && category.key === state.streamsHub.categoryKey
       ));
@@ -6731,10 +6741,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (!visibleItems.length) {
       const category = streamHubCategory();
-      let message = 'No events or channels were returned by this addon category.';
-      if (category && category.key === 'always-on') {
-        message = 'No clearly marked 24/7 or always-on channels were found in the addon catalogs checked.';
-      } else if (query) {
+      let message = 'No live events were returned by this addon category.';
+      if (query) {
         message = 'No catalog entries match your search.';
       }
       els.streamCatalogGrid.append(el('div', 'stream-hub-empty', message));
@@ -6928,7 +6936,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function loadStreamHubCategory(categoryKey, append = false) {
     const hub = state.streamsHub;
     const category = hub.categories.find((item) => item.key === categoryKey);
-    if (!category || hub.loading) return;
+    if (!category || isExcludedStreamCategory(category) || hub.loading) return;
     if (!append) {
       hub.categoryKey = categoryKey;
       hub.items = [];
@@ -6945,9 +6953,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const catalogs = Array.isArray(category.catalogs) ? category.catalogs : [];
     if (!catalogs.length) {
       hub.loading = false;
-      hub.error = category.key === 'always-on'
-        ? 'The addon manifest does not expose a dedicated 24/7 channel catalog.'
-        : 'No addon catalogs are available for this sport.';
+      hub.error = 'No addon catalogs are available for this sport.';
       renderStreamHub();
       return;
     }
@@ -6987,7 +6993,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           }
           const rows = Array.isArray(response.items) ? response.items : [];
           for (const entry of rows) {
-            if (!entry || !entry.id) continue;
+            if (!entry || !entry.id || entry.is24x7 === true || catalog.is24x7 === true) continue;
             if (isAlwaysOn) {
               if (!entry.is24x7 && !catalog.is24x7) continue;
             } else {
@@ -7044,7 +7050,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (hub.categoriesLoaded && !forceRefresh) {
       const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
         hub.categories.find((item) => item.key === hub.categoryKey) ||
-        hub.categories.find((item) => item.key === 'always-on') ||
         hub.categories[0];
       if (preferred && (preferred.key !== hub.categoryKey || (!hub.items.length && !hub.loading && !hub.error))) {
         await loadStreamHubCategory(preferred.key, false);
@@ -7064,7 +7069,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         throw new Error((result && result.message) || 'Could not read the Sports Streams addon manifest.');
       }
       hub.categories = (Array.isArray(result.categories) ? result.categories : [])
-        .filter((category) => category && category.key !== 'basketball');
+        .filter((category) => category && category.key !== 'basketball' && !isExcludedStreamCategory(category));
       hub.liveCatalog = result.liveCatalog || null;
       hub.categoriesLoaded = true;
       hub.categoryProgress.clear();
@@ -7072,8 +7077,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       hub.liveNowKeys = new Set();
       hub.liveNowFetchedAt = 0;
       const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
-        hub.categories.find((item) => item.key === 'always-on') ||
-        hub.categories.find((item) => item.key !== 'always-on') ||
         hub.categories[0];
       hub.categoryKey = preferred ? preferred.key : '';
     } catch (error) {
@@ -8327,8 +8330,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => setHomeView(btn.dataset.homeView)));
   const fightStreamsSidebarButton = document.getElementById('fightStreamsSidebarButton');
   if (fightStreamsSidebarButton) fightStreamsSidebarButton.addEventListener('click', () => setHomeView('streams', 'fight-sports'));
-  const railAlwaysOn = document.getElementById('railAlwaysOn');
-  if (railAlwaysOn) railAlwaysOn.addEventListener('click', () => setHomeView('streams', 'always-on'));
   if (els.streamsRefreshBtn) els.streamsRefreshBtn.addEventListener('click', () => {
     state.streamsHub.categoriesLoaded = false;
     state.streamsHub.categoryProgress.clear();

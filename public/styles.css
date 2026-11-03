@@ -4453,6 +4453,7 @@ body.is-fullscreen .dashboard-layout { margin-bottom: 0; }
 .main-view-tab:hover, .main-view-tab.active { color: #fff; background: rgba(144,124,255,.2); }
 .home-view-panel { min-height: 0; flex: 1 1 auto; overflow: hidden; }
 .home-view-panel[hidden] { display: none !important; }
+.streams-panel[hidden] { display: none !important; }
 .scores-panel { display: flex; flex-direction: column; gap: 10px; }
 .score-controls { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
 .score-controls .search-wrap { flex: 1 1 auto; min-width: 120px; }
@@ -11702,7 +11703,7 @@ html.pwa-installed body {
    Sports Streams hub: addon-driven sports and 24/7 catalog browser
    ================================================================ */
 .streams-panel {
-  display: flex !important;
+  display: flex;
   flex-direction: column;
   flex: 1 1 0;
   min-width: 0;

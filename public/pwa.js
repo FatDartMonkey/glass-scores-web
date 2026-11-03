@@ -123,7 +123,7 @@
 
     try {
       const registration = await navigator.serviceWorker.register(
-        `/service-worker.js?v=18`,
+        `/service-worker.js?v=19`,
         { scope: '/' }
       );
 

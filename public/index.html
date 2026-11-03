@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=live-sidebar-now-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=streams-page-cleanup-20261103-1">
 </head>
 <body>
 <main class="shell">
@@ -74,7 +74,6 @@
         <button type="button" class="rail-btn active" data-home-view="scores" title="Home" aria-label="Home"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.4"></rect><rect x="14" y="3" width="7" height="7" rx="1.4"></rect><rect x="3" y="14" width="7" height="7" rx="1.4"></rect><rect x="14" y="14" width="7" height="7" rx="1.4"></rect></svg></button>
         <button type="button" class="rail-btn" data-home-view="standings" title="Standings" aria-label="Standings"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16"></path><path d="M6 16h3v4H6z"></path><path d="M10.5 11h3v9h-3z"></path><path d="M15 6h3v14h-3z"></path></svg></button>
         <button type="button" class="rail-btn" data-home-view="streams" title="Sports Streams" aria-label="Sports Streams"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="13" rx="2"></rect><path d="M9 22h6"></path><path d="M12 18v4"></path><path d="m10 9 5 2.5-5 2.5z"></path></svg></button>
-        <button type="button" class="rail-btn" id="railAlwaysOn" data-stream-category-key="always-on" title="24/7 Channels" aria-label="24/7 Channels"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="12" rx="2"></rect><path d="M8 22h8"></path><path d="M12 18v4"></path><path d="M8 3v3M16 3v3"></path></svg></button>
         <button type="button" class="rail-btn" id="railSettings" title="Settings" aria-label="Settings"><svg class="rail-icon rail-icon-settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"></path><path d="m19.4 13.5 1.1.8-1.6 2.8-1.3-.6a7.9 7.9 0 0 1-1.6.9l-.2 1.4h-3.2l-.2-1.4a7.9 7.9 0 0 1-1.6-.9l-1.3.6-1.6-2.8 1.1-.8a7.4 7.4 0 0 1 0-1.9l-1.1-.8 1.6-2.8 1.3.6a7.9 7.9 0 0 1 1.6-.9l.2-1.4h3.2l.2 1.4a7.9 7.9 0 0 1 1.6.9l1.3-.6 1.6 2.8-1.1.8a7.4 7.4 0 0 1 0 1.9Z"></path></svg></button>
       </nav>
       <aside class="league-sidebar no-drag" aria-label="Sports and leagues">
@@ -92,7 +91,7 @@
         <div class="sidebar-heading sidebar-secondary-heading"><span>HOME FEED</span></div>
         <button type="button" class="league-link" data-tab="LIVE" title="Home feed: automatically updated live games"><span class="league-mark live-mark">●</span><span>Home</span><span class="seg-dot" id="liveDot" hidden></span></button>
         <div class="sidebar-heading sidebar-secondary-heading"><span>STREAMING</span></div>
-        <button type="button" class="league-link" data-home-view="streams" title="Browse currently live events and 24/7 channels"><span class="league-mark" aria-hidden="true">▶</span><span>Sports Streams</span></button>
+        <button type="button" class="league-link" data-home-view="streams" title="Browse currently live sports streams"><span class="league-mark" aria-hidden="true">▶</span><span>Sports Streams</span></button>
         <div class="sidebar-heading sidebar-secondary-heading" id="streamSidebarHeading" hidden><span>LIVE CATEGORIES</span></div>
         <nav id="streamSidebarCategories" class="stream-sidebar-categories" aria-label="Live stream sport categories"></nav>
       </aside>
@@ -131,7 +130,7 @@
           <div class="streams-hub-header">
             <div class="streams-hub-heading">
               <h1>Sports Streams</h1>
-              <p>Only events confirmed live right now, plus continuous 24/7 sports channels from your addon.</p>
+              <p>Browse sports events that your addon confirms are live right now.</p>
             </div>
             <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh addon catalogs">↻ Refresh Catalog</button>
           </div>
@@ -203,8 +202,8 @@
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
   <script src="/web-api.js?v=live-sidebar-now-20261103-1"></script>
-  <script src="/pwa.js?v=streams-hub-20261103-7"></script>
+  <script src="/pwa.js?v=streams-hub-20261103-8"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=live-sidebar-now-20261103-1"></script>
+  <script src="/renderer.js?v=streams-page-cleanup-20261103-1"></script>
 </body>
 </html>
