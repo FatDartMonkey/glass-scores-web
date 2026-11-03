@@ -371,6 +371,14 @@
     document.body.setAttribute('data-theme', theme);
     document.body.classList.toggle('theme-light', theme === 'light');
     document.body.classList.toggle('theme-dark', theme === 'dark');
+
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute(
+        'content',
+        theme === 'light' ? '#f4f5fa' : '#11151d'
+      );
+    }
     document.body.classList.toggle('hide-records', !s.showRecords);
     document.body.classList.toggle('hide-leaders', !s.showQuickLeaders);
     document.body.classList.toggle('compact', !!s.compactCards);
@@ -6954,7 +6962,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     });
     document.querySelectorAll('.league-link[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab));
     const mobileSportSelect = document.getElementById('mobileSportSelect');
-    if (mobileSportSelect) mobileSportSelect.value = state.tab;
+    if (mobileSportSelect) {
+      mobileSportSelect.value = state.tab;
+
+      const selectedOption = mobileSportSelect.options[mobileSportSelect.selectedIndex];
+      const icon = document.getElementById('mobileSportIcon');
+      const name = document.getElementById('mobileSportName');
+
+      if (icon) icon.textContent = selectedOption?.dataset.icon || '🏟️';
+      if (name) name.textContent = selectedOption?.dataset.label || selectedOption?.textContent?.trim() || 'Home';
+    }
   }
 
   async function setTab(tab) {

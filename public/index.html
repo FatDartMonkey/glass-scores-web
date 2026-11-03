@@ -48,20 +48,31 @@
     </header>
 
     <nav class="mobile-sports-nav" aria-label="Choose a sport">
-      <label class="mobile-sport-picker-label" for="mobileSportSelect">SPORT</label>
-      <div class="mobile-sports-select-wrap">
+      <div class="mobile-sports-picker">
+        <span class="mobile-sports-picker-icon" id="mobileSportIcon" aria-hidden="true">🏠</span>
+        <span class="mobile-sports-picker-copy">
+          <span class="mobile-sports-picker-eyebrow">SPORTS MENU</span>
+          <strong id="mobileSportName">Home</strong>
+        </span>
+        <span class="mobile-sports-picker-change">CHANGE</span>
+        <span class="mobile-sports-picker-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="m7 10 5 5 5-5"></path>
+          </svg>
+        </span>
         <select id="mobileSportSelect" class="mobile-sports-select" aria-label="Choose a sport">
-          <option value="LIVE">● Home</option>
-          <option value="NBA">🏀 NBA</option>
-          <option value="NFL">🏈 NFL</option>
-          <option value="MLB">⚾ MLB</option>
-          <option value="UFC">🥊 MMA</option>
-          <option value="SOCCER">⚽ Soccer</option>
-          <option value="CBB">🏀 College Basketball</option>
-          <option value="CFB">🏈 College Football</option>
+          <option value="LIVE" data-icon="🏠" data-label="Home">🏠 Home</option>
+          <option value="NBA" data-icon="🏀" data-label="NBA">🏀 NBA</option>
+          <option value="NFL" data-icon="🏈" data-label="NFL">🏈 NFL</option>
+          <option value="MLB" data-icon="⚾" data-label="MLB">⚾ MLB</option>
+          <option value="UFC" data-icon="🥊" data-label="MMA">🥊 MMA</option>
+          <option value="SOCCER" data-icon="⚽" data-label="Soccer">⚽ Soccer</option>
+          <option value="CBB" data-icon="🏀" data-label="College Basketball">🏀 College Basketball</option>
+          <option value="CFB" data-icon="🏈" data-label="College Football">🏈 College Football</option>
         </select>
       </div>
     </nav>
+    <!-- GLASS_SCORES_APP_PICKER_V1 -->
     <div class="dashboard-layout">
       <nav class="app-rail no-drag" aria-label="Main navigation">
         <button type="button" class="rail-btn active" data-home-view="scores" title="Home" aria-label="Home">▦</button>

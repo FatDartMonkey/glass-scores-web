@@ -1,8 +1,10 @@
 {
   "id": "/",
   "name": "Glass Scores",
-  "short_name": "Glass Scores",
-  "description": "Live scores, game details, team and player information.",
+  "short_name": "Scores",
+  "description": "Live sports scores, game details, team and player information.",
+  "lang": "en-US",
+  "categories": ["sports", "entertainment"],
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
