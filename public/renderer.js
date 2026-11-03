@@ -6967,20 +6967,30 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const shouldOpen = !!open;
 
-    drawer.classList.toggle('is-open', shouldOpen);
     drawer.setAttribute('aria-hidden', String(!shouldOpen));
     trigger.setAttribute('aria-expanded', String(shouldOpen));
     backdrop.hidden = !shouldOpen;
-    document.body.classList.toggle('mobile-sports-drawer-open', shouldOpen);
 
     if (shouldOpen) {
+      drawer.hidden = false;
       drawer.removeAttribute('inert');
+      void drawer.offsetWidth;
+      drawer.classList.add('is-open');
+
       if (closeButton) closeButton.focus({ preventScroll: true });
     } else {
+      drawer.classList.remove('is-open');
       drawer.setAttribute('inert', '');
+
       if (drawer.contains(document.activeElement)) {
         trigger.focus({ preventScroll: true });
       }
+
+      window.setTimeout(() => {
+        if (!drawer.classList.contains('is-open')) {
+          drawer.hidden = true;
+        }
+      }, 300);
     }
   }
   function paintTabs() {

@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'glass-scores-shell-v8';
+const CACHE_NAME = 'glass-scores-shell-v9';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

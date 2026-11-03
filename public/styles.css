@@ -10606,3 +10606,75 @@ html.pwa-installed body {
 }
 
 /* GLASS_SCORES_CROSS_SPORT_TYPE_V1_END */
+/* GLASS_SCORES_SCROLL_REPAIR_V1
+   Keep the sports drawer out of document flow and restore feed scrolling. */
+
+#mobileSportsDrawer[hidden],
+#mobileSportsBackdrop[hidden] {
+  display: none !important;
+}
+
+#mobileSportsDrawer:not(.is-open) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pwa-web .dashboard-layout {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.pwa-web .dashboard-main {
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.pwa-web .home-view-panel {
+  min-height: 0 !important;
+}
+
+.pwa-web .scores-panel {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.pwa-web #list.list {
+  display: grid !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  width: 100%;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 640px) {
+  .pwa-web .mobile-sports-drawer.is-open {
+    display: flex !important;
+    position: absolute !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    z-index: 1101 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transform: translateX(0) !important;
+  }
+}
+
+@media (min-width: 641px) {
+  .mobile-sports-nav,
+  .mobile-sports-drawer,
+  .mobile-sports-backdrop {
+    display: none !important;
+  }
+}
+
+/* GLASS_SCORES_SCROLL_REPAIR_V1_END */
