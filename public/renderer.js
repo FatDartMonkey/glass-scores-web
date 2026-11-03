@@ -69,6 +69,8 @@
     streamsPanel: document.getElementById('streamsPanel'),
     streamsRefreshBtn: document.getElementById('streamsRefreshBtn'),
     streamCategoryNav: document.getElementById('streamCategoryNav'),
+    streamSidebarHeading: document.getElementById('streamSidebarHeading'),
+    streamSidebarCategories: document.getElementById('streamSidebarCategories'),
     streamCatalogSearch: document.getElementById('streamCatalogSearch'),
     streamTypeFilters: document.getElementById('streamTypeFilters'),
     streamCatalogStatus: document.getElementById('streamCatalogStatus'),
@@ -193,6 +195,12 @@
       categoriesLoading: false,
       categoryKey: '',
       categoryProgress: new Map(),
+      liveCatalog: null,
+      liveNowIds: new Set(),
+      liveNowKeys: new Set(),
+      liveNowFetchedAt: 0,
+      liveNowLoading: false,
+      liveNowPromise: null,
       items: [],
       loading: false,
       error: '',
@@ -6561,14 +6569,80 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   ];
 
   function inferStreamSportLabel(item) {
+    const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : {};
     const text = [
-      item && item.title,
-      item && item.description,
-      ...(Array.isArray(item && item.genres) ? item.genres : [])
+      item && item.sport, item && item.title, item && item.description,
+      item && item.catalogName, raw.sport, raw.sportName, raw.league,
+      raw.category, raw.competition,
+      ...(Array.isArray(item && item.genres) ? item.genres : []),
+      ...(Array.isArray(raw.genres) ? raw.genres : [])
     ].filter(Boolean).join(' ').toLowerCase();
     return STREAM_HUB_SPORT_HINTS.find((sport) =>
       sport.words.some((word) => text.includes(word))
     ) || { label: 'Other Sports', icon: '🏆' };
+  }
+
+  function streamHubEventKey(item) {
+    const normalize = (value) => String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+    const title = normalize(item && item.title);
+    const date = normalize(String(item && item.releaseInfo || '').slice(0, 16));
+    return title ? title + '|' + date : '';
+  }
+
+  async function loadLiveNowIndex(forceRefresh = false) {
+    const hub = state.streamsHub;
+    const cacheAgeMs = 12000;
+    if (!forceRefresh && hub.liveNowFetchedAt &&
+        Date.now() - hub.liveNowFetchedAt < cacheAgeMs) {
+      return hub.liveNowIds;
+    }
+    if (hub.liveNowPromise) return hub.liveNowPromise;
+    if (!hub.liveCatalog || !hub.liveCatalog.id) {
+      throw new Error('The addon manifest does not expose its dedicated Live Now sports catalog. Scheduled events are being hidden rather than shown as live.');
+    }
+
+    hub.liveNowLoading = true;
+    hub.liveNowPromise = (async () => {
+      const ids = new Set();
+      const keys = new Set();
+      let skip = 0;
+      let pages = 0;
+      while (pages < 25 && skip < 500) {
+        const response = await window.widget.fetchStreamCatalog(
+          hub.liveCatalog.id, hub.liveCatalog.type || 'sport', skip, ''
+        );
+        if (!response || !response.ok) {
+          throw new Error(response && response.message || 'Could not read the addon Live Now feed.');
+        }
+        const rows = Array.isArray(response.items) ? response.items : [];
+        for (const entry of rows) {
+          if (!entry || !entry.id) continue;
+          ids.add(String(entry.id));
+          const key = streamHubEventKey(entry);
+          if (key) keys.add(key);
+        }
+        pages += 1;
+        const nextSkip = Number(response.nextSkip);
+        if (response.hasMore !== true || !Number.isFinite(nextSkip) || nextSkip <= skip) break;
+        skip = nextSkip;
+      }
+      hub.liveNowIds = ids;
+      hub.liveNowKeys = keys;
+      hub.liveNowFetchedAt = Date.now();
+      return ids;
+    })();
+    try {
+      return await hub.liveNowPromise;
+    } finally {
+      hub.liveNowLoading = false;
+      hub.liveNowPromise = null;
+    }
   }
 
   function streamHubCategory() {
@@ -6578,24 +6652,35 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderStreamCategoryNav() {
-    if (!els.streamCategoryNav) return;
-    els.streamCategoryNav.replaceChildren();
-    for (const category of state.streamsHub.categories) {
+    if (els.streamCategoryNav) els.streamCategoryNav.replaceChildren();
+    if (!els.streamSidebarCategories) return;
+    els.streamSidebarCategories.replaceChildren();
+    const categories = state.streamsHub.categories.filter((category) =>
+      category.key !== 'fight-sports' &&
+      category.key !== 'basketball' &&
+      category.key !== 'all-sports'
+    );
+    if (els.streamSidebarHeading) els.streamSidebarHeading.hidden = categories.length === 0;
+    for (const category of categories) {
       const button = el(
         'button',
-        'stream-category-btn' + (category.key === state.streamsHub.categoryKey ? ' active' : '')
+        'league-link stream-sidebar-category' +
+          (state.homeView === 'streams' && category.key === state.streamsHub.categoryKey ? ' active' : '')
       );
       button.type = 'button';
-      button.dataset.categoryKey = category.key;
-      button.setAttribute('aria-pressed', String(category.key === state.streamsHub.categoryKey));
+      button.dataset.streamCategoryKey = category.key;
+      button.title = category.key === 'always-on'
+        ? 'Browse continuous 24/7 sports channels'
+        : 'Show only currently live ' + (category.label || 'sports') + ' streams';
+      button.setAttribute('aria-pressed', String(
+        state.homeView === 'streams' && category.key === state.streamsHub.categoryKey
+      ));
       button.append(
-        el('span', 'stream-category-icon', category.icon || '🏆'),
-        el('span', 'stream-category-label', category.label || 'Sports')
+        el('span', 'league-mark stream-sidebar-icon', category.icon || '🏆'),
+        el('span', '', category.label || 'Sports')
       );
-      button.addEventListener('click', () => {
-        void loadStreamHubCategory(category.key, false);
-      });
-      els.streamCategoryNav.append(button);
+      button.addEventListener('click', () => void setHomeView('streams', category.key));
+      els.streamSidebarCategories.append(button);
     }
   }
 
@@ -6621,9 +6706,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.streamCatalogStatus.textContent = state.streamsHub.error ||
         (state.streamsHub.loading
           ? 'Loading addon catalog entries…'
-          : state.streamsHub.items.length + ' event' +
-            (state.streamsHub.items.length === 1 ? '' : 's') +
-            ' and channels in this category.');
+          : (streamHubCategory() && streamHubCategory().key === 'always-on'
+            ? state.streamsHub.items.length + ' always-on channels.'
+            : state.streamsHub.items.length + ' events confirmed in the addon Live Now feed.'));
     }
 
     els.streamCatalogGrid.replaceChildren();
@@ -6672,8 +6757,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const copy = el('div', 'stream-catalog-card-copy');
       const badges = el('div', 'stream-catalog-badges');
       const sport = item.sportLabel || inferStreamSportLabel(item).label;
-      badges.append(el('span', 'stream-catalog-badge', sport));
-      if (item.is24x7) badges.append(el('span', 'stream-catalog-badge always-on', '24/7'));
+      if (item.is24x7) {
+        badges.append(el('span', 'stream-catalog-badge always-on', '24/7'));
+      } else {
+        badges.append(
+          el('span', 'stream-catalog-badge', sport),
+          el('span', 'stream-catalog-badge live-now', 'LIVE NOW')
+        );
+      }
       copy.append(
         badges,
         el('strong', 'stream-catalog-title', item.title || 'Sports event'),
@@ -6748,6 +6839,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
                 el('strong', '', stream.name || 'Stream'),
                 el('small', '', (stream.resolution || 'Quality unknown') + ' · ' + streamTypeLabel(stream.type))
               );
+              if (stream.url) {
+                const urlText = el('small', 'stream-source-option-url', stream.url);
+                urlText.title = stream.url;
+                details.append(urlText);
+              }
               button.append(details, el('span', 'stream-source-play', 'PLAY  ▶'));
               button.addEventListener('click', () => void openAddonStreamPlayer(item, index));
               section.append(button);
@@ -6834,7 +6930,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const hub = state.streamsHub;
     const category = hub.categories.find((item) => item.key === categoryKey);
     if (!category || hub.loading) return;
-
     if (!append) {
       hub.categoryKey = categoryKey;
       hub.items = [];
@@ -6852,63 +6947,85 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!catalogs.length) {
       hub.loading = false;
       hub.error = category.key === 'always-on'
-        ? 'The addon manifest does not list a dedicated 24/7 catalog or a live/tennis catalog to inspect.'
-        : 'No catalogs are available in this category.';
+        ? 'The addon manifest does not expose a dedicated 24/7 channel catalog.'
+        : 'No addon catalogs are available for this sport.';
       renderStreamHub();
       return;
     }
 
+    const isAlwaysOn = category.key === 'always-on' || category.kind === 'always-on';
+    let liveIds = new Set();
+    let liveKeys = new Set();
     try {
+      if (!isAlwaysOn) {
+        try {
+          liveIds = await loadLiveNowIndex();
+          liveKeys = hub.liveNowKeys;
+        } catch (error) {
+          hub.error = String(error && error.message || error || 'The addon Live Now feed is unavailable.');
+          hub.items = [];
+          return;
+        }
+      }
+
       for (const catalog of catalogs) {
-        const prior = progress.get(catalog.id) || { skip: 0, hasMore: true, done: false };
+        let prior = progress.get(catalog.id) || { skip: 0, hasMore: true, done: false };
         if (append && !prior.hasMore) continue;
-        const response = await window.widget.fetchStreamCatalog(
-          catalog.id,
-          catalog.type || 'sport',
-          prior.skip,
-          ''
-        );
-        if (!response || !response.ok) {
-          if (response && response.reason === 'RATE_LIMITED') {
-            throw new Error(response.message || 'The Sports Streams provider rate limit was reached.');
+        let pages = 0;
+        let skip = prior.skip;
+        let hasMore = true;
+        while (hasMore && skip < 500 && pages < 25) {
+          const response = await window.widget.fetchStreamCatalog(
+            catalog.id, catalog.type || 'sport', skip, ''
+          );
+          if (!response || !response.ok) {
+            if (response && response.reason === 'RATE_LIMITED') {
+              throw new Error(response.message || 'The Sports Streams provider rate limit was reached.');
+            }
+            progress.set(catalog.id, Object.assign({}, prior, { hasMore: false, done: true }));
+            if (!hub.items.length) hub.error = (response && response.message) || 'Could not load this addon catalog.';
+            break;
           }
-          progress.set(catalog.id, Object.assign({}, prior, { hasMore: false, done: true }));
-          if (!hub.items.length) hub.error = (response && response.message) || 'Could not load this addon catalog.';
-          continue;
+          const rows = Array.isArray(response.items) ? response.items : [];
+          for (const entry of rows) {
+            if (!entry || !entry.id) continue;
+            if (isAlwaysOn) {
+              if (!entry.is24x7 && !catalog.is24x7) continue;
+            } else {
+              const eventKey = streamHubEventKey(entry);
+              const inLiveIndex = liveIds.has(String(entry.id)) ||
+                (eventKey && liveKeys.has(eventKey)) ||
+                entry.isLiveNow === true;
+              if (!inLiveIndex) continue;
+              const inferred = inferStreamSportLabel(entry);
+              if (inferred.label === 'Basketball') continue;
+            }
+            const key = catalog.id + ':' + entry.id;
+            if (dedupe.has(key)) continue;
+            dedupe.add(key);
+            hub.items.push(Object.assign({}, entry, {
+              key,
+              catalogId: catalog.id,
+              catalogType: catalog.type || 'sport',
+              catalogName: catalog.name || (response.catalog && response.catalog.name) || catalog.id,
+              sportLabel: isAlwaysOn ? '24/7 Channels' : category.label,
+              sportIcon: category.icon,
+              categoryKey: category.key,
+              isLiveNow: !isAlwaysOn,
+              sourcesLoaded: false,
+              sourcesLoading: false,
+              streams: []
+            }));
+          }
+          const nextSkip = Number(response.nextSkip);
+          hasMore = response.hasMore === true && Number.isFinite(nextSkip) && nextSkip > skip;
+          skip = hasMore ? nextSkip : skip + rows.length;
+          pages += 1;
+          progress.set(catalog.id, { skip, hasMore, done: !hasMore });
         }
-
-        const rows = Array.isArray(response.items) ? response.items : [];
-        for (const entry of rows) {
-          if (!entry || !entry.id) continue;
-          if (category.key === 'always-on' && category.fallbackScan && !entry.is24x7) continue;
-          if (category.key !== 'always-on' && entry.is24x7) continue;
-
-          const key = catalog.id + ':' + entry.id;
-          if (dedupe.has(key)) continue;
-          dedupe.add(key);
-
-          const inferred = category.key === 'all-sports'
-            ? inferStreamSportLabel(entry)
-            : { label: category.label, icon: category.icon };
-          hub.items.push(Object.assign({}, entry, {
-            key,
-            catalogId: catalog.id,
-            catalogType: catalog.type || 'sport',
-            catalogName: catalog.name || (response.catalog && response.catalog.name) || catalog.id,
-            sportLabel: category.key === 'all-sports' ? inferred.label : category.label,
-            sportIcon: category.key === 'all-sports' ? inferred.icon : category.icon,
-            categoryKey: category.key,
-            sourcesLoaded: false,
-            sourcesLoading: false,
-            streams: []
-          }));
-        }
-
-        progress.set(catalog.id, {
-          skip: Number(response.nextSkip) || (prior.skip + rows.length),
-          hasMore: response.hasMore === true,
-          done: response.hasMore !== true
-        });
+      }
+      if (!isAlwaysOn && !hub.items.length && !hub.error) {
+        hub.error = 'No events are marked Live Now by the addon at the moment. Upcoming and scheduled matches are intentionally hidden.';
       }
     } catch (error) {
       hub.error = String(error && error.message || error || 'Could not load addon catalog.');
@@ -6918,32 +7035,43 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
-  async function loadStreamHubCategories(forceRefresh = false) {
+  async function loadStreamHubCategories(forceRefresh = false, preferredCategoryKey = '') {
     const hub = state.streamsHub;
     if (hub.categoriesLoading) return;
     if (hub.categoriesLoaded && !forceRefresh) {
-      if (!hub.categoryKey) {
-        const preferred = hub.categories.find((item) => item.key === 'all-sports') || hub.categories[0];
-        if (preferred) await loadStreamHubCategory(preferred.key, false);
+      const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
+        hub.categories.find((item) => item.key === hub.categoryKey) ||
+        hub.categories.find((item) => item.key === 'always-on') ||
+        hub.categories[0];
+      if (preferred && (preferred.key !== hub.categoryKey || (!hub.items.length && !hub.loading && !hub.error))) {
+        await loadStreamHubCategory(preferred.key, false);
       }
       return;
     }
 
     hub.categoriesLoading = true;
     hub.error = '';
-    if (els.streamCatalogStatus) els.streamCatalogStatus.textContent = 'Reading the addon manifest and discovering sports catalogs…';
+    if (els.streamCatalogStatus) {
+      els.streamCatalogStatus.textContent = 'Reading addon sport categories and the current Live Now feed…';
+    }
     if (els.streamCatalogGrid) els.streamCatalogGrid.replaceChildren();
     try {
       const result = await window.widget.fetchStreamCatalogs(forceRefresh);
       if (!result || !result.ok) {
         throw new Error((result && result.message) || 'Could not read the Sports Streams addon manifest.');
       }
-      hub.categories = Array.isArray(result.categories) ? result.categories : [];
+      hub.categories = (Array.isArray(result.categories) ? result.categories : [])
+        .filter((category) => category && category.key !== 'basketball' && category.key !== 'all-sports');
+      hub.liveCatalog = result.liveCatalog || null;
       hub.categoriesLoaded = true;
       hub.categoryProgress.clear();
-      const preferred = hub.categories.find((item) => item.key === 'all-sports')
-        || hub.categories.find((item) => item.key === 'always-on')
-        || hub.categories[0];
+      hub.liveNowIds = new Set();
+      hub.liveNowKeys = new Set();
+      hub.liveNowFetchedAt = 0;
+      const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
+        hub.categories.find((item) => item.key === 'always-on') ||
+        hub.categories.find((item) => item.key !== 'always-on') ||
+        hub.categories[0];
       hub.categoryKey = preferred ? preferred.key : '';
     } catch (error) {
       hub.error = String(error && error.message || error || 'Could not load Sports Streams catalogs.');
@@ -6952,10 +7080,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       hub.categoriesLoading = false;
       renderStreamHub();
     }
-
-    if (!hub.error && hub.categoryKey) {
-      await loadStreamHubCategory(hub.categoryKey, false);
-    }
+    if (!hub.error && hub.categoryKey) await loadStreamHubCategory(hub.categoryKey, false);
   }
 
   function renderViewControls() {
@@ -6970,17 +7095,27 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.streamsPanel) els.streamsPanel.hidden = state.homeView !== 'streams';
     if (els.playoffPanel) els.playoffPanel.hidden = true;
     document.querySelectorAll('.rail-btn').forEach((button) => {
-      button.classList.toggle('active', button.dataset.homeView === state.homeView);
+      const activeHome = button.dataset.homeView === state.homeView;
+      const activeCategory = button.dataset.streamCategoryKey &&
+        state.homeView === 'streams' &&
+        button.dataset.streamCategoryKey === state.streamsHub.categoryKey;
+      button.classList.toggle('active', activeHome || activeCategory);
+    });
+    document.querySelectorAll('.stream-sidebar-category, #fightStreamsSidebarButton').forEach((button) => {
+      const active = state.homeView === 'streams' &&
+        button.dataset.streamCategoryKey === state.streamsHub.categoryKey;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
   }
 
-  async function setHomeView(view) {
+  async function setHomeView(view, categoryKey = '') {
     const normalized = view === 'playoffs' ? 'standings' : view;
     if (!['scores', 'standings', 'streams'].includes(normalized)) return;
     state.homeView = normalized;
     renderViewControls();
     if (normalized === 'standings') await loadStandingsForView(true);
-    if (normalized === 'streams') await loadStreamHubCategories();
+    if (normalized === 'streams') await loadStreamHubCategories(false, categoryKey);
     renderRightRail();
   }
 
@@ -8187,12 +8322,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     mobileSportsBackdrop.addEventListener('click', () => setMobileSportsDrawer(false));
   }
   els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => setHomeView(btn.dataset.homeView)));
+  const fightStreamsSidebarButton = document.getElementById('fightStreamsSidebarButton');
+  if (fightStreamsSidebarButton) fightStreamsSidebarButton.addEventListener('click', () => setHomeView('streams', 'fight-sports'));
+  const railAlwaysOn = document.getElementById('railAlwaysOn');
+  if (railAlwaysOn) railAlwaysOn.addEventListener('click', () => setHomeView('streams', 'always-on'));
   if (els.streamsRefreshBtn) els.streamsRefreshBtn.addEventListener('click', () => {
     state.streamsHub.categoriesLoaded = false;
     state.streamsHub.categoryProgress.clear();
     state.streamsHub.categories = [];
     state.streamsHub.items = [];
-    void loadStreamHubCategories(true);
+    state.streamsHub.liveNowIds = new Set();
+    state.streamsHub.liveNowKeys = new Set();
+    state.streamsHub.liveNowFetchedAt = 0;
+    void loadStreamHubCategories(true, state.streamsHub.categoryKey);
   });
   if (els.streamCatalogSearch) els.streamCatalogSearch.addEventListener('input', () => {
     state.streamsHub.search = els.streamCatalogSearch.value || '';
