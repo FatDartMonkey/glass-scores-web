@@ -18,6 +18,11 @@ function text(value) {
   return String(first(value.name, value.full_name, value.display_name, value.label, '')).trim();
 }
 function personName(value) { return typeof value === 'string' ? value.trim() : text(value) || text(value?.person) || text(value?.fighter) || text(value?.boxer); }
+function personImage(value) {
+  if (!value || typeof value !== 'object') return '';
+  const candidate = first(value.headshot, value.image, value.image_url, value.photo, value.photo_url, value.avatar, value.picture);
+  return typeof candidate === 'object' ? String(first(candidate.href, candidate.url, candidate.src, '') || '') : String(candidate || '');
+}
 function dateOnly(value) { const raw = text(value); if (!raw) return ''; const m = raw.match(/(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; const d = new Date(raw); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : ''; }
 function timestamp(value) { const raw = text(value); const d = raw ? new Date(raw) : null; return d && Number.isFinite(d.getTime()) ? d.getTime() : 0; }
 function slug(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 150); }
@@ -26,7 +31,7 @@ function initials(name) { const parts = personName(name).split(/\s+/).filter(Boo
 function pickFighters(item) {
   const a = first(item.a, item.fighter_a, item.fighterA, item.boxer_a, item.boxerA, item.red, item.side_a, item.sideA);
   const b = first(item.b, item.fighter_b, item.fighterB, item.boxer_b, item.boxerB, item.blue, item.side_b, item.sideB);
-  return { a: personName(a), b: personName(b) };
+  return { a, b, aName: personName(a), bName: personName(b), aImage: personImage(a), bImage: personImage(b) };
 }
 
 function eventInfo(item) {
@@ -46,12 +51,12 @@ function eventInfo(item) {
 function normalizeFight(item, mode = 'upcoming') {
   if (!item || typeof item !== 'object') return null;
   const fighters = pickFighters(item);
-  if (!fighters.a || !fighters.b) return null;
+  if (!fighters.aName || !fighters.bName) return null;
   const event = eventInfo(item);
   const startRaw = first(item.start_time_utc, item.startTimeUtc, item.start_time, item.startTime, item.datetime, item.date_time, item.scheduled_at, item.date);
   const date = dateOnly(startRaw || item.date);
   if (!date) return null;
-  const id = text(first(item.id, item.bout_id, item.boutId)) || `boxerbook-${slug(date)}-${slug(fighters.a)}-${slug(fighters.b)}`;
+  const id = text(first(item.id, item.bout_id, item.boutId)) || `boxerbook-${slug(date)}-${slug(fighters.aName)}-${slug(fighters.bName)}`;
   const title = text(first(item.title, item.title_name, item.championship, item.belt));
   const weightClass = text(first(item.weight_class, item.weightClass, item.division, item.weight));
   const rounds = Number(first(item.rounds, item.scheduled_rounds, item.scheduledRounds, 0)) || null;
@@ -73,9 +78,10 @@ function normalizeFight(item, mode = 'upcoming') {
     title, weightClass, rounds, winner, method, resultRound,
     state: finished ? 'post' : live ? 'in' : 'pre', live, finished,
     source: 'Boxerbook', sourceUrl: `https://boxerbook.com/v1/bouts/${encodeURIComponent(id)}`,
-    fighterA: fighters.a, fighterB: fighters.b,
-    away: { id: `${id}-a`, name: fighters.a, fullName: fighters.a, abbr: initials(fighters.a), score: 0 },
-    home: { id: `${id}-b`, name: fighters.b, fullName: fighters.b, abbr: initials(fighters.b), score: 0 }
+    fighterA: fighters.aName, fighterB: fighters.bName,
+    fighterAHeadshot: fighters.aImage, fighterBHeadshot: fighters.bImage,
+    away: { id: `${id}-a`, name: fighters.aName, fullName: fighters.aName, abbr: initials(fighters.aName), score: 0, headshot: fighters.aImage },
+    home: { id: `${id}-b`, name: fighters.bName, fullName: fighters.bName, abbr: initials(fighters.bName), score: 0, headshot: fighters.bImage }
   };
 }
 
@@ -84,12 +90,12 @@ function extractRecords(payload) {
   if (direct) return direct;
   const records = [];
   const visit = (value, depth = 0) => {
-    if (!value || depth > 5) return;
+    if (!value || depth > 6) return;
     if (Array.isArray(value)) { value.forEach((v) => visit(v, depth + 1)); return; }
     if (typeof value !== 'object') return;
     const fighters = pickFighters(value);
-    if (fighters.a && fighters.b) records.push(value);
-    ['fights', 'bouts', 'schedule', 'results', 'events', 'cards'].forEach((key) => { if (value[key]) visit(value[key], depth + 1); });
+    if (fighters.aName && fighters.bName) records.push(value);
+    ['fights', 'bouts', 'schedule', 'results', 'events', 'cards', 'data'].forEach((key) => { if (value[key]) visit(value[key], depth + 1); });
   };
   visit(payload);
   return records;
