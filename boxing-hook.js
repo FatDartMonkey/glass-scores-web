@@ -1,7 +1,7 @@
 'use strict';
 
-// Boxing uses the RapidAPI Boxing Data API. The browser only talks to our
-// /api/call transport so provider details remain centralized server-side.
+// Boxing uses Boxerbook's free public JSON API. No RapidAPI credential is
+// required; the browser only talks to our same-origin /api/call transport.
 const apiCore = require('./web-api-core');
 const boxingApi = require('./boxing-api');
 
@@ -9,7 +9,8 @@ const boxingMethods = {
   'boxing:status': async () => boxingApi.getStatus(),
   'boxing:dashboard': async (forceRefresh = false) => boxingApi.getDashboard(forceRefresh === true),
   'boxing:upcoming': async (days = 30) => boxingApi.getUpcoming(days),
-  'boxing:results': async (days = 14) => boxingApi.getResults(days)
+  'boxing:results': async (days = 14) => boxingApi.getResults(days),
+  'boxing:rankings': async (division = 'hea', publisher = '') => boxingApi.getRankings(division, publisher)
 };
 
 const originalInvoke = apiCore.invoke;
