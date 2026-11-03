@@ -9,15 +9,68 @@
   function repairText(value){let result=String(value||'');for(const[bad,good]of mojibakeReplacements)result=result.split(bad).join(good);return result;}
   function repairNode(node){if(!node)return;if(node.nodeType===Node.TEXT_NODE){const repaired=repairText(node.nodeValue);if(repaired!==node.nodeValue)node.nodeValue=repaired;return;}if(node.nodeType!==Node.ELEMENT_NODE&&node.nodeType!==Node.DOCUMENT_FRAGMENT_NODE)return;const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);const nodes=[];let current;while((current=walker.nextNode()))nodes.push(current);for(const textNode of nodes){const repaired=repairText(textNode.nodeValue);if(repaired!==textNode.nodeValue)textNode.nodeValue=repaired;}}
   repairNode(document.documentElement);if(typeof MutationObserver==='function'){const observer=new MutationObserver((records)=>{for(const record of records){for(const node of record.addedNodes)repairNode(node);if(record.type==='characterData')repairNode(record.target);}});observer.observe(document.documentElement,{childList:true,characterData:true,subtree:true});}
-  let deferredInstallPrompt=null;const standaloneQuery=window.matchMedia?window.matchMedia('(display-mode: standalone)'):null;function isStandalone(){return!!(standaloneQuery&&standaloneQuery.matches)||window.navigator.standalone===true;}function syncInstalledAppMode(){appRoot.classList.toggle('pwa-installed',isStandalone());}syncInstalledAppMode();if(standaloneQuery){if(typeof standaloneQuery.addEventListener==='function')standaloneQuery.addEventListener('change',syncInstalledAppMode);else if(typeof standaloneQuery.addListener==='function')standaloneQuery.addListener(syncInstalledAppMode);}
-  window.addEventListener('beforeinstallprompt',(event)=>{event.preventDefault();deferredInstallPrompt=event;window.scoresStreamsInstallPrompt=event;window.dispatchEvent(new CustomEvent('scores-streams-install-ready'));});window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;window.scoresStreamsInstallPrompt=null;window.dispatchEvent(new CustomEvent('scores-streams-installed'));});
-  async function registerServiceWorker(){if(!('serviceWorker'in navigator)||!window.isSecureContext)return null;try{const registration=await navigator.serviceWorker.register('/service-worker.js?v=37',{scope:'/'});if(registration.waiting)registration.waiting.postMessage({type:'SKIP_WAITING'});return registration;}catch(error){console.warn('Service worker could not be registered:',error);return null;}}
+  let deferredInstallPrompt=null;
+  const standaloneQuery=window.matchMedia?window.matchMedia('(display-mode: standalone)'):null;
+  const installButton=()=>document.getElementById('pwaInstallBtn');
+  function isStandalone(){return!!(standaloneQuery&&standaloneQuery.matches)||window.navigator.standalone===true;}
+  function syncInstalledAppMode(){
+    const installed=isStandalone();
+    appRoot.classList.toggle('pwa-installed',installed);
+    const button=installButton();
+    if(button){button.hidden=installed;button.disabled=false;}
+  }
+  function showInstallHelp(){
+    let panel=document.getElementById('pwaInstallHelp');
+    if(!panel){
+      panel=document.createElement('div');panel.id='pwaInstallHelp';panel.className='pwa-install-help';
+      panel.innerHTML='<div class="pwa-install-help-card" role="dialog" aria-modal="true" aria-labelledby="pwaInstallHelpTitle"><button type="button" class="pwa-install-help-close" aria-label="Close">×</button><strong id="pwaInstallHelpTitle">Install Scores and Streams</strong><p class="pwa-install-help-message"></p></div>';
+      document.body.append(panel);
+      panel.addEventListener('click',e=>{if(e.target===panel||e.target.closest('.pwa-install-help-close'))panel.hidden=true;});
+    }
+    const message=panel.querySelector('.pwa-install-help-message');
+    message.textContent=/android/i.test(navigator.userAgent)
+      ? 'In Chrome, tap the ⋮ menu, then choose “Install app” or “Add to Home screen”. If neither option appears, reload this page after the site finishes loading.'
+      : 'Open your browser’s Share or menu controls and choose “Add to Home Screen” or “Install”.';
+    panel.hidden=false;
+  }
+  function bindInstallButton(){
+    const button=installButton();if(!button||button.dataset.bound)return;
+    button.dataset.bound='1';button.hidden=isStandalone();
+    button.addEventListener('click',async()=>{
+      if(deferredInstallPrompt){
+        const prompt=deferredInstallPrompt;deferredInstallPrompt=null;button.disabled=true;
+        try{await prompt.prompt();await prompt.userChoice;}catch(error){console.warn('PWA install prompt failed:',error);}
+        button.disabled=false;syncInstalledAppMode();
+      }else showInstallHelp();
+    });
+  }
+  window.addEventListener('beforeinstallprompt',event=>{
+    event.preventDefault();deferredInstallPrompt=event;window.scoresStreamsInstallPrompt=event;
+    bindInstallButton();const button=installButton();if(button){button.hidden=isStandalone();button.title='Install Scores and Streams';}
+    window.dispatchEvent(new CustomEvent('scores-streams-install-ready'));
+  });
+  window.addEventListener('appinstalled',()=>{
+    deferredInstallPrompt=null;window.scoresStreamsInstallPrompt=null;syncInstalledAppMode();
+  });
+  syncInstalledAppMode();
+  if(standaloneQuery){if(typeof standaloneQuery.addEventListener==='function')standaloneQuery.addEventListener('change',syncInstalledAppMode);else if(typeof standaloneQuery.addListener==='function')standaloneQuery.addListener(syncInstalledAppMode);}
+  bindInstallButton();
+  async function registerServiceWorker(){
+    if(!('serviceWorker'in navigator)||!window.isSecureContext)return null;
+    try{
+      const registration=await navigator.serviceWorker.register('/service-worker.js?v=38',{scope:'/'});
+      await navigator.serviceWorker.ready;
+      if(registration.waiting)registration.waiting.postMessage({type:'SKIP_WAITING'});
+      registration.update().catch(()=>{});
+      return registration;
+    }catch(error){console.warn('Service worker could not be registered:',error);return null;}
+  }
   function loadScript(src){return new Promise((resolve,reject)=>{const existing=document.querySelector(`script[data-glass-loader="${src}"]`);if(existing){resolve();return;}const script=document.createElement('script');script.src=src;script.defer=true;script.dataset.glassLoader=src;script.onload=()=>resolve();script.onerror=()=>reject(new Error(`Could not load ${src}`));document.head.appendChild(script);});}
   function loadStylesheet(href,id){return new Promise((resolve,reject)=>{if(id&&document.getElementById(id)){resolve();return;}const link=document.createElement('link');link.rel='stylesheet';if(id)link.id=id;link.href=href;link.onload=()=>resolve();link.onerror=()=>reject(new Error(`Could not load ${href}`));document.head.appendChild(link);});}
   async function loadBoxingSystem(){try{await loadStylesheet('/boxing.css?v=boxerbook-ui-v6','glass-boxing-system-style');await loadScript('/boxing-bridge.js?v=boxing-match-v2');await loadScript('/boxing.js?v=boxerbook-normalizer-v9');}catch(error){console.warn('Boxing system could not be loaded:',error);}}
   async function loadF1System(){try{await loadScript('/f1.js?v=strict-f1-dashboard-restore-v7');}catch(error){console.warn('Formula 1 system could not be loaded:',error);}}
   async function loadF1StreamConsistency(){try{await loadScript('/f1-stream-card-consistency.js?v=f1-card-v2');await loadScript('/f1-match-card.js?v=f1-match-v1');}catch(error){console.warn('F1 legacy card consistency system could not be loaded:',error);}}
-  registerServiceWorker();loadBoxingSystem();loadF1System();loadF1StreamConsistency();
-  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',registerServiceWorker,{once:true});document.addEventListener('DOMContentLoaded',loadBoxingSystem,{once:true});document.addEventListener('DOMContentLoaded',loadF1System,{once:true});document.addEventListener('DOMContentLoaded',loadF1StreamConsistency,{once:true});}
-  window.scoresStreamsPwaStatus=async function(){let registration=null;try{if('serviceWorker'in navigator)registration=await navigator.serviceWorker.getRegistration('/');}catch(_){}return{secureContext:window.isSecureContext,protocol:location.protocol,standalone:isStandalone(),serviceWorkerSupported:'serviceWorker'in navigator,serviceWorkerRegistered:!!registration,serviceWorkerControlling:!!navigator.serviceWorker.controller,installPromptAvailable:!!deferredInstallPrompt,manifest:!!document.querySelector('link[rel="manifest"]'),manifestUrl:document.querySelector('link[rel="manifest"]')?.href||null};};
+  if(document.readyState==='complete')registerServiceWorker();else window.addEventListener('load',registerServiceWorker,{once:true});loadBoxingSystem();loadF1System();loadF1StreamConsistency();
+
+  window.scoresStreamsPwaStatus=async function(){let registration=null;try{if('serviceWorker'in navigator)registration=await navigator.serviceWorker.getRegistration('/');}catch(_){}return{secureContext:window.isSecureContext,protocol:location.protocol,standalone:isStandalone(),serviceWorkerSupported:'serviceWorker'in navigator,serviceWorkerRegistered:!!registration,serviceWorkerControlling:!!navigator.serviceWorker.controller,installPromptAvailable:!!deferredInstallPrompt,installButtonPresent:!!installButton(),manifest:!!document.querySelector('link[rel="manifest"]'),manifestUrl:document.querySelector('link[rel="manifest"]')?.href||null};};
 })();
