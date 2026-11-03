@@ -11383,3 +11383,25 @@ html.pwa-installed body {
     font-size: 11px;
   }
 }
+
+
+/* Crisp vector icons for the narrow left navigation rail. */
+.app-rail .rail-btn {
+  font-size: 0;
+}
+.app-rail .rail-btn .rail-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-rail .rail-btn .rail-icon-settings {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
