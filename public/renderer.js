@@ -197,7 +197,7 @@
     fullscreen: false,
     rosterCache: new Map(),
     playerCache: new Map(),
-    motorsports: { loaded: false, loading: false, error: '', data: null },
+    motorsports: { loaded: false, loading: false, error: '', data: null, refreshTimer: null },
     streamsHub: {
       categories: [],
       categoriesLoaded: false,
@@ -7111,6 +7111,55 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }).format(date);
   }
 
+  function nextMotorsportsSessionDate() {
+    const data = state.motorsports && state.motorsports.data;
+    const openF1 = data && data.openF1 || {};
+    const meetings = Array.isArray(openF1.meetings) ? openF1.meetings : [];
+    const now = Date.now();
+    const sessions = meetings.flatMap((meeting) =>
+      (Array.isArray(meeting.sessions) ? meeting.sessions : []).map((session) => ({ session, meeting }))
+    ).filter(({ session }) => {
+      const start = Date.parse(session.dateStart || '');
+      const end = Date.parse(session.dateEnd || session.dateStart || '');
+      return Number.isFinite(start) && (start >= now || (Number.isFinite(end) && end >= now));
+    }).sort((a, b) => Date.parse(a.session.dateStart) - Date.parse(b.session.dateStart));
+    const target = sessions[0] && sessions[0].session.dateStart ||
+      meetings.map((meeting) => meeting.dateStart).filter((value) => {
+        const time = Date.parse(value || '');
+        return Number.isFinite(time) && time >= now;
+      }).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    if (!target) return null;
+    const date = new Date(target);
+    if (!Number.isFinite(date.getTime())) return null;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+  }
+
+  function selectMotorsportsSessionDate(value) {
+    const date = new Date(value || '');
+    if (!Number.isFinite(date.getTime())) return;
+    state.selectedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+    cards.clear();
+    paintDateBar();
+    renderList();
+    renderFeaturedGame();
+  }
+
+  function startMotorsportsAutoRefresh() {
+    const hub = state.motorsports;
+    if (hub.refreshTimer) window.clearInterval(hub.refreshTimer);
+    hub.refreshTimer = window.setInterval(() => {
+      if (state.homeView !== 'motorsports') return;
+      const streamHub = state.streamsHub;
+      const jobs = [loadMotorsportsPage(true)];
+      if (streamHub.categoriesLoaded && streamHub.categoryKey && !streamHub.loading &&
+          !streamHub.categoriesLoading) {
+        streamHub.liveNowFetchedAt = 0;
+        jobs.push(loadStreamHubCategory(streamHub.categoryKey, false));
+      }
+      Promise.allSettled(jobs);
+    }, 120000);
+  }
+
   function motorsportsCell(value, className = '') {
     const cell = document.createElement('td');
     if (className) cell.className = className;
@@ -7268,10 +7317,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           schedule.append(el('div', 'motorsports-session-schedule-title', 'REMAINING WEEKEND SESSIONS · LOCAL TIME'));
           raceSessions.forEach((session) => {
             const row = el('div', 'motorsports-session-row');
-            row.append(
-              el('span', 'motorsports-session-name', session.name || session.type || 'Session'),
-              el('span', 'motorsports-session-time', motorsportsDateTime(session.dateStart))
-            );
+            const chooseDate = el('button', 'motorsports-session-name motorsports-session-select', session.name || session.type || 'Session');
+            chooseDate.type = 'button';
+            chooseDate.title = 'Show this F1 session date in the top calendar';
+            chooseDate.addEventListener('click', () => selectMotorsportsSessionDate(session.dateStart));
+            row.append(chooseDate, el('span', 'motorsports-session-time', motorsportsDateTime(session.dateStart)));
             schedule.append(row);
           });
           content.append(schedule);
@@ -7439,8 +7489,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
                   weekday: 'short', hour: 'numeric', minute: '2-digit'
                 }).format(date);
               }
-              sessionSummary.append(el('span', 'motorsports-calendar-session-pill',
-                (session.name || session.type || 'Session') + sessionTime));
+              const sessionButton = el('button', 'motorsports-calendar-session-pill',
+                (session.name || session.type || 'Session') + sessionTime);
+              sessionButton.type = 'button';
+              sessionButton.title = 'Select this session date in the top calendar';
+              sessionButton.addEventListener('click', () => selectMotorsportsSessionDate(session.dateStart));
+              sessionSummary.append(sessionButton);
             });
             card.append(sessionSummary);
           }
@@ -7515,6 +7569,18 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         loadMotorsportsPage(false),
         loadStreamHubCategories(false, categoryKey || 'motorsports')
       ]);
+      const nextSessionDate = nextMotorsportsSessionDate();
+      if (nextSessionDate) {
+        state.selectedDate = nextSessionDate;
+        cards.clear();
+        paintDateBar();
+        renderList();
+        renderFeaturedGame();
+      }
+      startMotorsportsAutoRefresh();
+    } else if (state.motorsports.refreshTimer) {
+      window.clearInterval(state.motorsports.refreshTimer);
+      state.motorsports.refreshTimer = null;
     }
     renderRightRail();
   }
