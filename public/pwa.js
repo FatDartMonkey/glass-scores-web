@@ -4,7 +4,6 @@
   const appRoot = document.documentElement;
   appRoot.classList.add('pwa-web');
 
-  // Detect home-screen installations on Android/Chromium and iOS Safari.
   const standaloneQuery = window.matchMedia
     ? window.matchMedia('(display-mode: standalone)')
     : null;
@@ -12,7 +11,6 @@
   function syncInstalledAppMode() {
     const installed = !!(standaloneQuery && standaloneQuery.matches)
       || window.navigator.standalone === true;
-
     appRoot.classList.toggle('pwa-installed', installed);
   }
 
@@ -26,13 +24,18 @@
     }
   }
 
-  // GLASS_SCORES_INSTALLED_MODE_V1
-
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  // Register the service worker. The manifest remains the source of truth
+  // for Android/Chrome installation metadata.
+  if ('serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/service-worker.js').catch((error) => {
-        console.warn('Glass Scores offline shell could not be registered:', error);
-      });
+      navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+        .then((registration) => {
+          if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        })
+        .catch((error) => {
+          console.warn('Scores and Streams service worker could not be registered:', error);
+        });
     });
   }
 })();
