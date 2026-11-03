@@ -409,7 +409,7 @@ function addonCatalogText(catalog) {
 
 function isAlwaysOnCatalog(value) {
   const text = normalizeText(typeof value === 'string' ? value : addonCatalogText(value));
-  return /(?:24\s*7|24\s*hours?|24h|always.?on|always.?available|round the clock|continuous|non.?stop)/i.test(text);
+  return /(?:24\s*7|24\s*hours?|24h|always.?on|always.?available|round the clock|continuous|non.?stop|live tv|tv channel|\bchannel\b)/i.test(text);
 }
 
 function isAlwaysOnMeta(meta) {
@@ -428,10 +428,16 @@ function isAlwaysOnMeta(meta) {
     meta && meta.type,
     meta && meta.kind,
     meta && meta.channel,
+    meta && meta.channelType,
     Array.isArray(meta && meta.genres) ? meta.genres.join(' ') : '',
     extra
   ].filter(Boolean).join(' '));
-  return isAlwaysOnCatalog(text);
+  return meta && (
+    meta.is24x7 === true ||
+    meta.alwaysOn === true ||
+    meta.liveTv === true ||
+    meta.isChannel === true
+  ) || isAlwaysOnCatalog(text);
 }
 
 function classifyAddonSport(catalog) {
