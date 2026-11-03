@@ -25,3 +25,9 @@ body.f1-active .f1-featured-race{display:flex;flex-direction:column;align-items:
 body.f1-active .f1-featured-race-name{font-size:clamp(19px,2.2vw,27px);font-weight:950;line-height:1.2;text-align:center}
 body.f1-active .f1-featured-race-status{font-size:13px;font-weight:900;opacity:.72}
 body.f1-active .f1-race-card-name{padding:12px 4px 8px;text-align:center;font-size:17px;font-weight:950;line-height:1.3;min-height:48px;display:flex;align-items:center;justify-content:center}
+
+/* The main renderer's Formula 1 featured event uses a Grand Prix title, never driver matchup rows. */
+body.motorsports-active .f1-featured-race{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:76px;text-align:center}
+body.motorsports-active .f1-featured-race-name{font-size:clamp(20px,2.4vw,28px);font-weight:950;line-height:1.2;text-align:center}
+body.motorsports-active .f1-featured-race-detail{font-size:12px;font-weight:700;opacity:.65;text-align:center}
+body.motorsports-active .f1-featured-race-status{font-size:13px;font-weight:900;opacity:.78}
