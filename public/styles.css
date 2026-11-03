@@ -11405,3 +11405,76 @@ html.pwa-installed body {
   height: 16px;
   flex-basis: 16px;
 }
+
+
+/* ================================================================
+   Match Center: show only the selected pane and let it use the full
+   available height. This is the canonical web + desktop pane layout.
+   ================================================================ */
+#statsDrawer .detail-panes {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+}
+
+#statsDrawer .detail-panes > .pane {
+  display: none !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+
+#statsDrawer[data-view="box"] .detail-panes > .pane-box,
+#statsDrawer[data-view="shots"] .detail-panes > .pane-shots,
+#statsDrawer[data-view="pbp"] .detail-panes > .pane-pbp,
+#statsDrawer[data-view="prob"] .detail-panes > .pane-prob,
+#statsDrawer[data-view="watch"] .detail-panes > .pane-watch,
+#statsDrawer.soccer-game[data-view="soccer-stats"] .detail-panes > .pane-soccer-stats,
+#statsDrawer.soccer-game[data-view="soccer-lineups"] .detail-panes > .pane-soccer-lineups,
+#statsDrawer.soccer-game[data-view="soccer-timeline"] .detail-panes > .pane-soccer-timeline,
+#statsDrawer.soccer-game[data-view="soccer-players"] .detail-panes > .pane-soccer-players {
+  display: flex !important;
+}
+
+#statsDrawer .detail-panes > .pane > .overlay-body {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  box-sizing: border-box !important;
+}
+
+#statsDrawer .pane-shots > #shotsToolbar,
+#statsDrawer .pane-pbp > #pbpToolbar {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+#statsDrawer .pane-shots > #shotsBody,
+#statsDrawer .pane-pbp > #pbpBody,
+#statsDrawer .pane-box > #statsBody,
+#statsDrawer .pane-prob > #probabilityBody {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+}
+
+#statsDrawer .pane-watch > #watchStatus,
+#statsDrawer .pane-watch > #watchProvider {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
