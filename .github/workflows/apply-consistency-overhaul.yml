@@ -1,0 +1,180 @@
+name: Apply consistency overhaul
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: ${{ !contains(github.event.head_commit.message, 'Apply consistency overhaul') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Patch server and F1 stream cards
+        shell: python
+        run: |
+          from pathlib import Path
+
+          server = Path('web-server.js')
+          text = server.read_text(encoding='utf-8')
+          old = "const apiCore = require('./web-api-core');"
+          new = "const apiCore = require('./boxing-hook');"
+          if old not in text:
+              raise SystemExit('web-server.js API core import was not found; refusing to patch.')
+          text = text.replace(old, new, 1)
+          server.write_text(text, encoding='utf-8')
+
+          renderer = Path('public/renderer.js')
+          text = renderer.read_text(encoding='utf-8')
+          start_marker = '  function renderStreamHub() {'
+          end_marker = '\n  async function loadStreamHubItemSources'
+          start = text.find(start_marker)
+          end = text.find(end_marker, start)
+          if start < 0 or end < 0:
+              raise SystemExit('renderStreamHub boundaries were not found; refusing to patch.')
+
+          replacement = r'''  function renderStreamHub() {
+    const grid = els.streamCatalogGrid;
+    if (!grid) return;
+
+    grid.replaceChildren();
+
+    const search = String(els.streamCatalogSearch?.value || '').trim().toLowerCase();
+    const typeFilter = String(state.streamHubType || 'all').toLowerCase();
+    const category = Array.isArray(state.streamHubCatalogs)
+      ? state.streamHubCatalogs.find((item) => String(item?.sport || '').toLowerCase() === 'formula1')
+      : null;
+    const items = Array.isArray(category?.items) ? category.items : [];
+
+    const filtered = items.filter((item) => {
+      const haystack = [item.title, item.name, item.description, item.category, item.type]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (search && !haystack.includes(search)) return false;
+      if (typeFilter !== 'all' && String(item.streamType || item.type || 'auto').toLowerCase() !== typeFilter) return false;
+      return true;
+    });
+
+    if (!filtered.length) {
+      const empty = el('div', 'empty');
+      empty.append(
+        el('strong', '', 'No live Formula 1 streams found'),
+        document.createTextNode('Refresh the stream catalog or adjust the filters.')
+      );
+      grid.append(empty);
+      if (els.streamCatalogStatus) els.streamCatalogStatus.textContent = 'Formula 1 · 0 live events';
+      return;
+    }
+
+    if (els.streamCatalogStatus) {
+      els.streamCatalogStatus.textContent = `Formula 1 · ${filtered.length} live ${filtered.length === 1 ? 'event' : 'events'} · unified matchup cards`;
+    }
+
+    const paintSide = (side, abbr, label) => {
+      side.starBtn.hidden = true;
+      side.logo.hidden = true;
+      side.logoFallback.hidden = false;
+      side.logoFallback.textContent = String(abbr || 'F1').slice(0, 5);
+      side.abbr.textContent = String(abbr || 'F1').slice(0, 8);
+      side.record.textContent = String(label || '');
+      side.score.textContent = '';
+      side.score.classList.remove('lead', 'bump');
+    };
+
+    for (const item of filtered) {
+      const view = buildCard();
+      const title = String(item.title || item.name || 'Formula 1 Live');
+      const streams = Array.isArray(item.streams) ? item.streams : [];
+      const sourceCount = Number(item.streamCount || item.sourceCount || 0);
+      const hlsCount = Number(item.hlsCount || streams.length || 0);
+      const selected = !!item.sourcesLoaded;
+
+      view.root.classList.add('f1-stream-match-card');
+      view.root.__glassScoresGameId = `F1_STREAM:${String(item.id || title)}`;
+      view.dot.className = 'dot live';
+      view.status.textContent = selected && !hlsCount ? 'NO SOURCE' : 'LIVE NOW';
+      view.tag.textContent = 'F1';
+      view.hint.textContent = 'OPEN EVENT';
+      view.hint.title = 'Inspect this live Formula 1 event';
+      view.hint.onclick = async (event) => {
+        event.stopPropagation();
+        await loadStreamHubItemSources(item);
+      };
+
+      view.watchBtn.hidden = false;
+      view.watchBtn.disabled = selected && !streams.length;
+      view.watchBtn.textContent = 'WATCH';
+      view.watchBtn.title = 'Open the selected Formula 1 stream';
+      view.watchBtn.onclick = async (event) => {
+        event.stopPropagation();
+        try {
+          if (!item.sourcesLoaded) await loadStreamHubItemSources(item);
+          const freshStreams = Array.isArray(item.streams) ? item.streams : [];
+          if (!freshStreams.length) return;
+          await openAddonStreamPlayer(item, freshStreams[0]);
+        } catch (error) {
+          if (els.streamCatalogStatus) els.streamCatalogStatus.textContent = String(error?.message || error || 'Could not open this Formula 1 stream.');
+        }
+      };
+
+      paintSide(view.away, 'F1', 'FORMULA 1');
+      paintSide(view.home, 'RACE', title);
+      view.away.root.title = 'Formula 1';
+      view.home.root.title = title;
+
+      view.leaders.replaceChildren();
+      view.leaders.classList.add('team-leader-layout');
+      const meta = el('div', 'card-leader-side away');
+      meta.append(el('span', 'card-leader-heading', 'STREAM STATUS'));
+      const metaStats = el('div', 'card-leader-stats');
+      const statusChip = el('div', 'leader-chip');
+      const statusCopy = el('span', 'leader-copy');
+      statusCopy.append(el('span', 'leader-label', 'SOURCES'), el('span', 'leader-name', sourceCount ? `${sourceCount} PROVIDER` : 'CHECKING'));
+      statusChip.append(statusCopy, el('strong', 'leader-number', hlsCount ? `${hlsCount} HLS` : 'SCAN'));
+      metaStats.append(statusChip);
+      meta.append(metaStats);
+      view.leaders.append(meta);
+
+      const eventMeta = el('div', 'card-leader-side home');
+      eventMeta.append(el('span', 'card-leader-heading', 'EVENT'));
+      const eventStats = el('div', 'card-leader-stats');
+      const eventChip = el('div', 'leader-chip');
+      const eventCopy = el('span', 'leader-copy');
+      eventCopy.append(el('span', 'leader-label', 'LIVE FEED'), el('span', 'leader-name', title));
+      eventChip.append(eventCopy, el('strong', 'leader-number', item.streamType || 'DIRECT'));
+      eventStats.append(eventChip);
+      eventMeta.append(eventStats);
+      view.leaders.append(eventMeta);
+
+      view.root.onclick = async () => {
+        await loadStreamHubItemSources(item);
+      };
+      grid.append(view.root);
+    }
+
+    if (els.streamCatalogMore) els.streamCatalogMore.hidden = true;
+  }
+'''
+          renderer.write_text(text[:start] + replacement + text[end:], encoding='utf-8')
+
+      - name: Validate JavaScript syntax
+        run: |
+          node --check web-server.js
+          node --check boxing-api.js
+          node --check boxing-hook.js
+          node --check public/boxing.js
+          node --check public/renderer.js
+
+      - name: Commit patch and remove temporary workflow
+        run: |
+          rm -f .github/workflows/apply-consistency-overhaul.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web-server.js public/renderer.js .github/workflows/apply-consistency-overhaul.yml
+          git diff --cached --quiet || git commit -m "Apply consistency overhaul"
+          git push
