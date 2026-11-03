@@ -159,52 +159,52 @@ const ESPN_BOXING_RANKINGS_URL = 'https://www.espn.com/boxing/story/_/id/2167527
 const rankingsCache = { value: null, expiresAt: 0, promise: null };
 
 function parseDivisionalRankings(html) {
-  const lines = stripHtml(html).split('\\n').map((line) => line.trim()).filter(Boolean);
+  const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
   const divisions = [];
   let current = null;
   let fighter = null;
   const headingAliases = [
-    ['HEAVYWEIGHT', /^(?:HEAVYWEIGHT|HEAVYWEIGHT\\s*\\()/i],
+    ['HEAVYWEIGHT', /^HEAVYWEIGHT/i],
     ['CRUISERWEIGHT', /^CRUISERWEIGHT/i],
     ['BRIDGERWEIGHT', /^BRIDGERWEIGHT/i],
-    ['LIGHT HEAVYWEIGHT', /^(?:LIGHT\\s+HEAVYWEIGHT|LIGHT-HEAVYWEIGHT)/i],
-    ['SUPER MIDDLEWEIGHT', /^SUPER\\s+MIDDLEWEIGHT/i],
+    ['LIGHT HEAVYWEIGHT', /^LIGHT[- ]HEAVYWEIGHT/i],
+    ['SUPER MIDDLEWEIGHT', /^SUPER MIDDLEWEIGHT/i],
     ['MIDDLEWEIGHT', /^MIDDLEWEIGHT/i],
-    ['JUNIOR MIDDLEWEIGHT', /^(?:JUNIOR|SUPER)\\s+MIDDLEWEIGHT/i],
+    ['JUNIOR MIDDLEWEIGHT', /^JUNIOR MIDDLEWEIGHT|^SUPER WELTERWEIGHT/i],
     ['WELTERWEIGHT', /^WELTERWEIGHT/i],
-    ['JUNIOR WELTERWEIGHT', /^(?:JUNIOR|SUPER)\\s+LIGHT\\s+WELTERWEIGHT|^JUNIOR\\s+WELTERWEIGHT/i],
+    ['JUNIOR WELTERWEIGHT', /^JUNIOR WELTERWEIGHT|^SUPER LIGHT WELTERWEIGHT/i],
     ['LIGHTWEIGHT', /^LIGHTWEIGHT/i],
-    ['JUNIOR LIGHTWEIGHT', /^(?:JUNIOR|SUPER)\\s+FEATHERWEIGHT|^JUNIOR\\s+LIGHTWEIGHT/i],
+    ['JUNIOR LIGHTWEIGHT', /^JUNIOR LIGHTWEIGHT|^SUPER FEATHERWEIGHT/i],
     ['FEATHERWEIGHT', /^FEATHERWEIGHT/i],
-    ['JUNIOR FEATHERWEIGHT', /^(?:JUNIOR|SUPER)\\s+FEATHERWEIGHT/i],
+    ['JUNIOR FEATHERWEIGHT', /^JUNIOR FEATHERWEIGHT|^SUPER BANTAMWEIGHT/i],
     ['BANTAMWEIGHT', /^BANTAMWEIGHT/i],
-    ['JUNIOR BANTAMWEIGHT', /^(?:JUNIOR|SUPER)\\s+BANTAMWEIGHT/i],
+    ['JUNIOR BANTAMWEIGHT', /^JUNIOR BANTAMWEIGHT|^SUPER FLYWEIGHT/i],
     ['FLYWEIGHT', /^FLYWEIGHT/i],
-    ['JUNIOR FLYWEIGHT', /^(?:JUNIOR|LIGHT)\\s+FLYWEIGHT/i],
+    ['JUNIOR FLYWEIGHT', /^JUNIOR FLYWEIGHT|^LIGHT FLYWEIGHT/i],
     ['STRAWWEIGHT', /^(?:STRAWWEIGHT|MINIMUMWEIGHT)/i]
   ];
   const isNoise = (line) => /^(?:ESPN|Editor's Picks|Related|For a list of|Click here|Read more|Share|Close|Image|play|[0-9]+:[0-9]{2}|THE PANEL:|Note:)/i.test(line);
 
   for (const line of lines) {
     const heading = headingAliases.find(([, pattern]) => pattern.test(line));
-    const isSectionHeading = heading && line.length < 90 && !/^\\d+\\./.test(line);
+    const isSectionHeading = heading && line.length < 90 && !/^\d+\./.test(line);
     if (isSectionHeading) {
-      const normalized = heading[0];
-      current = { name: normalized, label: line.replace(/\\s+/g, ' ').trim(), fighters: [] };
+      current = { name: heading[0], label: line.replace(/\s+/g, ' ').trim(), fighters: [] };
       divisions.push(current);
       fighter = null;
       continue;
     }
 
-    const rankMatch = line.match(/^(?:#\\s*)?(\\d{1,2})[.)]\\s+(.+)$/);
+    const rankMatch = line.match(/^(?:#\s*)?(\d{1,2})[.)]\s+(.+)$/);
     if (rankMatch && current) {
       const rank = Number(rankMatch[1]);
       if (rank < 1 || rank > 15) { fighter = null; continue; }
-      const rawName = rankMatch[2].replace(/\\s+(?:Image|PHOTO)$/i, '').trim();
+      const rawName = rankMatch[2].replace(/\s+(?:Image|PHOTO)$/i, '').trim();
+      const name = rawName.replace(/,\s*(?:(?:WBC|WBA|IBF|WBO)\s*,?\s*)+(?:champion|titleholder|champ).*$/i, '').trim();
       fighter = {
         rank,
-        name: rawName.replace(/\\s*,\\s*(?:(?:WBC|WBA|IBF|WBO)(?:\\s+and\\s+(?:WBC|WBA|IBF|WBO))?\\s+)?(?:champion|titleholder|champ)$/i, '').trim(),
-        title: /\\b(?:champion|titleholder|champ)\\b/i.test(rawName) ? rawName : '',
+        name,
+        title: /\b(?:champion|titleholder|champ)\b/i.test(rawName) ? rawName : '',
         record: '',
         lastFight: '',
         nextFight: '',
@@ -214,13 +214,13 @@ function parseDivisionalRankings(html) {
       continue;
     }
     if (!current || !fighter || isNoise(line)) continue;
-    let match = line.match(/^Record:\\s*(.+)$/i);
+    let match = line.match(/^Record:\s*(.+)$/i);
     if (match) { fighter.record = match[1].trim(); continue; }
-    match = line.match(/^Last:\\s*(.+)$/i);
+    match = line.match(/^Last:\s*(.+)$/i);
     if (match) { fighter.lastFight = match[1].trim(); continue; }
-    match = line.match(/^Next:\\s*(.+)$/i);
+    match = line.match(/^Next:\s*(.+)$/i);
     if (match) { fighter.nextFight = match[1].trim(); continue; }
-    match = line.match(/^Previous ranking:\\s*(.+)$/i);
+    match = line.match(/^Previous ranking:\s*(.+)$/i);
     if (match) { fighter.previousRank = match[1].trim(); continue; }
     if (/^Note:/i.test(line) || /^For a list of the current champions/i.test(line)) fighter = null;
   }
@@ -233,7 +233,6 @@ function parseDivisionalRankings(html) {
     divisions: divisions.filter((division) => division.fighters.length)
   };
 }
-
 async function fetchRankingsPage(url) {
   const response = await fetch(url, {
     headers: {
