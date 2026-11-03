@@ -8177,6 +8177,35 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     await loadWatchLive();
   }
+  function f1RaceForGame(game) {
+    const data = state.motorsports?.data || {};
+    const open = data.openF1 || {};
+    const meetings = Array.isArray(open.meetings) ? open.meetings : [];
+    const calendar = meetings.length ? meetings.map((meeting) => ({
+      name: meeting.name, circuit: meeting.circuit, location: meeting.location,
+      country: meeting.country, startDate: meeting.dateStart, endDate: meeting.dateEnd,
+      sessions: Array.isArray(meeting.sessions) ? meeting.sessions : []
+    })) : (Array.isArray(data.calendar) ? data.calendar : []);
+    const dateValue = game?.date || game?.startTime || game?.startDate || state.selectedDate;
+    const date = new Date(dateValue || '');
+    const day = Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
+    const race = calendar.find((item) => {
+      const start = String(item.startDate || '').slice(0, 10);
+      const end = String(item.endDate || item.startDate || '').slice(0, 10);
+      return day && start && day >= start && day <= end;
+    });
+    if (race) return race;
+    return calendar.find((item) => {
+      const end = Date.parse(item.endDate || item.startDate || '');
+      return Number.isFinite(end) && end >= Date.now();
+    }) || null;
+  }
+
+  function isF1RaceGame(game) {
+    return state.homeView === 'motorsports' || String(game?.league || '').toUpperCase() === 'F1' ||
+      /formula\\s*1|\\bf1\\b/i.test(String(game?.boutClass || game?.sport || ''));
+  }
+
   function renderFeaturedGame() {
     if (!els.featuredGame) return;
     const pinnedKey = String(state.settings.pinnedGameKey || '');
@@ -8191,6 +8220,43 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.featuredGame.hidden = false;
     els.featuredGame.replaceChildren();
     const heading = el('div', 'featured-heading');
+    if (isF1RaceGame(game)) {
+      const race = f1RaceForGame(game);
+      const eventName = [game.eventName, game.event?.name, game.competition?.name, game.name, game.title]
+        .find((value) => value && !/^(formula\\s*1|f1)$/i.test(String(value).trim()));
+      const raceName = String(eventName || race?.name || 'Formula 1 Grand Prix');
+      const live = game.state === 'in';
+      heading.append(el('span', 'featured-live-dot' + (isPinned ? ' featured-pinned-dot' : '')), el('span', '', isPinned ? 'PINNED RACE' : live ? 'LIVE NOW' : 'UPCOMING RACE'), el('span', 'featured-meta', 'FORMULA 1'));
+      if (isPinned) {
+        const unpin = el('button', 'featured-unpin', 'UNPIN');
+        unpin.type = 'button';
+        unpin.onclick = (event) => { event.stopPropagation(); updateSettings({ pinnedGameKey: '' }); };
+        heading.append(unpin);
+      }
+      const raceInfo = el('div', 'f1-featured-race');
+      raceInfo.append(el('strong', 'f1-featured-race-name', raceName));
+      const detail = [race?.circuit, race?.location, race?.country].filter(Boolean).join(' · ');
+      if (detail) raceInfo.append(el('span', 'f1-featured-race-detail', detail));
+      const raceSession = (race?.sessions || []).find((session) => /race/i.test(String(session.type || session.name || '')));
+      const statusText = raceSession?.dateStart
+        ? new Date(raceSession.dateStart).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        : displayGameStatus(game, new Date()).text;
+      raceInfo.append(el('span', 'f1-featured-race-status', live ? 'LIVE' : statusText));
+      const actions = el('div', 'featured-actions');
+      const open = el('button', 'featured-open', 'OPEN RACE');
+      open.type = 'button';
+      open.onclick = () => openStatsDrawer(game);
+      actions.append(open);
+      if (live || gameHasPlayByPlay(game)) {
+        const watch = el('button', 'featured-watch', 'WATCH LIVE');
+        watch.type = 'button';
+        watch.dataset.gameKey = gameSettingsKey(game);
+        watch.onclick = () => openWatchForGame(game);
+        actions.append(watch);
+      }
+      els.featuredGame.append(heading, raceInfo, actions);
+      return;
+    }
     const headingText = isPinned
       ? (game.state === 'in' ? 'PINNED · LIVE NOW' : 'PINNED GAME')
       : (game.state === 'in' ? 'LIVE NOW' : game.state === 'pre' ? 'UPCOMING MATCHUP' : 'FEATURED RESULT');
@@ -8230,13 +8296,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const actions = el('div', 'featured-actions');
     const open = el('button', 'featured-open', game.league === 'UFC' ? 'Open Fight' : 'Open Match'); open.type = 'button'; open.onclick = () => openStatsDrawer(game);
     actions.append(open);
-
     if ((game.league === 'UFC' && game.state !== 'post') || (game.league !== 'UFC' && game.state === 'in')) {
       const watch = el('button', 'featured-watch', 'WATCH LIVE');
       watch.type = 'button';
       watch.dataset.gameKey = gameSettingsKey(game);
-      // Opening the Watch panel performs one lookup for this selected game.
-      // Never preflight every featured game during ordinary dashboard renders.
       watch.disabled = false;
       watch.setAttribute('aria-disabled', 'false');
       watch.title = 'Check available stream sources';
