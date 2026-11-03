@@ -9,7 +9,7 @@ const boxingApi = require('./boxing-api');
 const boxingMethods = {
   'boxing:status': async () => boxingApi.getStatus(),
   'boxing:dashboard': async (forceRefresh = false) => boxingApi.getDashboard(forceRefresh === true),
-  'boxing:upcoming': async (days = 30) => boxingApi.getUpcoming(days)
+  'boxing:upcoming': async (days = 30, forceRefresh = false) => boxingApi.getUpcoming(days, forceRefresh === true)
 };
 
 const originalInvoke = apiCore.invoke;
