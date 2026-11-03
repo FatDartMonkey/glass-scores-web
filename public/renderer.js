@@ -6540,13 +6540,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
 
   const STANDINGS_LABELS = {
-    NBA: 'NBA', NFL: 'NFL', MLB: 'MLB', SOCCER: 'Premier League', CBB: 'College Basketball', CFB: 'College Football', UFC: 'MMA Rankings'
+    NBA: 'NBA', NFL: 'NFL', MLB: 'MLB', SOCCER: 'Premier League', CBB: 'College Basketball', CFB: 'College Football', UFC: 'MMA Rankings', F1: 'Formula 1'
   };
 
   state.ufcWeightClassFilter = 'ALL';
 
   function selectedStandingsLeague() {
-    const selected = SCORE_LEAGUES.includes(state.tab) ? state.tab : 'NBA';
+    const selected = state.tab === 'F1' ? 'F1' : (SCORE_LEAGUES.includes(state.tab) ? state.tab : 'NBA');
     return selected;
   }
 
@@ -7230,8 +7230,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       [
         { label: 'SEASON', value: String(data.season || '—'), detail: 'Formula 1' },
         { label: 'RACE WEEKENDS', value: String(calendar.length || '—'), detail: completedRaces.length + ' completed' },
-        { label: 'DRIVER CHAMPIONSHIP LEADER', value: leader ? leader.name : '—', detail: leader ? String(leader.points || '—') + ' points' : 'ESPN standings' },
-        { label: 'CONSTRUCTOR LEADER', value: constructorLeader ? constructorLeader.name : '—', detail: constructorLeader ? String(constructorLeader.points || '—') + ' points' : 'ESPN standings' }
       ].forEach((item) => {
         const card = el('article', 'motorsports-stat-card');
         card.append(
@@ -7281,6 +7279,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
     }
 
+    const legacyStandingsGrid = els.motorsportsDrivers?.closest('.motorsports-standings-grid');
+    if (legacyStandingsGrid) legacyStandingsGrid.hidden = true;
     if (els.motorsportsDriversMeta) els.motorsportsDriversMeta.textContent = String(data.season || '') + ' SEASON';
     if (els.motorsportsConstructorsMeta) els.motorsportsConstructorsMeta.textContent = String(data.season || '') + ' SEASON';
     if (els.motorsportsCalendarMeta) els.motorsportsCalendarMeta.textContent = calendar.length + ' RACE WEEKENDS';
@@ -7521,7 +7521,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function populateLeagueSelects() {
     for (const select of [els.standingsLeagueSelect, els.playoffLeagueSelect]) {
       if (!select || select.options.length) continue;
-      for (const league of ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC']) {
+      for (const league of ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC', 'F1']) {
         const option = document.createElement('option');
         option.value = league;
         option.textContent = STANDINGS_LABELS[league];
@@ -8010,6 +8010,40 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   async function renderStandingsPage(league, forceRefresh = false) {
+    if (league === 'F1') {
+      if (standingsSubtitle) standingsSubtitle.textContent = 'Formula 1 driver and constructor championship standings · OpenF1 / ESPN data.';
+      if (!state.motorsports?.loaded || forceRefresh) await loadMotorsportsPage(forceRefresh);
+      const f1 = state.motorsports?.data || {};
+      const drivers = Array.isArray(f1.drivers) ? f1.drivers : [];
+      const constructors = Array.isArray(f1.constructors) ? f1.constructors : [];
+      if (!drivers.length && !constructors.length) {
+        els.standingsContent.replaceChildren(el('div', 'empty', state.motorsports?.error || 'Formula 1 standings are not available right now.'));
+        return;
+      }
+      const grid = el('div', 'standings-grid');
+      const driverCard = el('section', 'standings-group');
+      driverCard.append(el('h2', 'standings-group-title', 'Driver Championship'));
+      driverCard.append(motorsportsTable(drivers, [
+        { label: 'POS', value: (row, index) => row.rank || index + 1 },
+        { label: 'DRIVER', value: (row) => row.name },
+        { label: 'TEAM', value: (row) => row.team || '—' },
+        { label: 'PTS', value: (row) => row.points ?? '—' },
+        { label: 'W', value: (row) => row.wins ?? '—' }
+      ], f1.errors?.drivers || 'No driver standings returned.', 30));
+      const constructorCard = el('section', 'standings-group');
+      constructorCard.append(el('h2', 'standings-group-title', 'Constructor Championship'));
+      constructorCard.append(motorsportsTable(constructors, [
+        { label: 'POS', value: (row, index) => row.rank || index + 1 },
+        { label: 'CONSTRUCTOR', value: (row) => row.name },
+        { label: 'PTS', value: (row) => row.points ?? '—' },
+        { label: 'W', value: (row) => row.wins ?? '—' },
+        { label: 'POD', value: (row) => row.podiums ?? row.top5 ?? '—' }
+      ], f1.errors?.constructors || 'No constructor standings returned.', 20));
+      grid.append(driverCard, constructorCard);
+      els.standingsContent.replaceChildren(grid);
+      return;
+    }
+
     const title = STANDINGS_LABELS[league] || league;
     if (els.standingsTitle) els.standingsTitle.textContent = league === 'UFC' ? 'MMA Fighter Rankings' : `${title} Standings`;
     if (els.standingsLeagueSelect) els.standingsLeagueSelect.value = league;
