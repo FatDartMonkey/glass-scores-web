@@ -9,7 +9,7 @@
   async function load(force=false){if(state.loading)return;state.loading=true;state.error='';render();try{if(!window.widget||typeof window.widget.fetchMotorsportsF1!=='function')throw Error('Formula 1 data service is unavailable. Reload the page to reconnect.');const r=await window.widget.fetchMotorsportsF1(force);if(!r?.ok)throw Error(r?.error||'Formula 1 data could not be loaded.');state.data=r;state.loaded=true;}catch(e){state.error=String(e?.message||e||'Could not load Formula 1 data.');}finally{state.loading=false;render();}}
   function calendar(){const d=state.data||{},open=d.openF1||{},meetings=Array.isArray(open.meetings)?open.meetings:[];if(meetings.length)return meetings.map(m=>({id:m.meetingKey||m.id,name:m.name||'Formula 1 Grand Prix',location:m.location,country:m.country,circuit:m.circuit,startDate:m.dateStart,endDate:m.dateEnd,sessions:Array.isArray(m.sessions)?m.sessions:[],isCancelled:m.isCancelled===true}));return Array.isArray(d.calendar)?d.calendar:[];}
   function raceSession(r){return(r.sessions||[]).find(s=>/^(race|gp)$/i.test(String(s.type||s.name||'').trim()))||(r.sessions||[]).find(s=>/race/i.test(String(s.name||s.type||'')))||null;}
-  function dateKey(value){const d=new Date(value||'');if(!Number.isFinite(d.getTime()))return'';return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+  function dateKey(value){const raw=String(value||'').trim();if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;const d=new Date(raw);if(!Number.isFinite(d.getTime()))return'';return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
   function selectedDate(){return document.getElementById('dateInput')?.value||state.date||'';}
   function timeText(value){const d=new Date(value||'');return Number.isFinite(d.getTime())?d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'TIME TBA';}
   function drivers(){return(Array.isArray(state.data?.drivers)?state.data.drivers:[]).slice().sort((a,b)=>(Number(a.rank)||999)-(Number(b.rank)||999)||(Number(b.points)||0)-(Number(a.points)||0));}
@@ -26,8 +26,40 @@
   function filteredRaces(){const date=selectedDate(),q=(document.getElementById('playerSearchInput')?.value||'').trim().toLowerCase();return calendar().filter(r=>{if(r.isCancelled)return false;const start=dateKey(r.startDate||r.endDate),end=dateKey(r.endDate||r.startDate);const within=!date||!start||date>=start&&date<=end;if(!within)return false;return !q||[r.name,r.location,r.country,r.circuit,...(r.sessions||[]).map(s=>s.name||s.type)].filter(Boolean).join(' ').toLowerCase().includes(q);}).sort((a,b)=>Date.parse(a.startDate||0)-Date.parse(b.startDate||0));}
   function filterCards(){const q=(document.getElementById('playerSearchInput')?.value||'').trim().toLowerCase(),panel=document.getElementById(PANEL_ID);if(!panel)return;panel.querySelectorAll('.card').forEach(c=>c.hidden=!!q&&!c.textContent.toLowerCase().includes(q));const f=panel.querySelector('.featured-game');if(f)f.hidden=!!q&&!f.textContent.toLowerCase().includes(q);}
   function render(){const panel=mount(),shell=panel?.querySelector('.sport-match-shell');if(!shell)return;renameNav();const featuredSlot=shell.querySelector('.featured-game'),list=shell.querySelector('.list');if(state.loading){featuredSlot.hidden=true;list.replaceChildren(el('div','empty','Loading Formula 1 race matchups…'));return;}if(state.error){featuredSlot.hidden=true;list.replaceChildren(el('div','empty',state.error));return;}state.date=selectedDate();const races=filteredRaces(),lead=races.find(isLive)||races[0];featuredSlot.replaceWith(lead?featured(lead):el('section','featured-game'));const nextFeature=shell.querySelector('.featured-game');nextFeature.hidden=!lead;const rest=races.filter(r=>r!==lead);list.replaceChildren(...rest.map(card));if(!lead)list.append(el('div','empty','No Formula 1 race weekend is scheduled for this date.'));filterCards();}
-  function setSharedDate(delta){const input=document.getElementById('dateInput');if(!input?.value)return;const d=new Date(input.value+'T12:00:00');d.setDate(d.getDate()+delta);input.value=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');input.dispatchEvent(new Event('change',{bubbles:true}));}
-  function bind(){const input=document.getElementById('dateInput'),search=document.getElementById('playerSearchInput');input?.addEventListener('change',()=>{state.date=input.value;render();});search?.addEventListener('input',filterCards);for(const [id,delta] of [['prevDay',-1],['nextDay',1]])document.getElementById(id)?.addEventListener('click',e=>{if(!document.body.classList.contains('f1-active'))return;e.preventDefault();e.stopImmediatePropagation();setSharedDate(delta);},true);document.addEventListener('click',e=>{const nav=e.target.closest(NAV_SELECTOR);if(nav){e.preventDefault();e.stopPropagation();show();return;}if(document.body.classList.contains('f1-active')&&e.target.closest('.league-link,.main-view-tab,.rail-btn')&&!e.target.closest(NAV_SELECTOR))hide();},true);}
+  async function setSharedDate(direction){
+    const input=document.getElementById('dateInput');
+    if(!input||state.dateNavBusy)return;
+    state.dateNavBusy=true;
+    const buttons=['prevDay','nextDay'].map(id=>document.getElementById(id)).filter(Boolean);
+    buttons.forEach(button=>{button.disabled=true;button.setAttribute('aria-busy','true');});
+    try{
+      if(!state.loaded&&!state.loading)await load();
+      if(!state.loaded)return;
+      const current=input.value||selectedDate();
+      const raceDates=[...new Set(calendar().filter(r=>!r.isCancelled).map(r=>{
+        const session=raceSession(r);
+        return dateKey(session?.dateStart||r.startDate||r.endDate);
+      }).filter(Boolean))].sort();
+      const target=direction>0
+        ?raceDates.find(date=>date>current)
+        :raceDates.slice().reverse().find(date=>date<current);
+      if(!target){
+        const list=document.querySelector('#'+PANEL_ID+' .list');
+        if(list){
+          const note=direction>0?'There are no later Formula 1 race dates in the loaded calendar.':'There are no earlier Formula 1 race dates in the loaded calendar.';
+          list.dataset.dateNavigationNotice=note;
+          window.setTimeout(()=>{if(list.dataset.dateNavigationNotice===note)delete list.dataset.dateNavigationNotice;},4500);
+        }
+        return;
+      }
+      input.value=target;
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    }finally{
+      state.dateNavBusy=false;
+      buttons.forEach(button=>{button.disabled=false;button.removeAttribute('aria-busy');});
+    }
+  }
+  function bind(){const input=document.getElementById('dateInput'),search=document.getElementById('playerSearchInput');input?.addEventListener('change',()=>{state.date=input.value;render();});search?.addEventListener('input',filterCards);for(const [id,delta] of [['prevDay',-1],['nextDay',1]])document.getElementById(id)?.addEventListener('click',e=>{if(!document.body.classList.contains('f1-active'))return;e.preventDefault();e.stopImmediatePropagation();void setSharedDate(delta);},true);document.addEventListener('click',e=>{const nav=e.target.closest(NAV_SELECTOR);if(nav){e.preventDefault();e.stopPropagation();show();return;}if(document.body.classList.contains('f1-active')&&e.target.closest('.league-link,.main-view-tab,.rail-btn')&&!e.target.closest(NAV_SELECTOR))hide();},true);}
   function show(){const panel=mount();if(!panel)return;document.querySelectorAll('.dashboard-main>.home-view-panel').forEach(p=>{if(p!==panel)p.hidden=true;});document.querySelector('.main-view-tabs')?.style.setProperty('display','none','important');panel.hidden=false;document.body.classList.add('f1-active');renameNav();state.date=selectedDate();if(!state.loaded)load();else render();}
   function hide(){const p=document.getElementById(PANEL_ID);if(p)p.hidden=true;document.body.classList.remove('f1-active');document.querySelector('.main-view-tabs')?.style.removeProperty('display');}
   function boot(){mount();renameNav();bind();}
