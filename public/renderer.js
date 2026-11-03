@@ -6546,6 +6546,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   state.ufcWeightClassFilter = 'ALL';
 
   function selectedStandingsLeague() {
+    if (state.homeView === 'standings' && els.standingsLeagueSelect?.value === 'F1') return 'F1';
     const selected = state.tab === 'F1' ? 'F1' : (SCORE_LEAGUES.includes(state.tab) ? state.tab : 'NBA');
     return selected;
   }
