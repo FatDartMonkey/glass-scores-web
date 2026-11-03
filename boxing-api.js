@@ -466,6 +466,6 @@ async function getUpcoming(days = 30, forceRefresh = false) {
 async function getStatus() {
   return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; }
+function clearCache() { cache.value = null; cache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
 module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
