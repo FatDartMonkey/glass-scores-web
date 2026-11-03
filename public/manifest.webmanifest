@@ -1,15 +1,13 @@
 {
-  "id": "/?app=scores-and-streams",
   "name": "Scores and Streams",
   "short_name": "Scores",
   "description": "Live sports scores, games, teams, players, standings, and streams.",
   "lang": "en-US",
   "dir": "ltr",
   "categories": ["sports", "entertainment"],
-  "start_url": "/?app=scores-and-streams",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone"],
   "orientation": "any",
   "background_color": "#11151d",
   "theme_color": "#11151d",
@@ -25,13 +23,7 @@
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any maskable"
     }
   ]
 }
