@@ -6953,6 +6953,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       btn.setAttribute('aria-selected', String(active));
     });
     document.querySelectorAll('.league-link[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab));
+    const mobileSportSelect = document.getElementById('mobileSportSelect');
+    if (mobileSportSelect) mobileSportSelect.value = state.tab;
   }
 
   async function setTab(tab) {
@@ -7112,6 +7114,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   els.tabs.forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
   document.querySelectorAll('.league-link[data-tab]').forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
+  const mobileSportSelect = document.getElementById('mobileSportSelect');
+  if (mobileSportSelect) mobileSportSelect.addEventListener('change', () => setTab(mobileSportSelect.value));
   els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => setHomeView(btn.dataset.homeView)));
   if (document.getElementById('railSettings')) document.getElementById('railSettings').addEventListener('click', openSettingsDrawer);
   if (els.standingsLeagueSelect) els.standingsLeagueSelect.addEventListener('change', () => renderStandingsPage(els.standingsLeagueSelect.value, true));

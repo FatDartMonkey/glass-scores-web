@@ -48,14 +48,19 @@
     </header>
 
     <nav class="mobile-sports-nav" aria-label="Choose a sport">
-      <button type="button" class="mobile-sport-link league-link active" data-tab="LIVE">● Home</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="NBA">🏀 NBA</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="NFL">🏈 NFL</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="MLB">⚾ MLB</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="UFC">🥊 MMA</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="SOCCER">⚽ Soccer</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="CBB">🏀 CBB</button>
-      <button type="button" class="mobile-sport-link league-link" data-tab="CFB">🏈 CFB</button>
+      <label class="mobile-sport-picker-label" for="mobileSportSelect">SPORT</label>
+      <div class="mobile-sports-select-wrap">
+        <select id="mobileSportSelect" class="mobile-sports-select" aria-label="Choose a sport">
+          <option value="LIVE">● Home</option>
+          <option value="NBA">🏀 NBA</option>
+          <option value="NFL">🏈 NFL</option>
+          <option value="MLB">⚾ MLB</option>
+          <option value="UFC">🥊 MMA</option>
+          <option value="SOCCER">⚽ Soccer</option>
+          <option value="CBB">🏀 College Basketball</option>
+          <option value="CFB">🏈 College Football</option>
+        </select>
+      </div>
     </nav>
     <div class="dashboard-layout">
       <nav class="app-rail no-drag" aria-label="Main navigation">
