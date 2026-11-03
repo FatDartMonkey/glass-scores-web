@@ -21,6 +21,37 @@
       .boxing-detail{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:18px}.boxing-detail[hidden]{display:none}.boxing-detail-panel{width:min(720px,100%);max-height:min(760px,90vh);overflow:auto;border:1px solid rgba(255,255,255,.1);background:var(--panel-bg,#11151d);border-radius:18px;box-shadow:0 25px 80px rgba(0,0,0,.4)}.boxing-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.07)}.boxing-detail-title{font-weight:900}.boxing-detail-close{border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer}.boxing-detail-body{padding:18px}.boxing-detail-matchup{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;text-align:center}.boxing-detail-fighter{font-size:22px;font-weight:900}.boxing-detail-vs{font-size:10px;letter-spacing:.16em;opacity:.5;font-weight:900}.boxing-detail-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:18px}.boxing-detail-meta-card{padding:12px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}.boxing-detail-meta-label{font-size:9px;letter-spacing:.1em;opacity:.5;font-weight:900}.boxing-detail-meta-value{display:block;margin-top:4px;font-weight:800}
       .boxing-empty{padding:20px;text-align:center;opacity:.58;font-size:12px;border:1px dashed rgba(255,255,255,.1);border-radius:12px}.boxing-error{padding:14px;border-radius:12px;background:rgba(220,70,70,.09);border:1px solid rgba(220,90,90,.18);font-size:12px}.boxing-error strong{display:block;margin-bottom:4px}.boxing-nav-link{display:flex!important;align-items:center;gap:9px;width:100%;text-align:left}.boxing-nav-link .league-mark{width:20px;text-align:center}
       @media(max-width:700px){#${PANEL_ID}{padding:0 12px 28px}.boxing-hero{align-items:flex-start;flex-direction:column}.boxing-title{font-size:26px}.boxing-detail-matchup{grid-template-columns:1fr}.boxing-detail-vs{order:2}.boxing-detail-meta{grid-template-columns:1fr}}
+
+      #${PANEL_ID} .boxing-featured{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:22px;min-height:205px;padding:22px 26px;margin:4px 0 12px;border:1px solid var(--card-border,rgba(255,255,255,.12));border-radius:18px;background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.025))}
+      #${PANEL_ID} .boxing-featured-label{position:absolute;left:20px;top:18px;font-size:11px;font-weight:900;letter-spacing:.12em}
+      #${PANEL_ID} .boxing-featured-label:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#f05a72;margin-right:7px}
+      #${PANEL_ID} .boxing-featured-class{position:absolute;right:20px;top:18px;font-size:11px;font-weight:850;opacity:.72;text-transform:capitalize}
+      #${PANEL_ID} .boxing-featured-side{display:flex;align-items:center;justify-content:center;gap:14px;min-width:0;padding-top:24px}
+      #${PANEL_ID} .boxing-featured-side.right{flex-direction:row-reverse;text-align:right}
+      #${PANEL_ID} .boxing-featured-avatar{width:76px;height:76px;flex:0 0 76px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:linear-gradient(145deg,rgba(105,150,220,.32),rgba(255,255,255,.07));border:1px solid rgba(255,255,255,.16);font-size:18px;font-weight:900}
+      #${PANEL_ID} .boxing-featured-avatar img,#${PANEL_ID} .boxing-fighter-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+      #${PANEL_ID} .boxing-featured-copy{min-width:0}.boxing-featured-name{font-size:15px;font-weight:900;line-height:1.25;overflow-wrap:anywhere}.boxing-featured-record{font-size:11px;opacity:.66;margin-top:5px;font-variant-numeric:tabular-nums}
+      #${PANEL_ID} .boxing-featured-center{display:flex;flex-direction:column;align-items:center;gap:12px;min-width:155px;padding-top:24px;text-align:center}
+      #${PANEL_ID} .boxing-featured-vs{font-size:10px;font-weight:900;opacity:.5;letter-spacing:.14em}.boxing-featured-time{padding:7px 12px;border-radius:999px;background:rgba(45,190,120,.16);color:#7ce3ae;font-size:11px;font-weight:900;white-space:nowrap}
+      #${PANEL_ID} .boxing-featured-actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+      #${PANEL_ID} .boxing-featured-actions button,#${PANEL_ID} .boxing-card-watch{min-height:33px;padding:0 12px;border-radius:9px;font-size:10px;font-weight:900;cursor:pointer;color:inherit;border:1px solid rgba(255,255,255,.17);background:rgba(255,255,255,.07)}
+      #${PANEL_ID} .boxing-featured-actions .watch,#${PANEL_ID} .boxing-card-watch{background:rgba(35,175,105,.18);border-color:rgba(45,205,125,.48);color:#a4f2c8}
+      #${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+      #${PANEL_ID} .boxing-card{padding:10px 12px 9px;min-width:0}
+      #${PANEL_ID} .boxing-card .boxing-card-subrow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px}
+      #${PANEL_ID} .boxing-card .boxing-card-weight{min-width:0;font-size:9px;font-weight:900;opacity:.62;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #${PANEL_ID} .boxing-card .boxing-card-watch{min-height:27px;padding:0 9px;font-size:9px;flex:0 0 auto}
+      #${PANEL_ID} .boxing-card .fighter-row{display:grid;grid-template-columns:4px 24px minmax(0,1fr) auto!important;gap:7px!important;align-items:center;min-height:34px!important;height:34px!important;padding:2px 0}
+      #${PANEL_ID} .boxing-card .fighter-row .corner{width:3px;height:19px;border-radius:4px;background:#e05b68}
+      #${PANEL_ID} .boxing-card .fighter-row.corner-blue .corner{background:#5798ef}
+      #${PANEL_ID} .boxing-card .fighter-row .team-logo-frame{width:24px!important;height:24px!important;min-width:24px!important;min-height:24px!important;max-width:24px!important;max-height:24px!important;flex:0 0 24px!important;border-radius:50%!important;overflow:hidden}
+      #${PANEL_ID} .boxing-card .fighter-row .abbr{font-size:11px!important;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #${PANEL_ID} .boxing-card .fighter-row .record{display:block!important;font-size:9px;font-weight:800;white-space:nowrap;opacity:.72;font-variant-numeric:tabular-nums}
+      #${PANEL_ID} .boxing-card .boxing-fight-extra{display:none}
+      @media(max-width:1450px){#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(4,minmax(0,1fr))}}
+      @media(max-width:1120px){#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(max-width:820px){#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))}#${PANEL_ID} .boxing-featured{gap:10px;padding:18px 14px}#${PANEL_ID} .boxing-featured-avatar{width:58px;height:58px;flex-basis:58px}}
+      @media(max-width:560px){#${PANEL_ID} .boxing-featured{grid-template-columns:1fr;gap:8px;padding:48px 14px 16px}#${PANEL_ID} .boxing-featured-side,#${PANEL_ID} .boxing-featured-side.right{justify-content:flex-start;flex-direction:row;text-align:left;padding-top:4px}#${PANEL_ID} .boxing-featured-side.right{flex-direction:row-reverse;text-align:right}#${PANEL_ID} .boxing-featured-center{padding:0;min-width:0;grid-row:3}#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))}#${PANEL_ID} .boxing-card{padding:8px 7px}#${PANEL_ID} .boxing-card .fighter-row{grid-template-columns:3px 20px minmax(0,1fr) auto!important;gap:4px!important}#${PANEL_ID} .boxing-card .fighter-row .team-logo-frame{width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;max-width:20px!important;max-height:20px!important;flex-basis:20px!important}#${PANEL_ID} .boxing-card .fighter-row .abbr{font-size:10px!important}#${PANEL_ID} .boxing-card .fighter-row .record{font-size:8px}}
     `;
     document.head.append(style);
   }
@@ -100,6 +131,34 @@
 
   function initials(name) { return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'BX'; }
 
+  function fighterRecord(fighter) { return String(fighter?.record || fighter?.records || fighter?.fightRecord || fighter?.stats?.record || '').trim(); }
+  function fighterImage(fighter) { return String(fighter?.headshot || fighter?.image || fighter?.imageUrl || fighter?.photo || fighter?.profileImage || fighter?.athlete?.headshot || '').trim(); }
+  function fighterAbbreviation(fighter) { const name = String(fighter?.fullName || fighter?.name || fighter?.abbr || 'Fighter').trim(); const parts = name.split(/\s+/).filter(Boolean); return parts.length > 1 ? parts[0][0] + '. ' + parts.slice(1).join(' ') : name; }
+  function makeAvatar(fighter, className) {
+    const frame = document.createElement('span'); frame.className = className;
+    const imageUrl = fighterImage(fighter);
+    if (imageUrl) { const img = document.createElement('img'); img.src = imageUrl; img.alt = fighter?.name || fighter?.fullName || 'Boxer'; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.onerror = () => { img.remove(); frame.textContent = initials(fighter?.name || fighter?.fullName); }; frame.append(img); }
+    else frame.textContent = initials(fighter?.name || fighter?.fullName);
+    return frame;
+  }
+  function featuredMatchup(fight) {
+    const banner = document.createElement('section'); banner.className = 'boxing-featured';
+    const label = document.createElement('div'); label.className = 'boxing-featured-label'; label.textContent = 'UPCOMING MATCHUP';
+    const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = fight.weightClass || 'Boxing';
+    const leftFighter = fight.away || { name: fight.fighterA, fullName: fight.fighterA };
+    const rightFighter = fight.home || { name: fight.fighterB, fullName: fight.fighterB };
+    const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record unavailable'; copy.append(name, record); wrap.append(copy); return wrap; };
+    const center = document.createElement('div'); center.className = 'boxing-featured-center';
+    const vs = document.createElement('div'); vs.className = 'boxing-featured-vs'; vs.textContent = 'VS';
+    const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ', ' + fightTimeLabel(fight);
+    const actions = document.createElement('div'); actions.className = 'boxing-featured-actions';
+    const open = document.createElement('button'); open.type = 'button'; open.textContent = 'OPEN FIGHT ↗'; open.addEventListener('click', () => openFightDetail(fight));
+    const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'watch'; watch.textContent = '▶ WATCH LIVE'; watch.addEventListener('click', () => { if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else document.dispatchEvent(new CustomEvent('scores:watch-fight', { detail: { sport: 'BOXING', fight } })); });
+    actions.append(open, watch); center.append(vs, when, actions);
+    banner.append(label, weight, side(leftFighter, false), center, side(rightFighter, true));
+    return banner;
+  }
+
   function fightTimeLabel(fight) {
     const value = fight.startTime || fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
     if (!value) return 'TIME TBA';
@@ -125,33 +184,17 @@
     open.title = 'Open fight details';
     top.append(time, open);
 
-    function fighterRow(fighter) {
-      const row = document.createElement('div');
-      row.className = 'team fighter-row';
-      const star = document.createElement('button');
-      star.type = 'button';
-      star.className = 'star-btn';
-      star.textContent = '☆';
-      star.hidden = true;
-      const frame = document.createElement('span');
-      frame.className = 'team-logo-frame card-team-logo-frame';
-      const fallback = document.createElement('span');
-      fallback.className = 'team-logo-fallback';
-      fallback.textContent = initials(fighter?.name);
-      frame.append(fallback);
-      const abbr = document.createElement('span');
-      abbr.className = 'abbr';
-      abbr.textContent = String(fighter?.name || fighter?.fullName || fighter?.abbr || 'Fighter');
-      const record = document.createElement('span');
-      record.className = 'record';
-      const score = document.createElement('span');
-      score.className = 'score';
-      row.append(star, frame, abbr, record, score);
-      return row;
+    function fighterRow(fighter, corner) {
+      const row = document.createElement('div'); row.className = 'team fighter-row corner-' + corner;
+      const marker = document.createElement('span'); marker.className = 'corner';
+      const frame = makeAvatar(fighter, 'team-logo-frame card-team-logo-frame');
+      const abbr = document.createElement('span'); abbr.className = 'abbr'; abbr.textContent = fighterAbbreviation(fighter);
+      const record = document.createElement('span'); record.className = 'record'; record.textContent = fighterRecord(fighter);
+      row.append(marker, frame, abbr, record); return row;
     }
 
-    const away = fighterRow(fight.away || { name: fight.fighterA });
-    const home = fighterRow(fight.home || { name: fight.fighterB });
+    const away = fighterRow(fight.away || { name: fight.fighterA, fullName: fight.fighterA }, 'red');
+    const home = fighterRow(fight.home || { name: fight.fighterB, fullName: fight.fighterB }, 'blue');
     const leaders = document.createElement('div');
     leaders.className = 'card-leaders';
     const detail = document.createElement('div');
@@ -184,7 +227,12 @@
     eventInfo.className = 'boxing-pill';
     eventInfo.textContent = `${fight.eventName || 'Boxing Card'} · ${shortDate(fight.date)}`;
     detail.append(eventInfo);
-    card.append(top, away, home, leaders, detail);
+    const subrow = document.createElement('div'); subrow.className = 'boxing-card-subrow';
+    const weightClass = document.createElement('span'); weightClass.className = 'boxing-card-weight'; weightClass.textContent = fight.weightClass || 'BOXING';
+    const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'boxing-card-watch'; watch.textContent = '▶ WATCH';
+    watch.addEventListener('click', (event) => { event.stopPropagation(); if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else document.dispatchEvent(new CustomEvent('scores:watch-fight', { detail: { sport: 'BOXING', fight } })); });
+    subrow.append(weightClass, watch);
+    card.append(top, subrow, away, home, leaders, detail);
     const openDetails = () => openFightDetail(fight);
     open.addEventListener('click', (event) => { event.stopPropagation(); openDetails(); });
     card.addEventListener('click', openDetails);
@@ -265,6 +313,7 @@
       r.append(empty);
       return;
     }
+    r.append(featuredMatchup(fights[0]));
     const cards = document.createElement('div');
     cards.className = 'boxing-card-list';
     fights.forEach((fight) => cards.append(createCard(fight)));
