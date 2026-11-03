@@ -2843,7 +2843,7 @@ async function openWatchPlayerWindow() {
           image.src = player.headshot;
           image.alt = '';
           image.loading = 'lazy';
-          image.referrerPolicy = 'no-referrer';
+          image.referrerPolicy = 'strict-origin-when-cross-origin';
           image.addEventListener(
             'error',
             () => image.remove(),
@@ -3599,7 +3599,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         image.src = player.headshot;
         image.alt = '';
         image.loading = 'lazy';
-        image.referrerPolicy = 'no-referrer';
+        image.referrerPolicy = 'strict-origin-when-cross-origin';
 
         image.addEventListener(
           'error',
@@ -7098,9 +7098,50 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return card;
   }
 
+  const UFC_FIGHTER_IDENTITY_STORAGE_KEY = 'scores-streams-ufc-identities-v1';
   const ufcFighterIdentityPromises = new Map();
+  const ufcFighterIdentityCache = new Map();
+  let ufcFighterIdentityStorageLoaded = false;
   let ufcFighterAvatarObserver = null;
   const ufcFighterAvatarTargets = new WeakMap();
+
+  function loadUfcFighterIdentityStorage() {
+    if (ufcFighterIdentityStorageLoaded) return;
+    ufcFighterIdentityStorageLoaded = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(UFC_FIGHTER_IDENTITY_STORAGE_KEY) || '{}');
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+      for (const [key, value] of Object.entries(saved)) {
+        if (!key || !value || typeof value !== 'object') continue;
+        const id = String(value.id || '').replace(/[^0-9]/g, '');
+        const headshot = String(value.headshot || '').trim();
+        if (!id && !headshot) continue;
+        ufcFighterIdentityCache.set(key, {
+          id,
+          name: String(value.name || ''),
+          headshot,
+          position: String(value.position || 'UFC Fighter')
+        });
+      }
+    } catch (_) {}
+  }
+
+  function saveUfcFighterIdentity(normalizedName, identity) {
+    if (!normalizedName || !identity || (!identity.id && !identity.headshot)) return;
+    ufcFighterIdentityCache.set(normalizedName, identity);
+    try {
+      const saved = {};
+      for (const [key, value] of ufcFighterIdentityCache) {
+        saved[key] = {
+          id: value.id || '',
+          name: value.name || '',
+          headshot: value.headshot || '',
+          position: value.position || ''
+        };
+      }
+      localStorage.setItem(UFC_FIGHTER_IDENTITY_STORAGE_KEY, JSON.stringify(saved));
+    } catch (_) {}
+  }
 
   function normalizeUfcFighterName(value) {
     return String(value || '')
@@ -7112,27 +7153,53 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       .replace(/\s+/g, ' ');
   }
 
-  function defaultUfcHeadshot(id) {
+  function ufcHeadshotCandidates(id, preferredUrl) {
     const safeId = String(id || '').replace(/[^0-9]/g, '');
-    return safeId ? `https://a.espncdn.com/i/headshots/mma/players/full/${safeId}.png` : '';
+    const candidates = [];
+    const add = (value) => {
+      const url = String(value || '').trim();
+      if (/^https:\/\//i.test(url) && !candidates.includes(url)) candidates.push(url);
+    };
+    add(preferredUrl);
+    if (safeId) {
+      const imagePath = '/i/headshots/mma/players/full/' + safeId + '.png';
+      add('https://a.espncdn.com' + imagePath);
+      add('https://a.espncdn.com/combiner/i?img=' + encodeURIComponent(imagePath) + '&w=128&h=128&scale=crop');
+    }
+    return candidates;
+  }
+
+  function defaultUfcHeadshot(id) {
+    return ufcHeadshotCandidates(id, '')[0] || '';
   }
 
   async function resolveUfcRankedIdentity(fighter) {
     if (!fighter) return null;
-
-    const existingId = String(fighter.id || '').replace(/[^0-9]/g, '');
-    if (existingId) {
-      const identity = {
-        id: existingId,
-        name: fighter.name || fighter.fullName || 'UFC Fighter',
-        headshot: fighter.headshot || defaultUfcHeadshot(existingId)
-      };
-      Object.assign(fighter, identity);
-      return identity;
-    }
+    loadUfcFighterIdentityStorage();
 
     const name = String(fighter.name || fighter.fullName || '').trim();
     const normalizedName = normalizeUfcFighterName(name);
+    const existingId = String(fighter.id || '').replace(/[^0-9]/g, '');
+    const cached = normalizedName ? ufcFighterIdentityCache.get(normalizedName) : null;
+
+    if (existingId) {
+      const identity = {
+        id: existingId,
+        name: name || 'UFC Fighter',
+        headshot: String(fighter.headshot || (cached && cached.headshot) || '').trim() ||
+          defaultUfcHeadshot(existingId),
+        position: fighter.weightClass || fighter.division || (cached && cached.position) || 'UFC Fighter'
+      };
+      Object.assign(fighter, identity);
+      if (normalizedName) saveUfcFighterIdentity(normalizedName, identity);
+      return identity;
+    }
+
+    if (cached && (cached.id || cached.headshot)) {
+      Object.assign(fighter, cached);
+      return cached;
+    }
+
     if (!normalizedName || !window.widget || typeof window.widget.searchPlayers !== 'function') return null;
 
     let pending = ufcFighterIdentityPromises.get(normalizedName);
@@ -7140,13 +7207,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       pending = (async () => {
         try {
           const response = await window.widget.searchPlayers(name, 'UFC');
-          const results = Array.isArray(response?.results) ? response.results : [];
+          const results = Array.isArray(response && response.results) ? response.results : [];
           const candidates = results.filter((candidate) =>
             candidate &&
             String(candidate.league || '').toUpperCase() === 'UFC' &&
             candidate.id
           );
-
           const exact = candidates.find((candidate) =>
             normalizeUfcFighterName(candidate.fullName || candidate.name) === normalizedName
           );
@@ -7160,18 +7226,24 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
           const id = String(match.id).replace(/[^0-9]/g, '');
           if (!id) return null;
-
-          return {
+          const identity = {
             id,
             name: match.fullName || match.name || name,
             headshot: String(match.headshot || '').trim() || defaultUfcHeadshot(id),
             position: match.position || fighter.weightClass || 'UFC Fighter'
           };
+          saveUfcFighterIdentity(normalizedName, identity);
+          return identity;
         } catch (_) {
           return null;
         }
       })();
       ufcFighterIdentityPromises.set(normalizedName, pending);
+      pending.finally(() => {
+        if (ufcFighterIdentityPromises.get(normalizedName) === pending) {
+          ufcFighterIdentityPromises.delete(normalizedName);
+        }
+      });
     }
 
     const identity = await pending;
@@ -7181,30 +7253,57 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function setUfcFighterAvatar(placeholder, fighter, headshotUrl) {
     if (!placeholder || !placeholder.isConnected || !headshotUrl) return;
-
     const image = el('img', 'standing-logo ufc-fighter-avatar');
-    image.alt = (fighter.name || 'UFC fighter') + ' headshot';
-    image.loading = 'lazy';
-    image.referrerPolicy = 'no-referrer';
+    const candidates = ufcHeadshotCandidates(fighter && fighter.id, headshotUrl);
+    let candidateIndex = 0;
+
+    image.alt = (fighter && fighter.name || 'UFC fighter') + ' headshot';
+    image.loading = 'eager';
+    image.decoding = 'async';
+    image.referrerPolicy = 'strict-origin-when-cross-origin';
     image.addEventListener('error', () => {
-      if (image.isConnected) image.replaceWith(placeholder);
-    }, { once: true });
-    image.src = headshotUrl;
+      candidateIndex += 1;
+      if (candidateIndex < candidates.length) {
+        image.src = candidates[candidateIndex];
+      } else if (image.isConnected) {
+        image.replaceWith(placeholder);
+      }
+    });
+
+    image.src = candidates[candidateIndex];
     placeholder.replaceWith(image);
   }
 
   function observeUfcFighterAvatar(placeholder, fighter) {
     if (!placeholder || !fighter) return;
+    loadUfcFighterIdentityStorage();
 
-    const knownHeadshot = fighter.headshot || (fighter.id ? defaultUfcHeadshot(fighter.id) : '');
-    if (knownHeadshot) {
-      setUfcFighterAvatar(placeholder, fighter, knownHeadshot);
-      return;
+    const name = normalizeUfcFighterName(fighter.name || fighter.fullName);
+    const cached = name ? ufcFighterIdentityCache.get(name) : null;
+    if (cached && !fighter.id) Object.assign(fighter, cached);
+
+    const knownId = String(fighter.id || (cached && cached.id) || '').replace(/[^0-9]/g, '');
+    const knownUrl = String(fighter.headshot || (cached && cached.headshot) || '').trim();
+    if (knownId || knownUrl) {
+      const identity = {
+        id: knownId,
+        name: fighter.name || fighter.fullName || (cached && cached.name) || 'UFC Fighter',
+        headshot: knownUrl || defaultUfcHeadshot(knownId)
+      };
+      if (name) saveUfcFighterIdentity(name, identity);
+      const candidates = ufcHeadshotCandidates(identity.id, identity.headshot);
+      if (candidates.length) {
+        setUfcFighterAvatar(placeholder, fighter, candidates[0]);
+        return;
+      }
     }
 
     const resolve = () => {
       void resolveUfcRankedIdentity(fighter).then((identity) => {
-        if (identity?.headshot) setUfcFighterAvatar(placeholder, fighter, identity.headshot);
+        if (identity && (identity.headshot || identity.id)) {
+          const candidates = ufcHeadshotCandidates(identity.id, identity.headshot);
+          if (candidates.length) setUfcFighterAvatar(placeholder, fighter, candidates[0]);
+        }
       });
     };
 
@@ -7221,18 +7320,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           const target = ufcFighterAvatarTargets.get(entry.target);
           if (target) {
             void resolveUfcRankedIdentity(target.fighter).then((identity) => {
-              if (identity?.headshot) {
-                setUfcFighterAvatar(target.placeholder, target.fighter, identity.headshot);
+              if (identity && (identity.headshot || identity.id)) {
+                const candidates = ufcHeadshotCandidates(identity.id, identity.headshot);
+                if (candidates.length) {
+                  setUfcFighterAvatar(target.placeholder, target.fighter, candidates[0]);
+                }
               }
             });
           }
         }
-      }, { rootMargin: '260px 0px' });
+      }, { rootMargin: '420px 0px' });
     }
 
     ufcFighterAvatarTargets.set(placeholder, { placeholder, fighter });
     ufcFighterAvatarObserver.observe(placeholder);
   }
+
 
   async function openUfcRankedProfile(fighter, row) {
     if (!fighter) return;
