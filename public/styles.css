@@ -10678,3 +10678,260 @@ html.pwa-installed body {
 }
 
 /* GLASS_SCORES_SCROLL_REPAIR_V1_END */
+/* GLASS_SCORES_BIG_DISPLAY_READABILITY_V1
+   Prioritize readable score cards on large desktop displays. */
+
+@media (min-width: 1500px) {
+
+  /* Five-ish wider cards rather than a dense wall of small cards. */
+  #list.list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)) !important;
+    align-content: start !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+    padding: 2px 5px 18px !important;
+  }
+
+  #list.list > .card {
+    min-width: 0;
+    padding: 14px 15px 13px !important;
+    border-radius: 16px !important;
+  }
+
+  /* More readable game header and controls. */
+  #list.list .card-top {
+    min-height: 25px !important;
+    height: auto !important;
+    margin-bottom: 8px !important;
+    gap: 8px !important;
+  }
+
+  #list.list .card-top .status {
+    font-size: 13px !important;
+    line-height: 1.35 !important;
+    font-weight: 900 !important;
+  }
+
+  #list.list .card-top .tag {
+    font-size: 11px !important;
+    font-weight: 800 !important;
+  }
+
+  #list.list .stats-pill-hint.open-match-pill {
+    min-height: 32px !important;
+    padding: 6px 12px !important;
+    font-size: 11.5px !important;
+  }
+
+  #list.list .game-watch-btn {
+    min-height: 35px !important;
+    padding: 7px 12px !important;
+    font-size: 11.5px !important;
+  }
+
+  /* Consistent team rows across every sport. */
+  #list.list .card .team {
+    min-height: 62px !important;
+    height: auto !important;
+    column-gap: 9px !important;
+  }
+
+  #list.list .card .team .abbr {
+    font-size: 17px !important;
+    line-height: 1.3 !important;
+    font-weight: 900 !important;
+  }
+
+  #list.list .card .team .record {
+    font-size: 13px !important;
+    line-height: 1.3 !important;
+  }
+
+  #list.list .card .team .score {
+    min-width: 36px !important;
+    font-size: 27px !important;
+    line-height: 1.15 !important;
+    font-weight: 950 !important;
+  }
+
+  /* Shared NBA, CBB and NFL leader panels. */
+  #list.list .card-leaders.team-leader-layout,
+  #list.list .card-leaders.football-team-leader-layout {
+    gap: 9px !important;
+    margin-top: 9px !important;
+    padding-top: 9px !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .card-leader-side,
+  #list.list .card-leaders.football-team-leader-layout .football-card-leader-side {
+    padding: 9px 10px !important;
+    border-radius: 11px !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .card-leader-heading,
+  #list.list .card-leaders.football-team-leader-layout .card-leader-heading {
+    min-height: 0 !important;
+    margin-bottom: 7px !important;
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+    font-weight: 900 !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-chip {
+    gap: 6px !important;
+    padding: 3px 0 !important;
+    font-size: 11px !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-label,
+  #list.list .card-leaders.football-team-leader-layout .leader-label {
+    font-size: 9px !important;
+    line-height: 1.25 !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-name,
+  #list.list .card-leaders.football-team-leader-layout .football-leader-lastname {
+    font-size: 11.5px !important;
+    line-height: 1.3 !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-number,
+  #list.list .card-leaders.football-team-leader-layout .football-leader-statline {
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  /* Other sports' matchup-wide leader strips. */
+  #list.list .card-leaders:not(.team-leader-layout) .leader-chip {
+    gap: 7px !important;
+    font-size: 11.5px !important;
+  }
+
+  #list.list .card-leaders:not(.team-leader-layout) .leader-name,
+  #list.list .card-leaders:not(.team-leader-layout) .leader-label {
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  #list.list .card-leaders:not(.team-leader-layout) .leader-number {
+    font-size: 13px !important;
+  }
+
+  /* More prominent featured game. */
+  .featured-game {
+    min-height: 200px !important;
+    padding: 22px 24px !important;
+    gap: 18px !important;
+    border-radius: 18px !important;
+  }
+
+  .featured-heading {
+    font-size: 12px !important;
+  }
+
+  .featured-matchup {
+    min-height: 100px !important;
+    gap: 14px !important;
+  }
+
+  .featured-name {
+    font-size: 16px !important;
+    font-weight: 850 !important;
+  }
+
+  .featured-score {
+    font-size: 31px !important;
+    font-weight: 950 !important;
+  }
+
+  .featured-record,
+  .featured-status,
+  .featured-vs {
+    font-size: 12px !important;
+  }
+
+  .featured-open,
+  .featured-watch {
+    min-height: 34px !important;
+    font-size: 11.5px !important;
+  }
+
+  /* Search, date selector and navigation. */
+  .header .title-main {
+    font-size: 19px !important;
+  }
+
+  .score-controls .search-box {
+    min-height: 46px !important;
+  }
+
+  .score-controls .search-input {
+    font-size: 14px !important;
+  }
+
+  .date-label-btn,
+  .date-nav-btn {
+    min-height: 43px !important;
+    font-size: 13px !important;
+  }
+
+  .league-sidebar {
+    padding-top: 12px !important;
+  }
+
+  .sidebar-heading,
+  .sidebar-secondary-heading {
+    font-size: 11px !important;
+  }
+
+  .league-link {
+    min-height: 46px !important;
+    font-size: 13px !important;
+  }
+
+  .league-mark {
+    width: 26px !important;
+    height: 26px !important;
+    font-size: 17px !important;
+  }
+}
+
+/* Extra-wide displays: keep a deliberate six-column ceiling. */
+@media (min-width: 2200px) {
+  #list.list {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
+
+  #list.list > .card {
+    padding: 16px 17px 15px !important;
+  }
+
+  #list.list .card .team {
+    min-height: 68px !important;
+  }
+
+  #list.list .card .team .abbr {
+    font-size: 19px !important;
+  }
+
+  #list.list .card .team .record {
+    font-size: 14px !important;
+  }
+
+  #list.list .card .team .score {
+    font-size: 30px !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-name,
+  #list.list .card-leaders.football-team-leader-layout .football-leader-lastname {
+    font-size: 12.5px !important;
+  }
+
+  #list.list .card-leaders.team-leader-layout .leader-number,
+  #list.list .card-leaders.football-team-leader-layout .football-leader-statline {
+    font-size: 12px !important;
+  }
+}
+
+/* GLASS_SCORES_BIG_DISPLAY_READABILITY_V1_END */
