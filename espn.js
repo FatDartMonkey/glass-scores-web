@@ -132,16 +132,20 @@ function normalizeFighterCompetitor(competitor, corner) {
   const athlete = competitor.athlete || competitor.player || {};
   const record = (competitor.records || []).find((item) => item.type === 'total' || item.name === 'overall') || (competitor.records || [])[0] || {};
   const name = athlete.displayName || athlete.fullName || athlete.shortName || competitor.displayName || 'Fighter';
+  const headshot = athleteHeadshotUrl(athlete, 'UFC', athlete.id || competitor.id);
+  const countryFlag = normalizeLogoUrl(athlete.flag);
   return {
     id: String(athlete.id || competitor.id || ''),
     abbr: athlete.shortName || name,
     name,
     fullName: name,
     color: '#7c6cff',
-    logo: (athlete.flag && athlete.flag.href) || (athlete.headshot && athlete.headshot.href) || '',
-    logoCandidates: [((athlete.flag && athlete.flag.href) || (athlete.headshot && athlete.headshot.href) || '')].filter(Boolean),
+    headshot,
+    countryFlag,
+    logo: headshot || countryFlag,
+    logoCandidates: [headshot, countryFlag].filter(Boolean),
     score: 0,
-    record: record.summary || '',
+    record: record.summary || competitor.displayRecord || '',
     corner,
     winner: competitor.winner === true
   };
