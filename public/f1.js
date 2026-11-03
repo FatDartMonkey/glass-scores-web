@@ -53,7 +53,25 @@
   }
   function bind(){const input=document.getElementById('dateInput'),search=document.getElementById('playerSearchInput');input?.addEventListener('change',()=>{state.date=input.value;render();});search?.addEventListener('input',filterCards);for(const [id,delta] of [['prevDay',-1],['nextDay',1]])document.getElementById(id)?.addEventListener('click',e=>{if(!document.body.classList.contains('f1-active'))return;e.preventDefault();e.stopImmediatePropagation();void setSharedDate(delta);},true);document.addEventListener('click',e=>{const nav=e.target.closest(NAV_SELECTOR);if(nav){e.preventDefault();e.stopPropagation();show();return;}if(document.body.classList.contains('f1-active')&&e.target.closest('.league-link,.main-view-tab,.rail-btn')&&!e.target.closest(NAV_SELECTOR))hide();},true);}
   function show(){const panel=mount();if(!panel)return;document.querySelectorAll('.dashboard-main>.home-view-panel').forEach(p=>{if(p!==panel)p.hidden=true;});document.querySelector('.main-view-tabs')?.style.setProperty('display','none','important');panel.hidden=false;document.body.classList.add('f1-active');renameNav();state.date=selectedDate();if(!state.loaded)load();else render();}
-  function hide(){const p=document.getElementById(PANEL_ID);if(p)p.hidden=true;document.body.classList.remove('f1-active');document.querySelector('.main-view-tabs')?.style.removeProperty('display');}
+  function hide(){
+    const panel=document.getElementById(PANEL_ID);
+    if(panel)panel.hidden=true;
+    document.body.classList.remove('f1-active');
+    const tabs=document.querySelector('.main-view-tabs');
+    if(tabs)tabs.style.removeProperty('display');
+    // The strict F1 view temporarily hides every normal dashboard panel.
+    // Restore Scores before the normal league click handler runs. The main
+    // renderer can then switch to Standings or another view in the same event.
+    const scores=document.getElementById('scoresPanel');
+    if(scores){scores.hidden=false;scores.style.removeProperty('display');}
+    const standings=document.getElementById('standingsPanel');
+    if(standings){standings.hidden=true;standings.style.setProperty('display','none','important');}
+    const motorsports=document.getElementById('motorsportsPanel');
+    if(motorsports){motorsports.hidden=true;motorsports.style.setProperty('display','none','important');}
+    const playoffs=document.getElementById('playoffPanel');
+    if(playoffs){playoffs.hidden=true;playoffs.style.setProperty('display','none','important');}
+    document.body.classList.remove('motorsports-active');
+  }
   function boot(){mount();renameNav();bind();}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();
