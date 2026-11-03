@@ -154,6 +154,127 @@ function parseSchedule(html) {
   };
 }
 
+
+const ESPN_BOXING_RANKINGS_URL = 'https://www.espn.com/boxing/story/_/id/21675272/divisional-rankings-best-top-10-fighters-per-division';
+const rankingsCache = { value: null, expiresAt: 0, promise: null };
+
+function parseDivisionalRankings(html) {
+  const lines = stripHtml(html).split('\\n').map((line) => line.trim()).filter(Boolean);
+  const divisions = [];
+  let current = null;
+  let fighter = null;
+  const headingAliases = [
+    ['HEAVYWEIGHT', /^(?:HEAVYWEIGHT|HEAVYWEIGHT\\s*\\()/i],
+    ['CRUISERWEIGHT', /^CRUISERWEIGHT/i],
+    ['BRIDGERWEIGHT', /^BRIDGERWEIGHT/i],
+    ['LIGHT HEAVYWEIGHT', /^(?:LIGHT\\s+HEAVYWEIGHT|LIGHT-HEAVYWEIGHT)/i],
+    ['SUPER MIDDLEWEIGHT', /^SUPER\\s+MIDDLEWEIGHT/i],
+    ['MIDDLEWEIGHT', /^MIDDLEWEIGHT/i],
+    ['JUNIOR MIDDLEWEIGHT', /^(?:JUNIOR|SUPER)\\s+MIDDLEWEIGHT/i],
+    ['WELTERWEIGHT', /^WELTERWEIGHT/i],
+    ['JUNIOR WELTERWEIGHT', /^(?:JUNIOR|SUPER)\\s+LIGHT\\s+WELTERWEIGHT|^JUNIOR\\s+WELTERWEIGHT/i],
+    ['LIGHTWEIGHT', /^LIGHTWEIGHT/i],
+    ['JUNIOR LIGHTWEIGHT', /^(?:JUNIOR|SUPER)\\s+FEATHERWEIGHT|^JUNIOR\\s+LIGHTWEIGHT/i],
+    ['FEATHERWEIGHT', /^FEATHERWEIGHT/i],
+    ['JUNIOR FEATHERWEIGHT', /^(?:JUNIOR|SUPER)\\s+FEATHERWEIGHT/i],
+    ['BANTAMWEIGHT', /^BANTAMWEIGHT/i],
+    ['JUNIOR BANTAMWEIGHT', /^(?:JUNIOR|SUPER)\\s+BANTAMWEIGHT/i],
+    ['FLYWEIGHT', /^FLYWEIGHT/i],
+    ['JUNIOR FLYWEIGHT', /^(?:JUNIOR|LIGHT)\\s+FLYWEIGHT/i],
+    ['STRAWWEIGHT', /^(?:STRAWWEIGHT|MINIMUMWEIGHT)/i]
+  ];
+  const isNoise = (line) => /^(?:ESPN|Editor's Picks|Related|For a list of|Click here|Read more|Share|Close|Image|play|[0-9]+:[0-9]{2}|THE PANEL:|Note:)/i.test(line);
+
+  for (const line of lines) {
+    const heading = headingAliases.find(([, pattern]) => pattern.test(line));
+    const isSectionHeading = heading && line.length < 90 && !/^\\d+\\./.test(line);
+    if (isSectionHeading) {
+      const normalized = heading[0];
+      current = { name: normalized, label: line.replace(/\\s+/g, ' ').trim(), fighters: [] };
+      divisions.push(current);
+      fighter = null;
+      continue;
+    }
+
+    const rankMatch = line.match(/^(?:#\\s*)?(\\d{1,2})[.)]\\s+(.+)$/);
+    if (rankMatch && current) {
+      const rank = Number(rankMatch[1]);
+      if (rank < 1 || rank > 15) { fighter = null; continue; }
+      const rawName = rankMatch[2].replace(/\\s+(?:Image|PHOTO)$/i, '').trim();
+      fighter = {
+        rank,
+        name: rawName.replace(/\\s*,\\s*(?:(?:WBC|WBA|IBF|WBO)(?:\\s+and\\s+(?:WBC|WBA|IBF|WBO))?\\s+)?(?:champion|titleholder|champ)$/i, '').trim(),
+        title: /\\b(?:champion|titleholder|champ)\\b/i.test(rawName) ? rawName : '',
+        record: '',
+        lastFight: '',
+        nextFight: '',
+        previousRank: ''
+      };
+      current.fighters.push(fighter);
+      continue;
+    }
+    if (!current || !fighter || isNoise(line)) continue;
+    let match = line.match(/^Record:\\s*(.+)$/i);
+    if (match) { fighter.record = match[1].trim(); continue; }
+    match = line.match(/^Last:\\s*(.+)$/i);
+    if (match) { fighter.lastFight = match[1].trim(); continue; }
+    match = line.match(/^Next:\\s*(.+)$/i);
+    if (match) { fighter.nextFight = match[1].trim(); continue; }
+    match = line.match(/^Previous ranking:\\s*(.+)$/i);
+    if (match) { fighter.previousRank = match[1].trim(); continue; }
+    if (/^Note:/i.test(line) || /^For a list of the current champions/i.test(line)) fighter = null;
+  }
+
+  return {
+    ok: true,
+    source: 'ESPN Boxing Divisional Rankings',
+    sourceUrl: ESPN_BOXING_RANKINGS_URL,
+    updatedAt: Date.now(),
+    divisions: divisions.filter((division) => division.fighters.length)
+  };
+}
+
+async function fetchRankingsPage(url) {
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
+    },
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) throw new BoxingApiError(`ESPN boxing rankings returned HTTP ${response.status}.`, response.status, 'espn_rankings_http_error');
+  const html = await response.text();
+  if (!html || /enable JavaScript|verify that you're not a robot|access denied/i.test(html)) {
+    throw new BoxingApiError('ESPN returned a verification page instead of the boxing rankings.', 503, 'espn_rankings_blocked');
+  }
+  const result = parseDivisionalRankings(html);
+  if (!result.divisions.length) throw new BoxingApiError('ESPN rankings page loaded, but no divisional rankings could be parsed.', 502, 'empty_rankings');
+  return result;
+}
+
+async function getRankings(forceRefresh = false) {
+  if (!forceRefresh && rankingsCache.value && rankingsCache.expiresAt > Date.now()) return rankingsCache.value;
+  if (rankingsCache.promise) return rankingsCache.promise;
+  rankingsCache.promise = (async () => {
+    let lastError = null;
+    const urls = [
+      ESPN_BOXING_RANKINGS_URL,
+      'https://www.espn.in/boxing/story/_/id/21675272/divisional-rankings-best-top-10-fighters-per-division'
+    ];
+    for (const url of urls) {
+      try {
+        const value = await fetchRankingsPage(url);
+        rankingsCache.value = value;
+        rankingsCache.expiresAt = Date.now() + 30 * 60 * 1000;
+        return value;
+      } catch (error) { lastError = error; }
+    }
+    throw lastError || new BoxingApiError('Could not load ESPN divisional boxing rankings.');
+  })();
+  try { return await rankingsCache.promise; }
+  finally { rankingsCache.promise = null; }
+}
+
 async function fetchSchedulePage(url) {
   const response = await fetch(url, {
     headers: {
@@ -204,4 +325,4 @@ async function getStatus() {
 }
 function clearCache() { cache.value = null; cache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, getRankings, parseDivisionalRankings };
