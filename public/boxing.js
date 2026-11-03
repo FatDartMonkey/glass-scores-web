@@ -153,7 +153,7 @@
     const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ', ' + fightTimeLabel(fight);
     const actions = document.createElement('div'); actions.className = 'boxing-featured-actions';
     const open = document.createElement('button'); open.type = 'button'; open.textContent = 'OPEN FIGHT ↗'; open.addEventListener('click', () => openFightDetail(fight));
-    const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'watch'; watch.textContent = '▶ WATCH LIVE'; watch.addEventListener('click', () => { if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else document.dispatchEvent(new CustomEvent('scores:watch-fight', { detail: { sport: 'BOXING', fight } })); });
+    const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'watch'; watch.textContent = '▶ WATCH LIVE'; watch.addEventListener('click', () => { if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else openFightDetail(fight); });
     actions.append(open, watch); center.append(vs, when, actions);
     banner.append(label, weight, side(leftFighter, false), center, side(rightFighter, true));
     return banner;
@@ -230,7 +230,7 @@
     const subrow = document.createElement('div'); subrow.className = 'boxing-card-subrow';
     const weightClass = document.createElement('span'); weightClass.className = 'boxing-card-weight'; weightClass.textContent = fight.weightClass || 'BOXING';
     const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'boxing-card-watch'; watch.textContent = '▶ WATCH';
-    watch.addEventListener('click', (event) => { event.stopPropagation(); if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else document.dispatchEvent(new CustomEvent('scores:watch-fight', { detail: { sport: 'BOXING', fight } })); });
+    watch.addEventListener('click', (event) => { event.stopPropagation(); if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else openFightDetail(fight); });
     subrow.append(weightClass, watch);
     card.append(top, subrow, away, home, leaders, detail);
     const openDetails = () => openFightDetail(fight);
