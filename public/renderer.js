@@ -8247,13 +8247,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       open.type = 'button';
       open.onclick = () => openStatsDrawer(game);
       actions.append(open);
-      if (live || gameHasPlayByPlay(game)) {
-        const watch = el('button', 'featured-watch', 'WATCH LIVE');
-        watch.type = 'button';
-        watch.dataset.gameKey = gameSettingsKey(game);
-        watch.onclick = () => openWatchForGame(game);
-        actions.append(watch);
-      }
+      const watch = el('button', 'featured-watch', 'WATCH LIVE');
+      watch.type = 'button';
+      watch.dataset.gameKey = gameSettingsKey(game);
+      watch.disabled = !live && !gameHasPlayByPlay(game);
+      watch.onclick = () => openWatchForGame(game);
+      actions.append(watch);
       els.featuredGame.append(heading, raceInfo, actions);
       return;
     }
