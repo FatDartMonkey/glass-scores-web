@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v24';
+const CACHE_NAME = 'scores-and-streams-shell-v25';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -10,6 +10,8 @@ const SHELL_ASSETS = [
   '/web-api.js',
   '/pwa.js',
   '/roster-fix.css',
+  '/boxing.js',
+  '/boxing-bridge.js',
   '/manifest.webmanifest',
   '/icons/icon-180.png',
   '/icons/icon-192.png',
@@ -28,6 +30,8 @@ const NETWORK_FIRST_ASSETS = new Set([
   '/web-api.js',
   '/pwa.js',
   '/roster-fix.css',
+  '/boxing.js',
+  '/boxing-bridge.js',
   '/manifest.webmanifest',
   '/stream-player.html',
   '/stream-player.js',
