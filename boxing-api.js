@@ -370,18 +370,11 @@ async function getFighterProfiles(names = []) {
 
   for (const name of unique.slice(10)) {
     const key = normalizeFighterName(name);
+    // Keep unmatched names unresolved so the detail view can request a targeted
+    // TheSportsDB lookup when a user opens that specific bout.
     if (profiles[key]) {
       fighterProfileCache.set(key, { value: profiles[key], expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
-      continue;
     }
-    profiles[key] = wikiProfiles[key] || {
-      id: '', name, headshot: '', record: '', description: '',
-      profileUrl: '', source: 'Fight schedule data', unavailable: true
-    };
-    fighterProfileCache.set(key, {
-      value: profiles[key],
-      expiresAt: Date.now() + (wikiProfiles[key] ? FIGHTER_PROFILE_TTL_MS : FIGHTER_PROFILE_NEGATIVE_TTL_MS)
-    });
   }
   return { ok: true, source: 'TheSportsDB + Wikipedia + fight-card data', updatedAt: Date.now(), profiles };
 }
