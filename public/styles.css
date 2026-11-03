@@ -12372,3 +12372,30 @@ html.pwa-installed body {
   .motorsports-calendar-sessions { gap: 3px; }
   .motorsports-calendar-session-pill { font-size: 7px; }
 }
+
+
+/* F1 session chips are real controls so they can drive the shared date bar. */
+.motorsports-session-select,
+.motorsports-calendar-session-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: 7px;
+  background: rgba(255,255,255,.055);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.motorsports-session-select { padding: 4px 7px; }
+.motorsports-session-select:hover,
+.motorsports-calendar-session-pill:hover {
+  border-color: rgba(240,91,91,.55);
+  background: rgba(240,91,91,.12);
+}
+.motorsports-calendar-session-pill { padding: 4px 6px; }
+:root[data-theme="light"] .motorsports-session-select,
+:root[data-theme="light"] .motorsports-calendar-session-pill {
+  border-color: rgba(25,27,30,.14);
+  background: rgba(25,27,30,.045);
+}
