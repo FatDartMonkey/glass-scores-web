@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v62';
+const CACHE_NAME = 'scores-and-streams-shell-v63';
 const SHELL_ASSETS = [
   '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css',
   '/sport-match-layout.css', '/pwa-install.css', '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest',
