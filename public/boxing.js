@@ -37,7 +37,7 @@
     // The dashboard date defaults to today, which often has no scheduled fights;
     // hiding the full 30-day schedule made the Boxing page appear broken.
     const all=[...state.upcoming,...state.results];
-    const today=new Date();today.setHours(0,0,0,0);const todayKey=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')).join('-');const upcoming=all.filter(f=>!f.finished&&String(f.date||'')>=todayKey).sort((a,b)=>startMs(a)-startMs(b));
+    const today=new Date();today.setHours(0,0,0,0);const todayKey=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');const upcoming=all.filter(f=>!f.finished&&String(f.date||'')>=todayKey).sort((a,b)=>startMs(a)-startMs(b));
     const results=all.filter(f=>f.finished).sort((a,b)=>startMs(b)-startMs(a));
     const lead=upcoming.find(isLive)||upcoming[0]||results[0];
     featuredSlot.replaceWith(lead?featured(lead):el('section','featured-game'));
