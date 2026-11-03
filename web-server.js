@@ -306,10 +306,14 @@ function resolvePublicPath(pathname) {
 }
 
 function serveFile(req, res, pathname) {
-  // HLS.js is loaded from the installed npm dependency, not copied into the public folder.
-  const filePath = pathname === '/vendor/hls.min.js'
-    ? path.join(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js')
-    : resolvePublicPath(pathname);
+  // The service worker must be served from the site root so its scope can
+  // control the PWA start URL. Keep the canonical copy outside /public and
+  // expose it explicitly at /service-worker.js.
+  const filePath = pathname === '/service-worker.js'
+    ? path.join(__dirname, 'service-worker.js')
+    : pathname === '/vendor/hls.min.js'
+      ? path.join(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js')
+      : resolvePublicPath(pathname);
 
   if (!filePath) {
     json(res, 400, { error: 'Invalid asset path.' });
@@ -330,6 +334,7 @@ function serveFile(req, res, pathname) {
     };
     if (ext === '.html') headers['Cache-Control'] = 'no-cache';
     else if (ext === '.webmanifest') headers['Cache-Control'] = 'public, max-age=3600';
+    else if (pathname === '/service-worker.js') headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
     else headers['Cache-Control'] = 'public, max-age=3600';
     res.writeHead(200, headers);
     if (req.method === 'HEAD') {
