@@ -1917,6 +1917,283 @@ ipcMain.handle('standings:fetch', async (_event, league, forceRefresh = false) =
   }
 });
 
+
+const motorsportsF1Cache = new Map();
+const MOTORSPORTS_F1_TTL_MS = 90 * 1000;
+
+function f1Stat(stats, aliases) {
+  const wanted = new Set(aliases.map((value) =>
+    String(value).toLowerCase().replace(/[^a-z0-9]/g, '')
+  ));
+  const match = (Array.isArray(stats) ? stats : []).find((stat) =>
+    [stat && stat.name, stat && stat.abbreviation, stat && stat.displayName,
+      stat && stat.shortDisplayName, stat && stat.type]
+      .some((value) => value != null &&
+        wanted.has(String(value).toLowerCase().replace(/[^a-z0-9]/g, '')))
+  );
+  return match ? (match.displayValue ?? match.value ?? '') : '';
+}
+
+async function resolveF1ApiReference(value) {
+  if (!value || typeof value !== 'object') return value;
+  const rawRef = String(value.$ref || value.href || '').trim();
+  if (!rawRef) return value;
+  try {
+    const url = new URL(rawRef.replace(/^http:/i, 'https:'));
+    if (url.protocol !== 'https:' ||
+        !['sports.core.api.espn.com', 'site.web.api.espn.com', 'site.api.espn.com'].includes(url.hostname)) {
+      return value;
+    }
+    return await fetchJson(url.toString());
+  } catch (_) {
+    return value;
+  }
+}
+
+function f1StandingEntries(payload) {
+  const output = [];
+  function visit(node, depth = 0) {
+    if (!node || depth > 6) return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => visit(item, depth + 1));
+      return;
+    }
+    if (typeof node !== 'object') return;
+    if (Array.isArray(node.entries)) output.push(...node.entries);
+    else if (Array.isArray(node.items)) output.push(...node.items);
+    if (Array.isArray(node.standings)) node.standings.forEach((item) => visit(item, depth + 1));
+    if (Array.isArray(node.children)) node.children.forEach((item) => visit(item, depth + 1));
+    if (Array.isArray(node.groups)) node.groups.forEach((item) => visit(item, depth + 1));
+  }
+  visit(payload);
+  const seen = new Set();
+  return output.filter((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const key = String(entry.id || entry.athlete && (entry.athlete.$ref || entry.athlete.id) || entry.name || '');
+    if (key && seen.has(key)) return false;
+    if (key) seen.add(key);
+    return true;
+  });
+}
+
+async function normalizeF1StandingRows(payload) {
+  const entries = f1StandingEntries(payload).slice(0, 30);
+  let cursor = 0;
+  const workerCount = Math.min(6, entries.length);
+  const rows = new Array(entries.length);
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < entries.length) {
+      const index = cursor++;
+      const entry = entries[index] || {};
+      const entityRef = entry.athlete || entry.team || entry.constructor ||
+        entry.competitor || entry.entity || {};
+      const recordRef = (Array.isArray(entry.records) && entry.records[0]) ||
+        entry.record || entry.standing || {};
+      const [entity, record] = await Promise.all([
+        resolveF1ApiReference(entityRef),
+        resolveF1ApiReference(recordRef)
+      ]);
+      const athlete = entity && typeof entity === 'object' ? entity : {};
+      const recordData = record && typeof record === 'object' ? record : {};
+      const stats = Array.isArray(recordData.stats) ? recordData.stats :
+        (Array.isArray(entry.stats) ? entry.stats : []);
+      const nestedTeam = athlete.team && typeof athlete.team === 'object'
+        ? athlete.team : (entry.team && typeof entry.team === 'object' ? entry.team : {});
+      const rankValue = f1Stat(stats, ['rank', 'position', 'place']) ||
+        entry.rank || entry.position || index + 1;
+      const numericRank = Number(String(rankValue).replace(/[^0-9.-]/g, ''));
+      const name = athlete.displayName || athlete.fullName || athlete.name ||
+        entry.displayName || entry.name || '';
+      if (!name) continue;
+      const teamLogo = nestedTeam.logo ||
+        (Array.isArray(nestedTeam.logos) && nestedTeam.logos[0] && nestedTeam.logos[0].href) ||
+        (nestedTeam.logos && nestedTeam.logos.href) || '';
+      const headshot = athlete.headshot && (athlete.headshot.href || athlete.headshot) || '';
+      rows[index] = {
+        id: String(athlete.id || entry.id || ''),
+        name,
+        team: nestedTeam.displayName || nestedTeam.shortDisplayName || nestedTeam.name ||
+          entry.teamName || (typeof entry.team === 'string' ? entry.team : ''),
+        logo: String(teamLogo || ''),
+        headshot: String(headshot || ''),
+        rank: Number.isFinite(numericRank) && numericRank > 0 ? numericRank : index + 1,
+        points: f1Stat(stats, ['championshipPts', 'points', 'pts', 'pointsTotal']),
+        wins: f1Stat(stats, ['wins', 'win']),
+        poles: f1Stat(stats, ['poles', 'polePositions']),
+        top5: f1Stat(stats, ['top5', 'topFive']),
+        top10: f1Stat(stats, ['top10', 'topTen']),
+        podiums: f1Stat(stats, ['podiums', 'podium']),
+        starts: f1Stat(stats, ['starts', 'races']),
+        dnf: f1Stat(stats, ['dnf', 'didNotFinish']),
+        behind: f1Stat(stats, ['behind', 'pointsBehind'])
+      };
+    }
+  });
+
+  await Promise.all(workers);
+  return rows.filter(Boolean).sort((a, b) => a.rank - b.rank);
+}
+
+async function loadF1Standings(year, standingsId) {
+  const urls = [
+    'https://sports.core.api.espn.com/v2/sports/racing/leagues/f1/seasons/' +
+      year + '/types/0/standings/' + standingsId + '?lang=en&region=us',
+    'https://site.web.api.espn.com/apis/v2/sports/racing/f1/standings?seasontype=1&type=' +
+      standingsId + '&level=3'
+  ];
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const requestUrl = url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+      const payload = await fetchJson(requestUrl);
+      const rows = await normalizeF1StandingRows(payload);
+      if (rows.length) return rows;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (lastError) throw lastError;
+  return [];
+}
+
+function normalizeF1Session(competition) {
+  const type = competition.type || {};
+  const statusType = competition.status && competition.status.type || {};
+  const competitors = (Array.isArray(competition.competitors) ? competition.competitors : [])
+    .map((item) => {
+      const athlete = item.athlete || {};
+      const team = item.team || {};
+      const stats = Array.isArray(item.statistics) ? item.statistics : [];
+      return {
+        id: String(item.id || athlete.id || ''),
+        position: Number(item.order || item.position || 0) || null,
+        name: athlete.displayName || athlete.fullName || athlete.shortName || athlete.name ||
+          item.displayName || item.name || 'Driver',
+        team: team.displayName || team.shortDisplayName || team.name || '',
+        winner: item.winner === true,
+        time: f1Stat(stats, ['time', 'raceTime', 'totalTime']),
+        gap: f1Stat(stats, ['behind', 'gap', 'timeBehind']),
+        points: f1Stat(stats, ['points', 'championshipPts', 'pts']),
+        status: f1Stat(stats, ['status', 'finishStatus'])
+      };
+    })
+    .sort((a, b) => (a.position || 999) - (b.position || 999));
+
+  return {
+    id: String(competition.id || ''),
+    name: type.text || type.displayName || type.abbreviation || competition.name || 'Session',
+    abbreviation: String(type.abbreviation || type.shortName || ''),
+    date: competition.date || competition.startDate || '',
+    state: String(statusType.state || ''),
+    status: statusType.detail || statusType.shortDetail || statusType.description || '',
+    completed: statusType.completed === true || statusType.state === 'post',
+    competitors
+  };
+}
+
+function normalizeF1Event(event) {
+  const sessions = (Array.isArray(event.competitions) ? event.competitions : [])
+    .map(normalizeF1Session)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return {
+    id: String(event.id || ''),
+    name: event.name || event.shortName || 'Grand Prix',
+    shortName: event.shortName || event.name || 'Grand Prix',
+    date: event.date || '',
+    endDate: event.endDate || '',
+    status: event.status && event.status.type &&
+      (event.status.type.detail || event.status.type.shortDetail) || '',
+    sessions
+  };
+}
+
+async function loadMotorsportsF1(forceRefresh = false) {
+  const cached = motorsportsF1Cache.get('F1');
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const year = new Date().getFullYear();
+  const rangeUrl = new URL('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard');
+  rangeUrl.searchParams.set('dates', String(year) + '0101-' + String(year) + '1231');
+  rangeUrl.searchParams.set('limit', '100');
+
+  let scoreboard;
+  try {
+    scoreboard = await fetchJson(rangeUrl.toString() + '&_t=' + Date.now());
+  } catch (_) {
+    scoreboard = await fetchJson('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard?_t=' + Date.now());
+  }
+
+  let league = Array.isArray(scoreboard.leagues) ? scoreboard.leagues[0] : null;
+  if (!league || !Array.isArray(league.calendar)) {
+    const fallback = await fetchJson('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard?_t=' + Date.now());
+    scoreboard = fallback;
+    league = Array.isArray(fallback.leagues) ? fallback.leagues[0] : null;
+  }
+
+  const seasonYear = Number((league && league.season && league.season.year) || year);
+  const calendar = (Array.isArray(league && league.calendar) ? league.calendar : [])
+    .map((item) => {
+      const rawRef = String(item.event && (item.event.$ref || item.event.href) || '');
+      const match = rawRef.match(/\/events\/([^/?]+)/);
+      return {
+        id: match ? match[1] : '',
+        name: item.label || item.name || 'Grand Prix',
+        startDate: item.startDate || '',
+        endDate: item.endDate || ''
+      };
+    })
+    .filter((item) => item.name)
+    .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+
+  const events = (Array.isArray(scoreboard.events) ? scoreboard.events : [])
+    .map(normalizeF1Event)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+  const [driversResult, constructorsResult] = await Promise.allSettled([
+    loadF1Standings(seasonYear, 0),
+    loadF1Standings(seasonYear, 1)
+  ]);
+
+  const value = {
+    ok: true,
+    season: seasonYear,
+    league: {
+      name: (league && league.name) || 'Formula 1',
+      abbreviation: (league && league.abbreviation) || 'F1',
+      logo: league && Array.isArray(league.logos) && league.logos[0] && league.logos[0].href || ''
+    },
+    calendar,
+    events,
+    drivers: driversResult.status === 'fulfilled' ? driversResult.value : [],
+    constructors: constructorsResult.status === 'fulfilled' ? constructorsResult.value : [],
+    errors: {
+      drivers: driversResult.status === 'rejected'
+        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : '',
+      constructors: constructorsResult.status === 'rejected'
+        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : ''
+    },
+    updatedAt: Date.now()
+  };
+
+  motorsportsF1Cache.set('F1', {
+    value,
+    expiresAt: Date.now() + MOTORSPORTS_F1_TTL_MS
+  });
+  return value;
+}
+
+ipcMain.handle('motorsports:f1:fetch', async (_event, forceRefresh = false) => {
+  try {
+    return await loadMotorsportsF1(forceRefresh === true);
+  } catch (error) {
+    return {
+      ok: false,
+      error: String(error && error.message || error || 'Could not load Formula 1 data from ESPN.')
+    };
+  }
+});
+
 function normalizeProbabilityPoints(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.map((point, index) => {

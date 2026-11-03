@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=streams-page-cleanup-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=motorsports-f1-20261103-1">
 </head>
 <body>
 <main class="shell">
@@ -63,6 +63,7 @@
       <button type="button" class="league-link" data-tab="MLB"><span class="league-mark baseball-mark" aria-hidden="true">⚾</span><span>MLB</span></button>
       <button type="button" class="league-link" data-tab="UFC"><span class="league-mark ufc-mark" aria-hidden="true">🥊</span><span>MMA</span></button>
       <button type="button" class="league-link" data-tab="SOCCER"><span class="league-mark soccer-mark" aria-hidden="true">⚽</span><span>Soccer</span></button>
+      <button type="button" class="league-link motorsports-sport-link" data-home-view="motorsports" title="Formula 1 schedule, results and standings"><span class="league-mark motorsports-mark" aria-hidden="true">🏎️</span><span>Motorsports</span></button>
       <div class="sidebar-heading sidebar-secondary-heading"><span>COLLEGE</span></div>
       <button type="button" class="league-link" data-tab="CBB"><span class="league-mark college-mark" aria-hidden="true">🏀</span><span>College Basketball</span></button>
       <button type="button" class="league-link" data-tab="CFB"><span class="league-mark college-mark" aria-hidden="true">🏈</span><span>College Football</span></button>
@@ -85,6 +86,7 @@
         <button type="button" class="league-link" data-tab="UFC"><span class="league-mark ufc-mark" aria-hidden="true">🥊</span><span>MMA</span></button>
         <button type="button" class="league-link stream-sidebar-category" id="fightStreamsSidebarButton" data-stream-category-key="fight-sports" title="Live MMA and boxing streams"><span class="league-mark stream-sidebar-icon">🥊</span><span>Fighting Sports</span></button>
         <button type="button" class="league-link" data-tab="SOCCER"><span class="league-mark soccer-mark">⚽</span><span>Soccer</span></button>
+        <button type="button" class="league-link motorsports-sport-link" data-home-view="motorsports" title="Formula 1 schedule, results and standings"><span class="league-mark motorsports-mark">🏎️</span><span>Motorsports</span></button>
         <div class="sidebar-heading sidebar-secondary-heading"><span>COLLEGE</span></div>
         <button type="button" class="league-link" data-tab="CBB"><span class="league-mark college-mark">🏀</span><span>College Basketball</span></button>
         <button type="button" class="league-link" data-tab="CFB"><span class="league-mark college-mark">🏈</span><span>College Football</span></button>
@@ -149,6 +151,43 @@
           <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
           <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
         </section>
+
+        <section id="motorsportsPanel" class="home-view-panel motorsports-panel" hidden>
+          <div class="motorsports-page-header">
+            <div class="motorsports-page-title">
+              <div class="motorsports-eyebrow">ESPN MOTORSPORTS · FORMULA 1</div>
+              <h1>Motorsports</h1>
+              <p>Formula 1 race weekends, session results and championship standings.</p>
+            </div>
+            <button id="motorsportsRefreshBtn" class="motorsports-refresh-btn" type="button" title="Refresh Formula 1 data from ESPN">↻ Refresh ESPN</button>
+          </div>
+          <div id="motorsportsStatus" class="motorsports-status" role="status" aria-live="polite">Loading Formula 1 data from ESPN…</div>
+          <div id="motorsportsSummary" class="motorsports-summary-grid"></div>
+          <div class="motorsports-feature-grid">
+            <section class="motorsports-section motorsports-next-race">
+              <div class="motorsports-section-heading"><h2>Next Grand Prix</h2><span>F1 CALENDAR</span></div>
+              <div id="motorsportsNextRace" class="motorsports-next-race-content"></div>
+            </section>
+            <section class="motorsports-section motorsports-latest-results">
+              <div class="motorsports-section-heading"><h2>Latest Session Results</h2><span>ESPN LIVE DATA</span></div>
+              <div id="motorsportsLatestResults" class="motorsports-table-wrap"></div>
+            </section>
+          </div>
+          <div class="motorsports-standings-grid">
+            <section class="motorsports-section">
+              <div class="motorsports-section-heading"><h2>Driver Standings</h2><span id="motorsportsDriversMeta">2026 SEASON</span></div>
+              <div id="motorsportsDrivers" class="motorsports-table-wrap"></div>
+            </section>
+            <section class="motorsports-section">
+              <div class="motorsports-section-heading"><h2>Constructor Standings</h2><span id="motorsportsConstructorsMeta">2026 SEASON</span></div>
+              <div id="motorsportsConstructors" class="motorsports-table-wrap"></div>
+            </section>
+          </div>
+          <section class="motorsports-section motorsports-calendar-section">
+            <div class="motorsports-section-heading"><h2>Race Calendar</h2><span id="motorsportsCalendarMeta">FORMULA 1</span></div>
+            <div id="motorsportsCalendar" class="motorsports-calendar-grid"></div>
+          </section>
+        </section>
         <section id="playoffPanel" class="home-view-panel playoff-panel" hidden><div id="playoffContent"></div></section>
       </main>
       <aside class="right-rail no-drag" id="rightRail" hidden>
@@ -202,8 +241,8 @@
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
   <script src="/web-api.js?v=live-sidebar-now-20261103-1"></script>
-  <script src="/pwa.js?v=streams-hub-20261103-8"></script>
+  <script src="/pwa.js?v=motorsports-f1-20261103-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=streams-page-cleanup-20261103-1"></script>
+  <script src="/renderer.js?v=motorsports-f1-20261103-1"></script>
 </body>
 </html>

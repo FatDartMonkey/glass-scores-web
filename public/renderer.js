@@ -67,6 +67,18 @@
     standingsPanel: document.getElementById('standingsPanel'),
     playoffPanel: document.getElementById('playoffPanel'),
     streamsPanel: document.getElementById('streamsPanel'),
+    motorsportsPanel: document.getElementById('motorsportsPanel'),
+    motorsportsRefreshBtn: document.getElementById('motorsportsRefreshBtn'),
+    motorsportsStatus: document.getElementById('motorsportsStatus'),
+    motorsportsSummary: document.getElementById('motorsportsSummary'),
+    motorsportsNextRace: document.getElementById('motorsportsNextRace'),
+    motorsportsLatestResults: document.getElementById('motorsportsLatestResults'),
+    motorsportsDrivers: document.getElementById('motorsportsDrivers'),
+    motorsportsConstructors: document.getElementById('motorsportsConstructors'),
+    motorsportsDriversMeta: document.getElementById('motorsportsDriversMeta'),
+    motorsportsConstructorsMeta: document.getElementById('motorsportsConstructorsMeta'),
+    motorsportsCalendar: document.getElementById('motorsportsCalendar'),
+    motorsportsCalendarMeta: document.getElementById('motorsportsCalendarMeta'),
     streamsRefreshBtn: document.getElementById('streamsRefreshBtn'),
     streamCategoryNav: document.getElementById('streamCategoryNav'),
     streamSidebarHeading: document.getElementById('streamSidebarHeading'),
@@ -189,6 +201,7 @@
     fullscreen: false,
     rosterCache: new Map(),
     playerCache: new Map(),
+    motorsports: { loaded: false, loading: false, error: '', data: null },
     streamsHub: {
       categories: [],
       categoriesLoaded: false,
@@ -6551,7 +6564,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const alwaysOn = /24\s*\/\s*7|always[\s_-]*on/.test(combined);
     const americanFootball = /^american[\s_-]*football(?:[\s_-]*streams?)?$/.test(key) ||
       /^american football(?: streams?)?$/.test(label);
-    return alwaysOn || americanFootball;
+    const motorsports = /motor[\s_-]*sports?|racing/.test(combined);
+    return alwaysOn || americanFootball || motorsports;
   }
 
   const STREAM_HUB_SPORT_HINTS = [
@@ -7089,6 +7103,251 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!hub.error && hub.categoryKey) await loadStreamHubCategory(hub.categoryKey, false);
   }
 
+
+  function motorsportsDate(value, includeYear = false) {
+    const date = new Date(value || '');
+    if (!Number.isFinite(date.getTime())) return 'Date TBA';
+    const options = { month: 'short', day: 'numeric' };
+    if (includeYear) options.year = 'numeric';
+    return new Intl.DateTimeFormat(undefined, options).format(date);
+  }
+
+  function motorsportsCell(value, className = '') {
+    const cell = document.createElement('td');
+    if (className) cell.className = className;
+    cell.textContent = value == null || value === '' ? '—' : String(value);
+    return cell;
+  }
+
+  function motorsportsTable(rows, columns, emptyMessage, maxRows = 10) {
+    const wrap = document.createElement('div');
+    wrap.className = 'motorsports-table-scroll';
+    if (!Array.isArray(rows) || !rows.length) {
+      wrap.append(el('div', 'motorsports-empty', emptyMessage));
+      return wrap;
+    }
+    const table = document.createElement('table');
+    table.className = 'motorsports-data-table';
+    const head = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    columns.forEach((column) => {
+      const th = document.createElement('th');
+      th.textContent = column.label;
+      headerRow.append(th);
+    });
+    head.append(headerRow);
+    const body = document.createElement('tbody');
+    rows.slice(0, maxRows).forEach((row, index) => {
+      const tr = document.createElement('tr');
+      columns.forEach((column) => {
+        tr.append(motorsportsCell(column.value(row, index), column.className || ''));
+      });
+      body.append(tr);
+    });
+    table.append(head, body);
+    wrap.append(table);
+    return wrap;
+  }
+
+  function renderMotorsportsPage() {
+    const hub = state.motorsports;
+    const data = hub.data;
+    if (!els.motorsportsPanel) return;
+
+    if (els.motorsportsStatus) {
+      if (hub.loading) {
+        els.motorsportsStatus.textContent = 'Loading Formula 1 schedule and championship data from ESPN…';
+      } else if (hub.error) {
+        els.motorsportsStatus.textContent = hub.error;
+      } else if (data) {
+        const partial = [data.errors && data.errors.drivers, data.errors && data.errors.constructors].filter(Boolean);
+        els.motorsportsStatus.textContent = partial.length
+          ? 'ESPN schedule loaded · Some championship data is temporarily unavailable.'
+          : 'ESPN data updated ' + new Date(data.updatedAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      }
+    }
+    if (!data) {
+      if (hub.loading && els.motorsportsSummary) {
+        els.motorsportsSummary.replaceChildren(el('div', 'motorsports-empty', 'Loading the current Formula 1 season…'));
+      } else if (els.motorsportsSummary) {
+        els.motorsportsSummary.replaceChildren(el('div', 'motorsports-empty', hub.error || 'Formula 1 data is not available right now.'));
+      }
+      return;
+    }
+
+    const calendar = Array.isArray(data.calendar) ? data.calendar : [];
+    const events = Array.isArray(data.events) ? data.events : [];
+    const drivers = Array.isArray(data.drivers) ? data.drivers : [];
+    const constructors = Array.isArray(data.constructors) ? data.constructors : [];
+    const now = Date.now();
+    const nextRace = calendar.find((race) => {
+      const end = Date.parse(race.endDate || race.startDate || '');
+      return Number.isFinite(end) && end >= now;
+    }) || calendar.find((race) => {
+      const start = Date.parse(race.startDate || '');
+      return Number.isFinite(start) && start >= now;
+    });
+    const completedRaces = calendar.filter((race) => {
+      const end = Date.parse(race.endDate || '');
+      return Number.isFinite(end) && end < now;
+    });
+
+    if (els.motorsportsSummary) {
+      els.motorsportsSummary.replaceChildren();
+      const leader = drivers[0] || null;
+      const constructorLeader = constructors[0] || null;
+      [
+        { label: 'SEASON', value: String(data.season || '—'), detail: 'Formula 1' },
+        { label: 'RACE WEEKENDS', value: String(calendar.length || '—'), detail: completedRaces.length + ' completed' },
+        { label: 'DRIVER CHAMPIONSHIP LEADER', value: leader ? leader.name : '—', detail: leader ? String(leader.points || '—') + ' points' : 'ESPN standings' },
+        { label: 'CONSTRUCTOR LEADER', value: constructorLeader ? constructorLeader.name : '—', detail: constructorLeader ? String(constructorLeader.points || '—') + ' points' : 'ESPN standings' }
+      ].forEach((item) => {
+        const card = el('article', 'motorsports-stat-card');
+        card.append(
+          el('div', 'motorsports-stat-label', item.label),
+          el('div', 'motorsports-stat-value', item.value),
+          el('div', 'motorsports-stat-detail', item.detail)
+        );
+        els.motorsportsSummary.append(card);
+      });
+    }
+
+    if (els.motorsportsNextRace) {
+      els.motorsportsNextRace.replaceChildren();
+      if (!nextRace) {
+        els.motorsportsNextRace.append(el('div', 'motorsports-empty', 'The next Grand Prix has not been posted by ESPN yet.'));
+      } else {
+        const start = motorsportsDate(nextRace.startDate, true);
+        const end = motorsportsDate(nextRace.endDate, true);
+        const content = el('div', 'motorsports-next-race-card');
+        content.append(
+          el('div', 'motorsports-next-race-kicker', 'UP NEXT'),
+          el('div', 'motorsports-next-race-name', nextRace.name),
+          el('div', 'motorsports-next-race-dates', start === end ? start : start + ' – ' + end),
+          el('div', 'motorsports-next-race-note', 'Race weekend schedule and session results are supplied by ESPN.')
+        );
+        els.motorsportsNextRace.append(content);
+      }
+    }
+
+    if (els.motorsportsDriversMeta) els.motorsportsDriversMeta.textContent = String(data.season || '') + ' SEASON';
+    if (els.motorsportsConstructorsMeta) els.motorsportsConstructorsMeta.textContent = String(data.season || '') + ' SEASON';
+    if (els.motorsportsCalendarMeta) els.motorsportsCalendarMeta.textContent = calendar.length + ' RACE WEEKENDS';
+
+    if (els.motorsportsDrivers) {
+      els.motorsportsDrivers.replaceChildren(motorsportsTable(
+        drivers,
+        [
+          { label: 'POS', value: (row, index) => row.rank || index + 1, className: 'motorsports-position' },
+          { label: 'DRIVER', value: (row) => row.name },
+          { label: 'TEAM', value: (row) => row.team || '—' },
+          { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
+          { label: 'W', value: (row) => row.wins },
+          { label: 'POD', value: (row) => row.podiums || row.top5 }
+        ],
+        data.errors && data.errors.drivers || 'Driver standings have not been returned by ESPN.'
+      ));
+    }
+
+    if (els.motorsportsConstructors) {
+      els.motorsportsConstructors.replaceChildren(motorsportsTable(
+        constructors,
+        [
+          { label: 'POS', value: (row, index) => row.rank || index + 1, className: 'motorsports-position' },
+          { label: 'CONSTRUCTOR', value: (row) => row.name },
+          { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
+          { label: 'W', value: (row) => row.wins },
+          { label: 'POD', value: (row) => row.podiums || row.top5 }
+        ],
+        data.errors && data.errors.constructors || 'Constructor standings have not been returned by ESPN.'
+      ));
+    }
+
+    if (els.motorsportsLatestResults) {
+      els.motorsportsLatestResults.replaceChildren();
+      const allSessions = events.flatMap((event) =>
+        (event.sessions || []).map((session) => Object.assign({ eventName: event.name }, session))
+      );
+      const completedSessions = allSessions.filter((session) =>
+        session.completed && Array.isArray(session.competitors) && session.competitors.length
+      ).sort((a, b) => Date.parse(b.date || '') - Date.parse(a.date || ''));
+      const latestRace = completedSessions.find((session) =>
+        /^race$/i.test(String(session.abbreviation || session.name || '').trim()) ||
+        /(^|[^a-z])race([^a-z]|$)/i.test(String(session.name || ''))
+      ) || completedSessions[0];
+      if (!latestRace) {
+        els.motorsportsLatestResults.append(el('div', 'motorsports-empty', 'No completed race-session results are available in ESPN’s current scoreboard response.'));
+      } else {
+        els.motorsportsLatestResults.append(
+          el('div', 'motorsports-results-subheading', latestRace.eventName + ' · ' + latestRace.name)
+        );
+        els.motorsportsLatestResults.append(motorsportsTable(
+          latestRace.competitors,
+          [
+            { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
+            { label: 'DRIVER', value: (row) => row.name },
+            { label: 'TEAM', value: (row) => row.team || '—' },
+            { label: 'TIME / GAP', value: (row) => row.time || row.gap || row.status || '—' },
+            { label: 'PTS', value: (row) => row.points || '—', className: 'motorsports-points' }
+          ],
+          'No driver results were returned for this session.',
+          10
+        ));
+      }
+    }
+
+    if (els.motorsportsCalendar) {
+      els.motorsportsCalendar.replaceChildren();
+      const previous = calendar.filter((race) => {
+        const end = Date.parse(race.endDate || '');
+        return Number.isFinite(end) && end < now;
+      }).slice(-2).reverse();
+      const upcoming = calendar.filter((race) => {
+        const end = Date.parse(race.endDate || race.startDate || '');
+        return Number.isFinite(end) && end >= now;
+      }).slice(0, 8);
+      const visible = [...previous, ...upcoming];
+      if (!visible.length) {
+        els.motorsportsCalendar.append(el('div', 'motorsports-empty', 'No race weekends are listed for this season yet.'));
+      } else {
+        visible.forEach((race) => {
+          const isPast = Date.parse(race.endDate || '') < now;
+          const card = el('article', 'motorsports-calendar-card' + (isPast ? ' completed' : ''));
+          const dateLabel = motorsportsDate(race.startDate, false) + ' – ' + motorsportsDate(race.endDate, false);
+          card.append(
+            el('div', 'motorsports-calendar-date', dateLabel),
+            el('div', 'motorsports-calendar-name', race.name),
+            el('div', 'motorsports-calendar-state', isPast ? 'COMPLETED' : 'UPCOMING')
+          );
+          els.motorsportsCalendar.append(card);
+        });
+      }
+    }
+  }
+
+  async function loadMotorsportsPage(forceRefresh = false) {
+    const hub = state.motorsports;
+    if (hub.loading) return;
+    if (hub.loaded && !forceRefresh) {
+      renderMotorsportsPage();
+      return;
+    }
+    hub.loading = true;
+    hub.error = '';
+    renderMotorsportsPage();
+    try {
+      const result = await window.widget.fetchMotorsportsF1(forceRefresh);
+      if (!result || !result.ok) throw new Error(result && result.error || 'ESPN could not load Formula 1 data.');
+      hub.data = result;
+      hub.loaded = true;
+    } catch (error) {
+      hub.error = String(error && error.message || error || 'Could not load Formula 1 data.');
+    } finally {
+      hub.loading = false;
+      renderMotorsportsPage();
+    }
+  }
+
   function renderViewControls() {
     if (state.homeView === 'playoffs') state.homeView = 'standings';
     els.homeViewButtons.forEach((button) => {
@@ -7099,7 +7358,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.scoresPanel.hidden = state.homeView !== 'scores';
     els.standingsPanel.hidden = state.homeView !== 'standings';
     if (els.streamsPanel) els.streamsPanel.hidden = state.homeView !== 'streams';
+    if (els.motorsportsPanel) els.motorsportsPanel.hidden = state.homeView !== 'motorsports';
     if (els.playoffPanel) els.playoffPanel.hidden = true;
+    document.body.classList.toggle('motorsports-active', state.homeView === 'motorsports');
+    document.querySelectorAll('.motorsports-sport-link').forEach((button) => button.classList.toggle('active', state.homeView === 'motorsports'));
     document.querySelectorAll('.rail-btn').forEach((button) => {
       const activeHome = button.dataset.homeView === state.homeView;
       const activeCategory = button.dataset.streamCategoryKey &&
@@ -7117,11 +7379,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   async function setHomeView(view, categoryKey = '') {
     const normalized = view === 'playoffs' ? 'standings' : view;
-    if (!['scores', 'standings', 'streams'].includes(normalized)) return;
+    if (!['scores', 'standings', 'streams', 'motorsports'].includes(normalized)) return;
     state.homeView = normalized;
     renderViewControls();
     if (normalized === 'standings') await loadStandingsForView(true);
     if (normalized === 'streams') await loadStreamHubCategories(false, categoryKey);
+    if (normalized === 'motorsports') await loadMotorsportsPage(false);
     renderRightRail();
   }
 
@@ -8001,7 +8264,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderRightRail() {
-    if (state.homeView === 'streams') {
+    if (state.homeView === 'streams' || state.homeView === 'motorsports') {
       const rail = document.querySelector('.right-rail');
       const dashboardLayout = document.querySelector('.dashboard-layout');
       if (rail) rail.hidden = true;
@@ -8210,7 +8473,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.list.classList.remove('entering');
     }, 650);
 
-    if (state.homeView !== 'scores') {
+    if (state.homeView === 'standings') {
       await loadStandingsForView();
     }
 
@@ -8299,7 +8562,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       renderFeaturedGame();
       renderRightRail();
       primeVisibleCardLeaders();
-      if (state.homeView !== 'scores') loadStandingsForView();
+      if (state.homeView === 'standings') loadStandingsForView();
       schedule();
     }
   }
@@ -8327,9 +8590,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   if (mobileSportsBackdrop) {
     mobileSportsBackdrop.addEventListener('click', () => setMobileSportsDrawer(false));
   }
-  els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => setHomeView(btn.dataset.homeView)));
+  els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => {
+    void setHomeView(btn.dataset.homeView);
+    if (btn.closest('#mobileSportsDrawer')) setMobileSportsDrawer(false);
+  }));
   const fightStreamsSidebarButton = document.getElementById('fightStreamsSidebarButton');
   if (fightStreamsSidebarButton) fightStreamsSidebarButton.addEventListener('click', () => setHomeView('streams', 'fight-sports'));
+  if (els.motorsportsRefreshBtn) els.motorsportsRefreshBtn.addEventListener('click', () => {
+    state.motorsports.loaded = false;
+    void loadMotorsportsPage(true);
+  });
   if (els.streamsRefreshBtn) els.streamsRefreshBtn.addEventListener('click', () => {
     state.streamsHub.categoriesLoaded = false;
     state.streamsHub.categoryProgress.clear();
