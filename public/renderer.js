@@ -6603,13 +6603,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (type === 'hls') return 'HLS';
     if (type === 'dash') return 'MPEG-DASH';
     if (type === 'file') return 'Direct Video';
-    return 'Direct Stream';
+    return 'Other Direct';
   }
 
   function streamTypeGroup(type) {
     if (type === 'hls') return 'hls';
     if (type === 'dash') return 'dash';
-    return 'direct';
+    if (type === 'file') return 'file';
+    return 'auto';
   }
 
   function renderStreamHub() {
@@ -6730,7 +6731,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           const groups = [
             { key: 'hls', label: 'HLS STREAMS' },
             { key: 'dash', label: 'MPEG-DASH STREAMS' },
-            { key: 'direct', label: 'DIRECT VIDEO STREAMS' }
+            { key: 'file', label: 'DIRECT VIDEO FILES' },
+            { key: 'auto', label: 'OTHER DIRECT STREAMS' }
           ];
           for (const group of groups) {
             const streams = filtered.filter((stream) => streamTypeGroup(stream.type) === group.key);
