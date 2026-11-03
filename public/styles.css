@@ -9731,7 +9731,7 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
   }
 
   .pwa-web .mobile-sports-select-wrap::after {
-    content: 'Ã¢Å’â€ž';
+    content: '\25BE';
     position: absolute;
     top: 50%;
     right: 14px;
