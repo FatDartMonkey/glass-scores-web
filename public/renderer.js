@@ -6548,6 +6548,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     { label: 'Billiards', icon: '🎱', words: ['billiard', 'snooker', 'pool'] },
     { label: 'Cricket', icon: '🏏', words: ['cricket', 'icc'] },
     { label: 'Darts', icon: '🎯', words: ['darts', 'pdc'] },
+    { label: 'Volleyball', icon: '🏐', words: ['volleyball'] },
+    { label: 'Table Tennis', icon: '🏓', words: ['table tennis', 'ping pong'] },
+    { label: 'Badminton', icon: '🏸', words: ['badminton'] },
+    { label: 'Handball', icon: '🤾', words: ['handball'] },
+    { label: 'Cycling', icon: '🚴', words: ['cycling', 'tour de france'] },
+    { label: 'Wrestling', icon: '🤼', words: ['wrestling'] },
+    { label: 'Athletics', icon: '🏃', words: ['athletics', 'track and field'] },
+    { label: 'Swimming', icon: '🏊', words: ['swimming', 'aquatics'] },
+    { label: 'Esports', icon: '🎮', words: ['esports', 'e sports'] },
     { label: 'Australian Football', icon: '🏉', words: ['afl', 'australian rules'] }
   ];
 
