@@ -358,7 +358,13 @@
       const missingNames = [
         { name: fight.away?.fullName || fight.away?.name || fight.fighterA, fighter: fight.away },
         { name: fight.home?.fullName || fight.home?.name || fight.fighterB, fighter: fight.home }
-      ].filter((entry) => entry.name && !state.profiles[profileKey(entry.name)]).map((entry) => entry.name);
+      ].filter((entry) => {
+        if (!entry.name) return false;
+        const profile = state.profiles[profileKey(entry.name)];
+        if (!profile) return true;
+        const trustedImageSources = ['TheSportsDB', 'Salita Promotions', 'World Boxing Association'];
+        return !profile.headshot && !trustedImageSources.includes(profile.source);
+      }).map((entry) => entry.name);
       if (missingNames.length) {
         fight.profileLookupRequested = true;
         getJson('/api/boxing/profiles?names=' + encodeURIComponent(missingNames.join('|'))).then((payload) => {
