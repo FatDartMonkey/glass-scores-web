@@ -75,17 +75,9 @@
   border-bottom: 1px solid var(--card-border) !important;
 }
 
-#statsDrawer .pregame-football-roster-row:last-child {
-  border-bottom: 0 !important;
-}
-
-#statsDrawer .pregame-football-roster-row:nth-child(even) {
-  background: rgba(255,255,255,.025) !important;
-}
-
-#statsDrawer .pregame-football-roster-row:hover {
-  background: var(--hover) !important;
-}
+#statsDrawer .pregame-football-roster-row:last-child { border-bottom: 0 !important; }
+#statsDrawer .pregame-football-roster-row:nth-child(even) { background: rgba(255,255,255,.025) !important; }
+#statsDrawer .pregame-football-roster-row:hover { background: var(--hover) !important; }
 
 #statsDrawer .pregame-football-roster-table td {
   height: 54px !important;
@@ -112,7 +104,8 @@
   white-space: normal !important;
 }
 
-#statsDrawer .pregame-football-headshot {
+#statsDrawer .pregame-football-headshot,
+#statsDrawer .pregame-football-headshot-placeholder {
   display: block !important;
   width: 38px !important;
   height: 38px !important;
@@ -123,17 +116,6 @@
   object-fit: cover !important;
   object-position: center top !important;
   background: rgba(255,255,255,.07);
-  border: 1px solid var(--card-border);
-}
-
-#statsDrawer .pregame-football-headshot-placeholder {
-  display: block !important;
-  width: 38px !important;
-  height: 38px !important;
-  min-width: 38px !important;
-  flex: 0 0 38px !important;
-  border-radius: 50%;
-  background: var(--card);
   border: 1px solid var(--card-border);
 }
 
@@ -148,19 +130,7 @@
   overflow: hidden !important;
 }
 
-#statsDrawer .pregame-football-player-name {
-  display: block !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  font-size: 11px !important;
-  line-height: 1.15 !important;
-  font-weight: 850 !important;
-  color: var(--text) !important;
-}
-
+#statsDrawer .pregame-football-player-name,
 #statsDrawer .pregame-football-player-meta {
   display: block !important;
   min-width: 0 !important;
@@ -168,6 +138,16 @@
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
+}
+
+#statsDrawer .pregame-football-player-name {
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+  font-weight: 850 !important;
+  color: var(--text) !important;
+}
+
+#statsDrawer .pregame-football-player-meta {
   font-size: 8px !important;
   line-height: 1.2 !important;
   font-weight: 650 !important;
@@ -218,7 +198,9 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* Score-card text stability                                          */
+/* Score cards: never allow team names/records/scores to break.       */
+/* The mobile card grid is intentionally rebuilt so the team name gets  */
+/* the flexible column instead of being squeezed into a tiny track.    */
 /* ------------------------------------------------------------------ */
 #list .card,
 #list .card * {
@@ -226,31 +208,75 @@
   word-break: normal !important;
 }
 
-#list .team {
+#list .card {
   min-width: 0 !important;
 }
 
-#list .team .abbr,
-#list .team .record,
-#list .team .score {
+#list .card .team {
+  display: grid !important;
+  grid-template-columns: 18px 28px minmax(0, 1fr) auto auto !important;
+  align-items: center !important;
+  column-gap: 6px !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+#list .card .team .star-btn {
+  min-width: 0 !important;
+  width: 18px !important;
+}
+
+#list .card .team .card-team-logo-frame {
+  min-width: 28px !important;
+  width: 28px !important;
+  flex: 0 0 28px !important;
+}
+
+#list .card .team .abbr {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
   white-space: nowrap !important;
   word-break: normal !important;
   overflow-wrap: normal !important;
+  font-size: 12px !important;
+  line-height: 1.15 !important;
+  font-weight: 900 !important;
 }
 
-#list .team .abbr {
-  min-width: 0 !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-}
-
-#list .team .record {
-  flex: 0 0 auto !important;
-}
-
-#list .team .score {
-  flex: 0 0 auto !important;
+#list .card .team .record,
+#list .card .team .score {
+  display: block !important;
   min-width: max-content !important;
+  white-space: nowrap !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  flex: 0 0 auto !important;
+}
+
+#list .card .team .record {
+  font-size: 9px !important;
+}
+
+#list .card .team .score {
+  font-size: 16px !important;
+}
+
+#list .card .card-top,
+#list .card .card-top * {
+  min-width: 0;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+
+#list .card .open-match-pill,
+#list .card .game-watch-btn {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  word-break: normal !important;
 }
 
 #list .leader-chip,
@@ -277,9 +303,7 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* Open Match: show exactly one detail pane at a time.                 */
-/* The old rules only hid box/PBP, leaving probability/watch/etc.       */
-/* stacked below the box pane on narrow screens.                       */
+/* Open Match: exactly one pane at a time.                             */
 /* ------------------------------------------------------------------ */
 #statsDrawer .detail-panes {
   flex: 1 1 auto !important;
@@ -323,55 +347,29 @@
   min-width: 0 !important;
 }
 
-#statsDrawer .probability-summary {
-  overflow: hidden !important;
-}
-
+#statsDrawer .probability-summary { overflow: hidden !important; }
 #statsDrawer .probability-team,
-#statsDrawer .probability-team-name {
-  min-width: 0 !important;
-  max-width: 100% !important;
-}
-
-#statsDrawer .probability-team-name {
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-#statsDrawer .probability-team strong {
-  white-space: nowrap !important;
-  flex: 0 0 auto !important;
-}
+#statsDrawer .probability-team-name { min-width: 0 !important; max-width: 100% !important; }
+#statsDrawer .probability-team-name { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#statsDrawer .probability-team strong { white-space: nowrap !important; flex: 0 0 auto !important; }
 
 @media (max-width: 520px) {
-  #statsDrawer .overlay-header {
-    padding: 8px 8px 7px !important;
+  #list .card .team {
+    grid-template-columns: 16px 24px minmax(0, 1fr) auto auto !important;
+    column-gap: 5px !important;
+    min-height: 28px !important;
   }
 
-  #statsDrawer .overlay-title {
-    font-size: 11px !important;
-  }
+  #list .card .team .star-btn { width: 16px !important; }
+  #list .card .team .card-team-logo-frame { min-width: 24px !important; width: 24px !important; }
+  #list .card .team .abbr { font-size: 10px !important; line-height: 1.1 !important; }
+  #list .card .team .record { font-size: 7px !important; }
+  #list .card .team .score { font-size: 13px !important; }
 
-  #statsDrawer .detail-tabs {
-    gap: 4px !important;
-    padding: 5px 8px 0 !important;
-  }
-
-  #statsDrawer .detail-tab {
-    min-width: 0 !important;
-    padding: 5px 5px !important;
-    font-size: 8px !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-  }
-
-  #statsDrawer .stats-team-tabs {
-    padding: 5px 8px 3px !important;
-  }
-
-  #statsDrawer .stats-hero {
-    padding: 7px 9px !important;
-  }
+  #statsDrawer .overlay-header { padding: 8px 8px 7px !important; }
+  #statsDrawer .overlay-title { font-size: 11px !important; }
+  #statsDrawer .detail-tabs { gap: 4px !important; padding: 5px 8px 0 !important; }
+  #statsDrawer .detail-tab { min-width: 0 !important; padding: 5px 5px !important; font-size: 8px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+  #statsDrawer .stats-team-tabs { padding: 5px 8px 3px !important; }
+  #statsDrawer .stats-hero { padding: 7px 9px !important; }
 }
