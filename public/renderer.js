@@ -7519,9 +7519,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function populateLeagueSelects() {
-    for (const select of [els.standingsLeagueSelect, els.playoffLeagueSelect]) {
+    for (const [select, leagues] of [
+      [els.standingsLeagueSelect, ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC', 'F1']],
+      [els.playoffLeagueSelect, ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC']]
+    ]) {
       if (!select || select.options.length) continue;
-      for (const league of ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB', 'UFC', 'F1']) {
+      for (const league of leagues) {
         const option = document.createElement('option');
         option.value = league;
         option.textContent = STANDINGS_LABELS[league];
