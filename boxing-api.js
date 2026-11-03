@@ -209,6 +209,43 @@ function extractFighterProfile(candidate, requestedName) {
     source: 'ESPN'
   };
 }
+async function fetchEspnAthleteDetails(athleteId) {
+  const id = encodeURIComponent(String(athleteId || '').trim());
+  if (!id) return null;
+  const urls = [
+    'https://sports.core.api.espn.com/v2/sports/boxing/leagues/boxing/athletes/' + id + '?lang=en&region=us',
+    'https://site.api.espn.com/apis/site/v2/sports/boxing/boxing/athletes/' + id
+  ];
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1)' }, signal: AbortSignal.timeout(8000) });
+      if (response.ok) return await response.json();
+    } catch (_) {}
+  }
+  return null;
+}
+function mergeEspnProfile(base, detail) {
+  if (!detail || typeof detail !== 'object') return base;
+  const read = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') ?? '';
+  const rawRecord = read(detail.recordSummary, detail.record, detail.records, detail.record?.summary);
+  const stats = detail.statistics || detail.stats || base.stats || {};
+  const recordText = typeof rawRecord === 'string' ? rawRecord : read(rawRecord?.displayValue, rawRecord?.summary, rawRecord?.value);
+  return {
+    ...base,
+    name: read(detail.displayName, detail.fullName, detail.name, base.name),
+    headshot: firstImage(detail.headshot || detail.image || detail.images) || base.headshot,
+    record: recordText || base.record,
+    nationality: read(detail.nationality, detail.country, detail.birthPlace?.country, base.nationality),
+    dateOfBirth: read(detail.dateOfBirth, detail.birthDate, base.dateOfBirth),
+    age: read(detail.age, base.age),
+    height: read(detail.displayHeight, detail.height, base.height),
+    weight: read(detail.displayWeight, detail.weight, base.weight),
+    reach: read(detail.reach, base.reach),
+    stance: read(detail.stance, base.stance),
+    division: read(detail.weightClass, detail.division, base.division),
+    stats: stats && typeof stats === 'object' ? stats : base.stats
+  };
+}
 async function fetchEspnFighterProfile(name) {
   const key = normalizeFighterName(name);
   if (!key) return null;
@@ -236,8 +273,10 @@ async function fetchEspnFighterProfile(name) {
         return { candidate, score: (exact ? 100 : partial ? 45 : 0) + (athlete ? 20 : 0) + (candidate.headshot || candidate.image ? 5 : 0) };
       }).filter((item) => item.score >= 45).sort((a, b) => b.score - a.score);
       if (!ranked.length) continue;
-      const profile = extractFighterProfile(ranked[0].candidate, name);
+      let profile = extractFighterProfile(ranked[0].candidate, name);
       if (profile.name && profile.id) {
+        const details = await fetchEspnAthleteDetails(profile.id);
+        profile = mergeEspnProfile(profile, details);
         fighterProfileCache.set(key, { value: profile, expiresAt: Date.now() + FIGHTER_PROFILE_TTL_MS });
         return profile;
       }
