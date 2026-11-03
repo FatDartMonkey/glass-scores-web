@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 (() => {
   const appRoot = document.documentElement;
@@ -29,89 +29,68 @@
     }
   }
 
-  /*
-   * Android / Chrome PWA install handling.
-   *
-   * Chrome decides whether the site is installable. We capture the
-   * install event when Chrome says the site is eligible and expose
-   * it globally so the UI can use it later if desired.
-   */
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
-
     window.scoresStreamsInstallPrompt = event;
-
     window.dispatchEvent(new CustomEvent('scores-streams-install-ready'));
-
     console.log('Scores and Streams: Android install prompt is available.');
   });
 
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
     window.scoresStreamsInstallPrompt = null;
-
     window.dispatchEvent(new CustomEvent('scores-streams-installed'));
-
     console.log('Scores and Streams: PWA installed.');
   });
 
-  /*
-   * Register immediately instead of waiting for window.load.
-   * This gives Chrome the service worker as early as possible.
-   */
-  if (
-    'serviceWorker' in navigator &&
-    (
-      location.protocol === 'https:' ||
-      location.hostname === 'localhost' ||
-      location.hostname === '127.0.0.1'
-    )
-  ) {
-    navigator.serviceWorker.register('/service-worker.js', {
-      scope: '/'
-    })
-      .then((registration) => {
-        console.log(
-          'Scores and Streams service worker registered:',
-          registration.scope
-        );
+  async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
+    if (!window.isSecureContext) return null;
 
-        if (registration.waiting) {
-          registration.waiting.postMessage({
-            type: 'SKIP_WAITING'
-          });
-        }
+    try {
+      const registration = await navigator.serviceWorker.register(
+        `/service-worker.js?v=14`,
+        { scope: '/' }
+      );
 
-        registration.addEventListener('updatefound', () => {
-          const worker = registration.installing;
+      console.log(
+        'Scores and Streams service worker registered:',
+        registration.scope
+      );
 
-          if (!worker) return;
+      if (registration.waiting) {
+        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
 
-          worker.addEventListener('statechange', () => {
-            if (
-              worker.state === 'installed' &&
-              navigator.serviceWorker.controller
-            ) {
-              console.log(
-                'Scores and Streams service worker updated.'
-              );
-            }
-          });
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        if (!worker) return;
+
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed') {
+            console.log('Scores and Streams service worker installed/updated.');
+          }
         });
-      })
-      .catch((error) => {
-        console.warn(
-          'Scores and Streams service worker could not be registered:',
-          error
-        );
       });
+
+      return registration;
+    } catch (error) {
+      console.warn(
+        'Scores and Streams service worker could not be registered:',
+        error
+      );
+      return null;
+    }
   }
 
-  /*
-   * Expose a small diagnostic helper so we can verify the Android
-   * installation state directly from the browser console.
-   */
+  // Register immediately, and also retry after DOMContentLoaded in case
+  // Android Chrome is still establishing the secure document context.
+  registerServiceWorker();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', registerServiceWorker, { once: true });
+  }
+
   window.scoresStreamsPwaStatus = async function () {
     let registration = null;
 
@@ -129,7 +108,8 @@
       serviceWorkerRegistered: !!registration,
       serviceWorkerControlling: !!navigator.serviceWorker.controller,
       installPromptAvailable: !!deferredInstallPrompt,
-      manifest: !!document.querySelector('link[rel="manifest"]')
+      manifest: !!document.querySelector('link[rel="manifest"]'),
+      manifestUrl: document.querySelector('link[rel="manifest"]')?.href || null
     };
   };
 })();
