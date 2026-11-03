@@ -13,13 +13,21 @@ class BoxingApiError extends Error {
 
 function stripHtml(html) {
   return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '\n').replace(/<style[\s\S]*?<\/style>/gi, '\n')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '\n').replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p\s*>/gi, '\n').replace(/<\/li\s*>/gi, '\n').replace(/<\/h[1-6]\s*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
+    // Keep article structure before removing markup. ESPN uses a mix of headings,
+    // paragraphs, list items and nested divs for its schedule article.
+    .replace(/<script(?![^>]*application\\/(?:ld\\+)?json)[\\s\\S]*?<\\/script>/gi, '\\n')
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, '\\n')
+    .replace(/<noscript[\\s\\S]*?<\\/noscript>/gi, '\\n')
+    .replace(/<(?:br|hr)\\b[^>]*\\/?>/gi, '\\n')
+    .replace(/<\\/(?:p|li|h[1-6]|article|section|div|tr)\\s*>/gi, '\\n')
+    .replace(/<(?:p|li|h[1-6])\\b[^>]*>/gi, '\\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;|&#34;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&ndash;|&#8211;/gi, '–').replace(/&mdash;|&#8212;/gi, '—')
     .replace(/&ldquo;|&#8220;/gi, '“').replace(/&rdquo;|&#8221;/gi, '”').replace(/&rsquo;|&#8217;/gi, '’')
-    .replace(/\r/g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    .replace(/&#(\\d+);/g, (_, n) => { const code = Number(n); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
+    .replace(/&#x([\\da-f]+);/gi, (_, n) => { const code = parseInt(n, 16); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
+    .replace(/\\r/g, '').split('\\n').map((line) => line.replace(/\\s+/g, ' ').trim()).filter(Boolean).join('\\n');
 }
 
 const MONTHS = {
@@ -75,44 +83,59 @@ function parseFightLine(line, event) {
 }
 
 function parseSchedule(html) {
-  const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
+  const lines = stripHtml(html).split('\\n').map((line) => line.trim()).filter(Boolean);
   const start = lines.findIndex((line) => /^Full schedule:?$/i.test(line));
   const source = start >= 0 ? lines.slice(start + 1) : lines;
-  const year = new Date().getFullYear();
+  const currentYear = new Date().getFullYear();
   const events = [];
   let current = null;
+  let monthContext = '';
+
+  const makeEvent = (month, day, descriptor) => {
+    const date = dateIso(month, day, currentYear);
+    if (!date) return null;
+    let detail = String(descriptor || '').trim().replace(/^[:–—-]+\\s*/, '');
+    const broadcastMatch = detail.match(/\\(([^)]+)\\)/);
+    const broadcast = broadcastMatch ? broadcastMatch[1].trim() : '';
+    const location = detail.replace(/\\s*\\([^)]*\\)\\s*/g, '').replace(/\\s+-\\s+Watch here.*$/i, '').trim();
+    const event = {
+      id: `espn-${slug(date)}-${slug(location)}`, date,
+      eventName: location || 'Boxing Card', venue: location, location, broadcast, fights: []
+    };
+    events.push(event);
+    return event;
+  };
 
   for (const rawLine of source) {
-    const line = rawLine.replace(/^[*•]\s*/, '').trim();
-    const dateMatch = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)\s+(\d{1,2})\s*:\s*(.*)$/i);
-    if (dateMatch) {
-      const date = dateIso(dateMatch[1], dateMatch[2], year);
-      let descriptor = String(dateMatch[3] || '').trim();
-      let inlineFight = '';
-      const split = descriptor.split(/\s+--\s+|\s+—\s+/);
-      if (split.length > 1) {
-        inlineFight = split.slice(1).join(' -- ').trim();
-        descriptor = split[0].trim();
-      }
-      const broadcastMatch = descriptor.match(/\(([^)]+)\)/);
-      const broadcast = broadcastMatch ? broadcastMatch[1].trim() : '';
-      const location = descriptor.replace(/\s*\([^)]*\)\s*/g, '').replace(/\s+-\s+Watch here.*$/i, '').trim();
-      current = {
-        id: `espn-${slug(date)}-${slug(location)}`, date, eventName: location || 'Boxing Card',
-        venue: location, location, broadcast, fights: []
-      };
-      events.push(current);
-      if (inlineFight) {
-        const fight = parseFightLine(inlineFight, current);
+    const line = rawLine.replace(/^[*•\\-]\s*/, '').trim();
+    if (!line) continue;
+
+    // ESPN has used both "Nov. 7: London ..." and a month heading followed
+    // by "7: London ..." for the same schedule article.
+    const fullDate = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\\.?|Feb\\.?|Mar\\.?|Apr\\.?|Jun\\.?|Jul\\.?|Aug\\.?|Sep\\.?|Sept\\.?|Oct\\.?|Nov\\.?|Dec\\.?)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*:\\s*(.*)$/i);
+    if (fullDate) {
+      current = makeEvent(fullDate[1], fullDate[2], fullDate[3]);
+      const inline = fullDate[3].match(/\\s+--\\s+(.+)$/);
+      if (current && inline) {
+        const fight = parseFightLine(inline[1], current);
         if (fight) current.fights.push(fight);
       }
       continue;
     }
+
+    const monthOnly = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December)\\s*:?$/i);
+    if (monthOnly) { monthContext = monthOnly[1]; current = null; continue; }
+
+    const dayOnly = line.match(/^(\\d{1,2})(?:st|nd|rd|th)?\\s*:\\s*(.+)$/i);
+    if (dayOnly && monthContext) { current = makeEvent(monthContext, dayOnly[1], dayOnly[2]); continue; }
+
     if (!current) continue;
     const fight = parseFightLine(line, current);
     if (fight) current.fights.push(fight);
   }
 
+  // Some ESPN page variants expose the schedule as plain text without the
+  // "Full schedule" label. The parser above still scans all lines in that case.
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const upcoming = events.flatMap((event) => event.fights).filter((fight) => {
     const time = Date.parse(`${fight.date}T23:59:59`);
@@ -121,11 +144,12 @@ function parseSchedule(html) {
 
   const upcomingIds = new Set(upcoming.map((fight) => fight.id));
   const upcomingEvents = events.map((event) => ({
-    ...event,
-    fights: event.fights.filter((fight) => upcomingIds.has(fight.id))
+    ...event, fights: event.fights.filter((fight) => upcomingIds.has(fight.id))
   })).filter((event) => event.fights.length);
-
-  return { ok: true, source: 'ESPN Boxing Schedule', sourceUrl: ESPN_BOXING_SCHEDULE_URL, updatedAt: Date.now(), events: upcomingEvents, fights: upcoming };
+  return {
+    ok: true, source: 'ESPN Boxing Schedule', sourceUrl: ESPN_BOXING_SCHEDULE_URL,
+    updatedAt: Date.now(), events: upcomingEvents, fights: upcoming
+  };
 }
 
 async function fetchSchedulePage(url) {
@@ -152,7 +176,7 @@ async function getSchedule(forceRefresh = false) {
     for (const url of [ESPN_BOXING_SCHEDULE_URL, ESPN_BOXING_SCHEDULE_FALLBACK_URL]) {
       try {
         const value = await fetchSchedulePage(url);
-        if (value.fights.length) { cache.value = value; cache.expiresAt = Date.now() + CACHE_TTL_MS; return value; }
+        if (value.fights.length >= 1) { cache.value = value; cache.expiresAt = Date.now() + CACHE_TTL_MS; return value; }
         lastError = new BoxingApiError('ESPN returned no upcoming boxing fights.', 502, 'empty_schedule');
       } catch (error) { lastError = error; }
     }
@@ -178,4 +202,4 @@ async function getStatus() {
 }
 function clearCache() { cache.value = null; cache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule };
