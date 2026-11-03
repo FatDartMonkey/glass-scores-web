@@ -7,6 +7,7 @@
   const sourceSelect = document.getElementById('sourceSelect');
   let streams = [];
   let hls = null;
+  let dash = null;
   function showStatus(message) {
     status.textContent = message;
     status.hidden = false;
@@ -20,6 +21,10 @@
     if (hls) {
       try { hls.destroy(); } catch (_) {}
       hls = null;
+    }
+    if (dash) {
+      try { dash.reset(); } catch (_) {}
+      dash = null;
     }
     try { video.pause(); } catch (_) {}
     video.removeAttribute('src');
@@ -106,14 +111,41 @@
     const HlsLib = window.Hls;
     const sourceType = String(source.type || 'auto').toLowerCase();
 
-    // DASH is accepted by the resolver but requires dash.js.
+    // MPEG-DASH playback via the locally bundled dash.js player.
     if (
       sourceType === 'dash' ||
       /\.mpd(?:$|[?#])/i.test(source.url)
     ) {
-      showStatus(
-        'DASH source detected. It is accepted, but this player does not yet include a DASH playback engine.'
-      );
+      const DashLib = window.dashjs;
+      if (!DashLib || typeof DashLib.MediaPlayer !== 'function') {
+        showStatus('DASH playback library is unavailable. Refresh the app after the dash.js dependency installs.');
+        return;
+      }
+      if (hasHeaders) {
+        showStatus('This DASH source requires custom request headers that the current DASH player cannot attach.');
+        return;
+      }
+      try {
+        const instance = DashLib.MediaPlayer().create();
+        dash = instance;
+        const events = DashLib.MediaPlayer.events || {};
+        if (events.ERROR) {
+          instance.on(events.ERROR, () => {
+            if (dash === instance) showStatus('This DASH stream could not be played. It may be offline, expired, or blocked by its provider.');
+          });
+        }
+        if (events.STREAM_INITIALIZED) {
+          instance.on(events.STREAM_INITIALIZED, () => {
+            if (dash !== instance) return;
+            showStatus('DASH stream connected. Starting playback…');
+            video.play().catch(() => {});
+          });
+        }
+        instance.initialize(video, source.url, true);
+      } catch (error) {
+        dash = null;
+        showStatus('Could not start this DASH stream: ' + String(error && error.message || error));
+      }
       return;
     }
 
