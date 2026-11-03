@@ -11996,3 +11996,17 @@ html.pwa-installed body {
 :root[data-theme="light"] .streams-hub-heading h1,
 :root[data-theme="light"] .stream-catalog-title { color: #25282e; }
 :root[data-theme="light"] .stream-catalog-badge.always-on { color: #16784c; }
+
+
+/* Keep every compatible stream-type filter reachable on narrow screens. */
+.stream-type-filters {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.stream-type-filter {
+  flex: 0 0 auto;
+}
