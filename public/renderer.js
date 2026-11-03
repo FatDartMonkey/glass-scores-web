@@ -801,6 +801,7 @@
     const mm = String(selected.month).padStart(2, '0');
     const dd = String(selected.day).padStart(2, '0');
     els.dateInput.value = `${yyyy}-${mm}-${dd}`;
+    document.dispatchEvent(new CustomEvent('scores:selected-date-change', { detail: { date: els.dateInput.value } }));
   }
 
   function shiftDate(days) {
