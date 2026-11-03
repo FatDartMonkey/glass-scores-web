@@ -25,7 +25,7 @@
 
     if (path === 'api/boxing/status') return ['boxing:status', []];
     if (path === 'api/boxing/dashboard') return ['boxing:dashboard', [url.searchParams.get('force') === '1']];
-    if (path === 'api/boxing/upcoming') return ['boxing:upcoming', [url.searchParams.get('days') || 14]];
+    if (path === 'api/boxing/upcoming') return ['boxing:upcoming', [url.searchParams.get('days') || 14, url.searchParams.get('force') === '1']];
     if (path === 'api/boxing/results/today') return ['boxing:results', ['today']];
     if (path === 'api/boxing/results/yesterday') return ['boxing:results', ['yesterday']];
     if (path === 'api/boxing/rankings') return ['boxing:rankings', [parseQuery(url)]];
