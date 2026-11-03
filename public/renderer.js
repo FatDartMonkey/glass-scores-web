@@ -6951,6 +6951,32 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }));
   }
 
+  function setMobileSportsDrawer(open) {
+    const drawer = document.getElementById('mobileSportsDrawer');
+    const backdrop = document.getElementById('mobileSportsBackdrop');
+    const trigger = document.getElementById('mobileSportsTab');
+    const closeButton = document.getElementById('mobileSportsClose');
+
+    if (!drawer || !backdrop || !trigger) return;
+
+    const shouldOpen = !!open;
+
+    drawer.classList.toggle('is-open', shouldOpen);
+    drawer.setAttribute('aria-hidden', String(!shouldOpen));
+    trigger.setAttribute('aria-expanded', String(shouldOpen));
+    backdrop.hidden = !shouldOpen;
+    document.body.classList.toggle('mobile-sports-drawer-open', shouldOpen);
+
+    if (shouldOpen) {
+      drawer.removeAttribute('inert');
+      if (closeButton) closeButton.focus({ preventScroll: true });
+    } else {
+      drawer.setAttribute('inert', '');
+      if (drawer.contains(document.activeElement)) {
+        trigger.focus({ preventScroll: true });
+      }
+    }
+  }
   function paintTabs() {
     const index = Math.max(0, TABS.indexOf(state.tab));
     if (els.liveFilters) els.liveFilters.hidden = true;
@@ -6961,16 +6987,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       btn.setAttribute('aria-selected', String(active));
     });
     document.querySelectorAll('.league-link[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab));
-    const mobileSportSelect = document.getElementById('mobileSportSelect');
-    if (mobileSportSelect) {
-      mobileSportSelect.value = state.tab;
-
-      const selectedOption = mobileSportSelect.options[mobileSportSelect.selectedIndex];
-      const icon = document.getElementById('mobileSportIcon');
-      const name = document.getElementById('mobileSportName');
-
-      if (icon) icon.textContent = selectedOption?.dataset.icon || '🏟️';
-      if (name) name.textContent = selectedOption?.dataset.label || selectedOption?.textContent?.trim() || 'Home';
+    const mobileSportsCurrent = document.getElementById('mobileSportsCurrent');
+    if (mobileSportsCurrent) {
+      const labels = {
+        LIVE: 'Home',
+        NBA: 'NBA',
+        NFL: 'NFL',
+        MLB: 'MLB',
+        UFC: 'MMA',
+        SOCCER: 'Soccer',
+        CBB: 'College Basketball',
+        CFB: 'College Football'
+      };
+      mobileSportsCurrent.textContent = labels[state.tab] || 'Home';
     }
   }
 
@@ -7130,9 +7159,28 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   els.tabs.forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
-  document.querySelectorAll('.league-link[data-tab]').forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
-  const mobileSportSelect = document.getElementById('mobileSportSelect');
-  if (mobileSportSelect) mobileSportSelect.addEventListener('change', () => setTab(mobileSportSelect.value));
+  document.querySelectorAll('.league-link[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setTab(btn.dataset.tab);
+      if (btn.closest('#mobileSportsDrawer')) setMobileSportsDrawer(false);
+    });
+  });
+
+  const mobileSportsTab = document.getElementById('mobileSportsTab');
+  const mobileSportsClose = document.getElementById('mobileSportsClose');
+  const mobileSportsBackdrop = document.getElementById('mobileSportsBackdrop');
+
+  if (mobileSportsTab) {
+    mobileSportsTab.addEventListener('click', () => setMobileSportsDrawer(true));
+  }
+
+  if (mobileSportsClose) {
+    mobileSportsClose.addEventListener('click', () => setMobileSportsDrawer(false));
+  }
+
+  if (mobileSportsBackdrop) {
+    mobileSportsBackdrop.addEventListener('click', () => setMobileSportsDrawer(false));
+  }
   els.homeViewButtons.forEach((btn) => btn.addEventListener('click', () => setHomeView(btn.dataset.homeView)));
   if (document.getElementById('railSettings')) document.getElementById('railSettings').addEventListener('click', openSettingsDrawer);
   if (els.standingsLeagueSelect) els.standingsLeagueSelect.addEventListener('change', () => renderStandingsPage(els.standingsLeagueSelect.value, true));
@@ -7151,7 +7199,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       e.preventDefault();
       els.playerSearchInput.focus();
     } else if (e.key === 'Escape') {
-      if (!els.searchResults.hidden) closeSearchDropdown();
+      if (document.getElementById('mobileSportsDrawer')?.classList.contains('is-open')) {
+        setMobileSportsDrawer(false);
+      } else if (!els.searchResults.hidden) closeSearchDropdown();
       else if (els.playerModal && !els.playerModal.hidden) closePlayerModal();
       else if (!els.statsDrawer.hidden) closeStatsDrawer();
       else if (document.getElementById('teamCenter') && !document.getElementById('teamCenter').hidden) closeTeamCenter();

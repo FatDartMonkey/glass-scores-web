@@ -47,32 +47,112 @@
       </div>
     </header>
 
-    <nav class="mobile-sports-nav" aria-label="Choose a sport">
-      <div class="mobile-sports-picker">
-        <span class="mobile-sports-picker-icon" id="mobileSportIcon" aria-hidden="true">🏠</span>
-        <span class="mobile-sports-picker-copy">
-          <span class="mobile-sports-picker-eyebrow">SPORTS MENU</span>
-          <strong id="mobileSportName">Home</strong>
-        </span>
-        <span class="mobile-sports-picker-change">CHANGE</span>
-        <span class="mobile-sports-picker-arrow" aria-hidden="true">
+    <nav class="mobile-sports-nav" aria-label="Sports navigation">
+      <button
+        id="mobileSportsTab"
+        class="mobile-sports-tab"
+        type="button"
+        aria-controls="mobileSportsDrawer"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+      >
+        <span class="mobile-sports-tab-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
-            <path d="m7 10 5 5 5-5"></path>
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
           </svg>
         </span>
-        <select id="mobileSportSelect" class="mobile-sports-select" aria-label="Choose a sport">
-          <option value="LIVE" data-icon="🏠" data-label="Home">🏠 Home</option>
-          <option value="NBA" data-icon="🏀" data-label="NBA">🏀 NBA</option>
-          <option value="NFL" data-icon="🏈" data-label="NFL">🏈 NFL</option>
-          <option value="MLB" data-icon="⚾" data-label="MLB">⚾ MLB</option>
-          <option value="UFC" data-icon="🥊" data-label="MMA">🥊 MMA</option>
-          <option value="SOCCER" data-icon="⚽" data-label="Soccer">⚽ Soccer</option>
-          <option value="CBB" data-icon="🏀" data-label="College Basketball">🏀 College Basketball</option>
-          <option value="CFB" data-icon="🏈" data-label="College Football">🏈 College Football</option>
-        </select>
-      </div>
+        <span class="mobile-sports-tab-label">SPORTS</span>
+        <span class="mobile-sports-tab-divider"></span>
+        <strong id="mobileSportsCurrent">Home</strong>
+        <span class="mobile-sports-tab-arrow" aria-hidden="true">›</span>
+      </button>
     </nav>
-    <!-- GLASS_SCORES_APP_PICKER_V1 -->
+
+    <button
+      id="mobileSportsBackdrop"
+      class="mobile-sports-backdrop"
+      type="button"
+      aria-label="Close sports menu"
+      tabindex="-1"
+      hidden
+    ></button>
+
+    <aside
+      id="mobileSportsDrawer"
+      class="mobile-sports-drawer no-drag"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mobileSportsDrawerTitle"
+      aria-hidden="true"
+      inert
+    >
+      <div class="mobile-sports-drawer-head">
+        <div class="mobile-sports-drawer-brand">
+          <span>GLASS SCORES</span>
+          <strong id="mobileSportsDrawerTitle">Sports</strong>
+        </div>
+        <button
+          id="mobileSportsClose"
+          class="mobile-sports-close"
+          type="button"
+          aria-label="Close sports menu"
+          title="Close sports menu"
+        >✕</button>
+      </div>
+
+      <div class="sidebar-heading sidebar-secondary-heading">
+        <span>POPULAR LEAGUES</span>
+      </div>
+
+      <button type="button" class="league-link" data-tab="NBA">
+        <span class="league-mark basketball-mark" aria-hidden="true">🏀</span>
+        <span>NBA</span>
+      </button>
+
+      <button type="button" class="league-link" data-tab="NFL">
+        <span class="league-mark football-mark" aria-hidden="true">🏈</span>
+        <span>NFL</span>
+      </button>
+
+      <button type="button" class="league-link" data-tab="MLB">
+        <span class="league-mark baseball-mark" aria-hidden="true">⚾</span>
+        <span>MLB</span>
+      </button>
+
+      <button type="button" class="league-link" data-tab="UFC">
+        <span class="league-mark ufc-mark" aria-hidden="true">🥊</span>
+        <span>MMA</span>
+      </button>
+
+      <button type="button" class="league-link" data-tab="SOCCER">
+        <span class="league-mark soccer-mark" aria-hidden="true">⚽</span>
+        <span>Soccer</span>
+      </button>
+
+      <div class="sidebar-heading sidebar-secondary-heading">
+        <span>COLLEGE</span>
+      </div>
+
+      <button type="button" class="league-link" data-tab="CBB">
+        <span class="league-mark college-mark" aria-hidden="true">🏀</span>
+        <span>College Basketball</span>
+      </button>
+
+      <button type="button" class="league-link" data-tab="CFB">
+        <span class="league-mark college-mark" aria-hidden="true">🏈</span>
+        <span>College Football</span>
+      </button>
+
+      <div class="sidebar-heading sidebar-secondary-heading">
+        <span>HOME FEED</span>
+      </div>
+
+      <button type="button" class="league-link" data-tab="LIVE" title="Home feed: automatically updated live games">
+        <span class="league-mark live-mark">●</span>
+        <span>Home</span>
+        <span class="seg-dot" hidden></span>
+      </button>
+    </aside>
     <div class="dashboard-layout">
       <nav class="app-rail no-drag" aria-label="Main navigation">
         <button type="button" class="rail-btn active" data-home-view="scores" title="Home" aria-label="Home">▦</button>
