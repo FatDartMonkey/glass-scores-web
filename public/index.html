@@ -95,8 +95,7 @@
           <button type="button" class="main-view-tab active" data-home-view="scores" aria-pressed="true">Home</button>
           <button type="button" class="main-view-tab" data-home-view="standings" aria-pressed="false">Standings</button>
         </nav>
-        <section id="scoresPanel" class="home-view-panel scores-panel">
-          <div class="score-controls no-drag">
+        <div class="score-controls no-drag">
             <div class="search-wrap" id="searchWrap">
               <div class="search-box">
                 <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -114,8 +113,8 @@
               </div>
               <button id="nextDay" class="date-nav-btn" type="button" title="Next day" aria-label="Next day"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
             </div>
-          </div>
-          <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
+        <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
+        <section id="scoresPanel" class="home-view-panel scores-panel">
           <section id="featuredGame" class="featured-game" hidden></section>
           <section id="list" class="list" aria-live="polite"></section>
         </section>
@@ -128,7 +127,6 @@
               <h1>Motorsports</h1>
               <p>Formula 1 race weekends, local session times, results, championship standings and live F1 streams.</p>
             </div>
-            <button id="motorsportsRefreshBtn" class="motorsports-refresh-btn" type="button" title="Refresh Formula 1 data from ESPN">↻ Refresh ESPN</button>
           </div>
           <div id="motorsportsStatus" class="motorsports-status" role="status" aria-live="polite">Loading Formula 1 data from ESPN…</div>
 
@@ -138,7 +136,6 @@
                 <h2>Live Formula 1 Streams</h2>
                 <p>Live Formula 1 events and compatible streams from your configured addon.</p>
               </div>
-              <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh Formula 1 streams">↻ Refresh Streams</button>
             </div>
             <div class="stream-hub-toolbar motorsports-stream-toolbar">
               <input id="streamCatalogSearch" type="search" placeholder="Search live Formula 1 streams" autocomplete="off" aria-label="Search live Formula 1 streams">
