@@ -1,4 +1,4 @@
-﻿/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
 /* Tokens                                                              */
 /* The theme is always resolved to data-theme="dark" | "light" by      */
 /* renderer.js ("System Auto" follows the OS), so each palette lives   */
@@ -11507,4 +11507,173 @@ html.pwa-installed body {
   color: var(--text);
   font-size: 15px;
   font-weight: 900;
+}
+
+
+/* Watch Live stage layout: centered launch control with a fixed source bar. */
+#statsDrawer[data-view="watch"] .pane-watch {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+}
+#statsDrawer[data-view="watch"] .watch-stage {
+  display: flex !important;
+  position: relative !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  min-height: 220px !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: radial-gradient(ellipse at center, #080b10 0%, #030405 66%, #010203 100%) !important;
+}
+#statsDrawer[data-view="watch"] .watch-launcher {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 24px !important;
+  gap: 10px !important;
+  flex-direction: column !important;
+  text-align: center !important;
+  background: transparent !important;
+}
+#statsDrawer[data-view="watch"] #watchPlayBtn {
+  display: grid !important;
+  place-items: center !important;
+  width: 54px !important;
+  height: 54px !important;
+  min-width: 54px !important;
+  min-height: 54px !important;
+  margin: 0 0 2px !important;
+  padding: 0 0 0 3px !important;
+  border-radius: 50% !important;
+  font-size: 21px !important;
+  line-height: 1 !important;
+}
+#statsDrawer[data-view="watch"] #watchPlayBtn:disabled {
+  opacity: .48 !important;
+  cursor: not-allowed !important;
+}
+#statsDrawer[data-view="watch"] .watch-launcher-title {
+  margin-top: 0 !important;
+  font-size: 15px !important;
+  font-weight: 850 !important;
+  color: #f5f7fb !important;
+}
+#statsDrawer[data-view="watch"] #watchStatus {
+  position: static !important;
+  display: block !important;
+  flex: 0 1 auto !important;
+  max-width: min(650px, 100%) !important;
+  max-height: 110px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  overflow: auto !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: rgba(238,241,248,.84) !important;
+  font-size: 11px !important;
+  line-height: 1.5 !important;
+  text-align: center !important;
+  white-space: pre-wrap !important;
+}
+#statsDrawer[data-view="watch"] .watch-source-row {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  min-height: 52px !important;
+  width: 100% !important;
+  gap: 10px !important;
+  padding: 9px 10px 4px !important;
+  border-top: 1px solid var(--card-border) !important;
+  background: rgba(27,29,33,.92) !important;
+  box-sizing: border-box !important;
+}
+#statsDrawer[data-view="watch"] .watch-source-row label,
+#statsDrawer[data-view="watch"] .watch-resolution-label {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  color: rgba(240,242,248,.82) !important;
+  font-size: 10px !important;
+  font-weight: 850 !important;
+  letter-spacing: .035em !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+}
+#statsDrawer[data-view="watch"] #watchSourceSelect {
+  display: block !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 9px !important;
+  background: #292b30 !important;
+  color: #d8dbe2 !important;
+  font-size: 11px !important;
+}
+#statsDrawer[data-view="watch"] #watchSourceResolution {
+  display: inline-grid !important;
+  place-items: center !important;
+  flex: 0 0 auto !important;
+  min-width: 50px !important;
+  min-height: 32px !important;
+  padding: 4px 9px !important;
+  border: 1px solid rgba(120,180,255,.24) !important;
+  border-radius: 8px !important;
+  background: rgba(42,117,215,.12) !important;
+  color: #e7edf9 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  white-space: nowrap !important;
+}
+#statsDrawer[data-view="watch"] .watch-meta {
+  flex: 0 0 auto !important;
+  min-height: 22px !important;
+  padding: 2px 10px 5px !important;
+  background: rgba(27,29,33,.92) !important;
+  color: rgba(220,224,232,.62) !important;
+  font-size: 10px !important;
+}
+#statsDrawer[data-view="watch"] .watch-launcher[hidden],
+#statsDrawer[data-view="watch"] .watch-launcher-icon[hidden],
+#statsDrawer[data-view="watch"] .watch-launcher-title[hidden] {
+  display: none !important;
+}
+@media (max-width: 620px) {
+  #statsDrawer[data-view="watch"] .watch-source-row {
+    gap: 6px !important;
+    padding-left: 7px !important;
+    padding-right: 7px !important;
+  }
+  #statsDrawer[data-view="watch"] .watch-source-row label,
+  #statsDrawer[data-view="watch"] .watch-resolution-label {
+    font-size: 8px !important;
+  }
+  #statsDrawer[data-view="watch"] #watchSourceSelect {
+    font-size: 10px !important;
+    padding-left: 8px !important;
+  }
+  #statsDrawer[data-view="watch"] #watchSourceResolution {
+    min-width: 40px !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
+  }
 }
