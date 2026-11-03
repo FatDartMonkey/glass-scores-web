@@ -12,7 +12,8 @@ const {
   resolveStream,
   listAddonCatalogs,
   getAddonCatalogItems,
-  resolveAddonCatalogItem
+  resolveAddonCatalogItem,
+  clearResolverCache
 } = require('./streamResolver');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -267,7 +268,9 @@ async function handleApi(req, res, url) {
     try {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
-      const result = await listAddonCatalogs(streamOptions);
+      const forceRefresh = url.searchParams.get('force') === '1';
+      if (forceRefresh) clearResolverCache();
+      const result = await listAddonCatalogs({ ...streamOptions, forceRefresh });
       json(res, 200, result);
     } catch (error) {
       json(res, 200, { ok: false, reason: 'CATALOGS_UNAVAILABLE', message: String(error?.message || 'Could not load Sports Streams catalogs.') });
