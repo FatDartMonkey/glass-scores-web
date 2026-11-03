@@ -2,6 +2,7 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
@@ -97,7 +98,14 @@ function json(res, status, payload) {
 }
 
 function getClientKey(req) {
-  // Use the direct socket address. Do not trust arbitrary X-Forwarded-For values.
+  // Render routes public traffic through Cloudflare. On Render, use the
+  // Cloudflare-provided visitor IP rather than the shared proxy socket IP.
+  if (String(process.env.RENDER || '').toLowerCase() === 'true') {
+    const clientIp = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (clientIp && net.isIP(clientIp)) return clientIp;
+  }
+
+  // Local and direct deployments use the actual TCP peer address.
   return req.socket?.remoteAddress || 'unknown';
 }
 
