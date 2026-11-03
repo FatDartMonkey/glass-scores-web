@@ -1,181 +1,155 @@
 'use strict';
 
-const ESPN_BOXING_SCHEDULE_URL = 'https://www.espn.com/boxing/story/_/id/12508267/boxing-schedule';
-const ESPN_BOXING_SCHEDULE_FALLBACK_URL = 'https://www.espn.in/boxing/story/_/id/12508267/boxing-schedule';
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const cache = { value: null, expiresAt: 0, promise: null };
+const BASE_URL = 'https://boxerbook.com/v1';
+const CACHE_TTL_MS = 60 * 1000;
+const cache = new Map();
+const inFlight = new Map();
 
 class BoxingApiError extends Error {
-  constructor(message, status = 502, code = 'boxing_espn_error') {
+  constructor(message, status = 502, code = 'boxing_provider_error') {
     super(message); this.name = 'BoxingApiError'; this.status = status; this.code = code;
   }
 }
 
-function stripHtml(html) {
-  return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '\n').replace(/<style[\s\S]*?<\/style>/gi, '\n')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '\n').replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p\s*>/gi, '\n').replace(/<\/li\s*>/gi, '\n').replace(/<\/h[1-6]\s*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'").replace(/&ndash;|&#8211;/gi, '–').replace(/&mdash;|&#8212;/gi, '—')
-    .replace(/&ldquo;|&#8220;/gi, '“').replace(/&rdquo;|&#8221;/gi, '”').replace(/&rsquo;|&#8217;/gi, '’')
-    .replace(/\r/g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+function first(...values) { return values.find((v) => v !== undefined && v !== null && String(v).trim() !== ''); }
+function text(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  return String(first(value.name, value.full_name, value.display_name, value.label, '')).trim();
+}
+function personName(value) { return typeof value === 'string' ? value.trim() : text(value) || text(value?.person) || text(value?.fighter) || text(value?.boxer); }
+function dateOnly(value) { const raw = text(value); if (!raw) return ''; const m = raw.match(/(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; const d = new Date(raw); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : ''; }
+function timestamp(value) { const raw = text(value); const d = raw ? new Date(raw) : null; return d && Number.isFinite(d.getTime()) ? d.getTime() : 0; }
+function slug(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 150); }
+function initials(name) { const parts = personName(name).split(/\s+/).filter(Boolean); return (parts.slice(0, 2).map((p) => p[0]).join('') || 'BX').toUpperCase(); }
+
+function pickFighters(item) {
+  const a = first(item.a, item.fighter_a, item.fighterA, item.boxer_a, item.boxerA, item.red, item.side_a, item.sideA);
+  const b = first(item.b, item.fighter_b, item.fighterB, item.boxer_b, item.boxerB, item.blue, item.side_b, item.sideB);
+  return { a: personName(a), b: personName(b) };
 }
 
-const MONTHS = {
-  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
-  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9,
-  september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12
-};
-
-function dateIso(month, day, year = new Date().getFullYear()) {
-  const m = MONTHS[String(month || '').toLowerCase().replace(/\.$/, '')] || 0;
-  const d = Number(day);
-  if (!m || !Number.isInteger(d)) return '';
-  return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-
-function slug(value) {
-  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 180);
-}
-
-function parseFightLine(line, event) {
-  let raw = String(line || '').replace(/^[*•\-]\s*/, '').trim();
-  if (!raw || !/\bvs\.?\b/i.test(raw)) return null;
-  const titleFight = /^title fight:/i.test(raw) || /^championship:/i.test(raw);
-  raw = raw.replace(/^(?:title fight|championship):\s*/i, '').trim();
-  const match = raw.match(/^(.+?)\s+vs\.?\s+(.+?)(?:,\s*(.*))?$/i);
-  if (!match) return null;
-  const fighterA = match[1].trim();
-  const fighterB = match[2].trim();
-  let detail = (match[3] || '').trim();
-  if (!fighterA || !fighterB) return null;
-
-  const roundsMatch = detail.match(/\b(\d{1,2})\s*(?:rounds?|rds?)\b/i);
-  const rounds = roundsMatch ? Number(roundsMatch[1]) : null;
-  if (roundsMatch) detail = detail.replace(roundsMatch[0], '').replace(/^,\s*|,\s*$/g, '').trim();
-
-  let title = '';
-  const forMatch = detail.match(/\bfor\s+(.+)$/i);
-  if (forMatch) {
-    title = forMatch[1].trim();
-    detail = detail.slice(0, forMatch.index).replace(/,\s*$/g, '').trim();
-  }
-
-  const weightClass = detail.replace(/^\(|\)$/g, '').trim();
-  const id = `espn-${slug(event.date)}-${slug(fighterA)}-${slug(fighterB)}`;
+function eventInfo(item) {
+  const event = item.event || item.card || item.event_info || {};
+  const venue = first(item.venue, event.venue, item.location_name);
+  const city = first(item.city, event.city, item.location?.city);
+  const country = first(item.country, event.country, item.location?.country);
+  const broadcasts = Array.isArray(item.broadcasts) ? item.broadcasts.join(', ') : item.broadcasts;
   return {
-    id, eventId: event.id, date: event.date, eventName: event.eventName, venue: event.venue,
-    location: event.location, broadcast: event.broadcast, titleFight: titleFight || !!title,
-    title, rounds, weightClass, kind: 'professional', state: 'pre',
-    fighterA, fighterB,
-    away: { id: `${id}-a`, name: fighterA, fullName: fighterA, abbr: fighterA.split(/\s+/).slice(-1)[0].slice(0, 12).toUpperCase(), score: 0 },
-    home: { id: `${id}-b`, name: fighterB, fullName: fighterB, abbr: fighterB.split(/\s+/).slice(-1)[0].slice(0, 12).toUpperCase(), score: 0 }
+    eventId: text(first(item.event_id, item.eventId, event.id)),
+    eventName: text(first(event.name, item.event_name, item.eventName, venue, 'Boxing Card')),
+    venue: text(venue), city: text(city), country: text(country),
+    broadcast: text(first(item.broadcast, item.broadcaster, event.broadcast, event.broadcaster, broadcasts))
   };
 }
 
-function parseSchedule(html) {
-  const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
-  const start = lines.findIndex((line) => /^Full schedule:?$/i.test(line));
-  const source = start >= 0 ? lines.slice(start + 1) : lines;
-  const year = new Date().getFullYear();
-  const events = [];
-  let current = null;
-
-  for (const rawLine of source) {
-    const line = rawLine.replace(/^[*•]\s*/, '').trim();
-    const dateMatch = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)\s+(\d{1,2})\s*:\s*(.*)$/i);
-    if (dateMatch) {
-      const date = dateIso(dateMatch[1], dateMatch[2], year);
-      let descriptor = String(dateMatch[3] || '').trim();
-      let inlineFight = '';
-      const split = descriptor.split(/\s+--\s+|\s+—\s+/);
-      if (split.length > 1) {
-        inlineFight = split.slice(1).join(' -- ').trim();
-        descriptor = split[0].trim();
-      }
-      const broadcastMatch = descriptor.match(/\(([^)]+)\)/);
-      const broadcast = broadcastMatch ? broadcastMatch[1].trim() : '';
-      const location = descriptor.replace(/\s*\([^)]*\)\s*/g, '').replace(/\s+-\s+Watch here.*$/i, '').trim();
-      current = {
-        id: `espn-${slug(date)}-${slug(location)}`, date, eventName: location || 'Boxing Card',
-        venue: location, location, broadcast, fights: []
-      };
-      events.push(current);
-      if (inlineFight) {
-        const fight = parseFightLine(inlineFight, current);
-        if (fight) current.fights.push(fight);
-      }
-      continue;
-    }
-    if (!current) continue;
-    const fight = parseFightLine(line, current);
-    if (fight) current.fights.push(fight);
-  }
-
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const upcoming = events.flatMap((event) => event.fights).filter((fight) => {
-    const time = Date.parse(`${fight.date}T23:59:59`);
-    return Number.isFinite(time) && time >= cutoff;
-  }).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.eventName).localeCompare(String(b.eventName)));
-
-  const upcomingIds = new Set(upcoming.map((fight) => fight.id));
-  const upcomingEvents = events.map((event) => ({
-    ...event,
-    fights: event.fights.filter((fight) => upcomingIds.has(fight.id))
-  })).filter((event) => event.fights.length);
-
-  return { ok: true, source: 'ESPN Boxing Schedule', sourceUrl: ESPN_BOXING_SCHEDULE_URL, updatedAt: Date.now(), events: upcomingEvents, fights: upcoming };
+function normalizeFight(item, mode = 'upcoming') {
+  if (!item || typeof item !== 'object') return null;
+  const fighters = pickFighters(item);
+  if (!fighters.a || !fighters.b) return null;
+  const event = eventInfo(item);
+  const startRaw = first(item.start_time_utc, item.startTimeUtc, item.start_time, item.startTime, item.datetime, item.date_time, item.scheduled_at, item.date);
+  const date = dateOnly(startRaw || item.date);
+  if (!date) return null;
+  const id = text(first(item.id, item.bout_id, item.boutId)) || `boxerbook-${slug(date)}-${slug(fighters.a)}-${slug(fighters.b)}`;
+  const title = text(first(item.title, item.title_name, item.championship, item.belt));
+  const weightClass = text(first(item.weight_class, item.weightClass, item.division, item.weight));
+  const rounds = Number(first(item.rounds, item.scheduled_rounds, item.scheduledRounds, 0)) || null;
+  const result = item.result && typeof item.result === 'object' ? item.result : {};
+  const winner = personName(first(item.winner, item.winner_name, result.winner));
+  const method = text(first(item.method, result.method, result.outcome));
+  const resultRound = Number(first(item.result_round, result.round, item.round, 0)) || null;
+  const rawStatus = text(first(item.status, item.state, item.result_status)).toLowerCase();
+  const live = rawStatus.includes('live') || rawStatus === 'in_progress' || rawStatus === 'in-progress';
+  const finished = mode === 'results' || rawStatus.includes('final') || rawStatus.includes('complete') || !!winner || !!method;
+  const startAt = timestamp(startRaw);
+  return {
+    id, eventId: event.eventId || id, date,
+    startTimeUtc: startAt ? new Date(startAt).toISOString() : startRaw || '',
+    eventName: event.eventName, venue: event.venue,
+    location: [event.city, event.country].filter(Boolean).join(', '),
+    city: event.city, country: event.country, broadcast: event.broadcast,
+    titleFight: !!title || /title|championship|belt/i.test(`${title} ${item.notes || ''}`),
+    title, weightClass, rounds, winner, method, resultRound,
+    state: finished ? 'post' : live ? 'in' : 'pre', live, finished,
+    source: 'Boxerbook', sourceUrl: `https://boxerbook.com/v1/bouts/${encodeURIComponent(id)}`,
+    fighterA: fighters.a, fighterB: fighters.b,
+    away: { id: `${id}-a`, name: fighters.a, fullName: fighters.a, abbr: initials(fighters.a), score: 0 },
+    home: { id: `${id}-b`, name: fighters.b, fullName: fighters.b, abbr: initials(fighters.b), score: 0 }
+  };
 }
 
-async function fetchSchedulePage(url) {
-  const response = await fetch(url, {
-    headers: {
-      Accept: 'text/html,application/xhtml+xml',
-      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
-    },
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new BoxingApiError(`ESPN boxing schedule returned HTTP ${response.status}.`, response.status, 'espn_http_error');
-  const html = await response.text();
-  if (!html || /enable JavaScript|verify that you're not a robot|access denied/i.test(html)) {
-    throw new BoxingApiError('ESPN returned a verification page instead of the boxing schedule.', 503, 'espn_blocked');
-  }
-  return parseSchedule(html);
+function extractRecords(payload) {
+  const direct = Array.isArray(payload) ? payload : [payload?.data, payload?.fights, payload?.bouts, payload?.schedule, payload?.results].find(Array.isArray);
+  if (direct) return direct;
+  const records = [];
+  const visit = (value, depth = 0) => {
+    if (!value || depth > 5) return;
+    if (Array.isArray(value)) { value.forEach((v) => visit(v, depth + 1)); return; }
+    if (typeof value !== 'object') return;
+    const fighters = pickFighters(value);
+    if (fighters.a && fighters.b) records.push(value);
+    ['fights', 'bouts', 'schedule', 'results', 'events', 'cards'].forEach((key) => { if (value[key]) visit(value[key], depth + 1); });
+  };
+  visit(payload);
+  return records;
 }
 
-async function getSchedule(forceRefresh = false) {
-  if (!forceRefresh && cache.value && cache.expiresAt > Date.now()) return cache.value;
-  if (cache.promise) return cache.promise;
-  cache.promise = (async () => {
-    let lastError = null;
-    for (const url of [ESPN_BOXING_SCHEDULE_URL, ESPN_BOXING_SCHEDULE_FALLBACK_URL]) {
-      try {
-        const value = await fetchSchedulePage(url);
-        if (value.fights.length) { cache.value = value; cache.expiresAt = Date.now() + CACHE_TTL_MS; return value; }
-        lastError = new BoxingApiError('ESPN returned no upcoming boxing fights.', 502, 'empty_schedule');
-      } catch (error) { lastError = error; }
+async function providerFetch(path, query = {}) {
+  const url = new URL(`${BASE_URL}${path}`);
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+  const key = url.toString();
+  const cached = cache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (inFlight.has(key)) return inFlight.get(key);
+  const request = (async () => {
+    let response;
+    try {
+      response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'ScoresAndStreams/2.1' }, signal: AbortSignal.timeout(15000) });
+    } catch (error) {
+      throw new BoxingApiError(`Boxerbook could not be reached: ${String(error?.message || error)}`, 503, 'boxing_provider_unreachable');
     }
-    throw lastError || new BoxingApiError('Could not load the ESPN boxing schedule.');
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = text(payload?.detail || payload?.error || payload?.title) || `HTTP ${response.status}`;
+      throw new BoxingApiError(`Boxerbook request failed: ${detail}`, response.status, `boxing_provider_http_${response.status}`);
+    }
+    cache.set(key, { value: payload, expiresAt: Date.now() + CACHE_TTL_MS });
+    return payload;
   })();
-  try { return await cache.promise; } finally { cache.promise = null; }
-}
-
-async function getDashboard(forceRefresh = false) {
-  const schedule = await getSchedule(forceRefresh);
-  return { ok: true, configured: true, provider: 'ESPN', source: schedule.source, sourceUrl: schedule.sourceUrl, updatedAt: schedule.updatedAt, upcoming: { data: schedule.fights, meta: { events: schedule.events.length } }, events: schedule.events };
+  inFlight.set(key, request);
+  try { return await request; } finally { inFlight.delete(key); }
 }
 
 async function getUpcoming(days = 30) {
-  const schedule = await getSchedule(false);
-  const horizon = Date.now() + Math.min(180, Math.max(1, Number(days) || 30)) * 24 * 60 * 60 * 1000;
-  const data = schedule.fights.filter((fight) => Date.parse(`${fight.date}T23:59:59`) <= horizon);
-  return { ok: true, data, meta: { events: schedule.events.length, source: 'ESPN' } };
+  const horizonDays = Math.min(30, Math.max(1, Number(days) || 30));
+  const payload = await providerFetch('/schedule', { when: '30d' });
+  const now = Date.now() - 2 * 60 * 60 * 1000;
+  const horizon = Date.now() + horizonDays * 24 * 60 * 60 * 1000;
+  const fights = extractRecords(payload).map((item) => normalizeFight(item, 'upcoming')).filter(Boolean).filter((fight) => {
+    const t = timestamp(fight.startTimeUtc || fight.date);
+    return !t || (t >= now && t <= horizon);
+  });
+  const unique = [...new Map(fights.map((fight) => [fight.id, fight])).values()];
+  unique.sort((a, b) => String(a.startTimeUtc || a.date).localeCompare(String(b.startTimeUtc || b.date)));
+  return { ok: true, provider: 'Boxerbook', source: 'Free open boxing API', updatedAt: Date.now(), data: unique };
 }
 
-async function getStatus() {
-  return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
+async function getResults(days = 14) {
+  const horizonDays = Math.min(14, Math.max(1, Number(days) || 14));
+  const payload = await providerFetch('/results', { days: horizonDays });
+  const results = extractRecords(payload).map((item) => normalizeFight(item, 'results')).filter(Boolean);
+  const unique = [...new Map(results.map((fight) => [fight.id, fight])).values()];
+  unique.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return { ok: true, provider: 'Boxerbook', source: 'Free open boxing API', updatedAt: Date.now(), data: unique };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache };
+async function getDashboard(forceRefresh = false) {
+  if (forceRefresh) cache.clear();
+  const [upcoming, results] = await Promise.all([getUpcoming(30), getResults(14)]);
+  return { ok: true, configured: true, provider: 'Boxerbook', source: 'Free open boxing API', sourceUrl: 'https://boxerbook.com/developers', updatedAt: Math.max(upcoming.updatedAt, results.updatedAt), upcoming: upcoming.data, results: results.data };
+}
+
+async function getStatus() { return { ok: true, configured: true, provider: 'Boxerbook', source: 'Free open JSON API; no key required', cachedEntries: cache.size }; }
+function clearCache() { cache.clear(); }
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getResults, getStatus, clearCache };
