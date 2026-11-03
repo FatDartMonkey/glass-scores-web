@@ -12,6 +12,7 @@
     "check": "node --check web-server.js && node --check web-api-core.js && node --check public/web-api.js && node --check public/renderer.js && node --check public/stream-player.js"
   },
   "dependencies": {
-    "hls.js": "^1.7.4"
+    "hls.js": "^1.7.4",
+    "dashjs": "^5.2.1"
   }
 }
