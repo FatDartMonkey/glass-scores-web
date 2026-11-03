@@ -13,11 +13,10 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=motorsports-bridge-calendar-20261103-2">
+  <link rel="stylesheet" href="/styles.css?v=motorsports-streams-top-f1-20261103-3">
 </head>
 <body>
 <main class="shell">
-    <!-- Top Header -->
     <header class="header drag">
       <div class="title">
         <span class="title-main">Scores</span>
@@ -30,7 +29,7 @@
         <button id="settingsBtn" class="icon-btn" type="button" title="Settings & Favorite Teams" aria-label="Open settings" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0 1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
         <button id="minimize" class="icon-btn" type="button" title="Minimize widget" aria-label="Minimize widget">
@@ -74,7 +73,7 @@
       <nav class="app-rail no-drag" aria-label="Main navigation">
         <button type="button" class="rail-btn active" data-home-view="scores" title="Home" aria-label="Home"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.4"></rect><rect x="14" y="3" width="7" height="7" rx="1.4"></rect><rect x="3" y="14" width="7" height="7" rx="1.4"></rect><rect x="14" y="14" width="7" height="7" rx="1.4"></rect></svg></button>
         <button type="button" class="rail-btn" data-home-view="standings" title="Standings" aria-label="Standings"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16"></path><path d="M6 16h3v4H6z"></path><path d="M10.5 11h3v9h-3z"></path><path d="M15 6h3v14h-3z"></path></svg></button>
-        <button type="button" class="rail-btn" id="railSettings" title="Settings" aria-label="Settings"><svg class="rail-icon rail-icon-settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"></path><path d="m19.4 13.5 1.1.8-1.6 2.8-1.3-.6a7.9 7.9 0 0 1-1.6.9l-.2 1.4h-3.2l-.2-1.4a7.9 7.9 0 0 1-1.6-.9l-1.3.6-1.6-2.8 1.1-.8a7.4 7.4 0 0 1 0-1.9l-1.1-.8 1.6-2.8 1.3.6a7.9 7.9 0 0 1 1.6-.9l.2-1.4h3.2l.2 1.4a7.9 7.9 0 0 1 1.6.9l1.3-.6 1.6 2.8-1.1.8a7.4 7.4 0 0 1 0 1.9Z"></path></svg></button>
+        <button type="button" class="rail-btn" id="railSettings" title="Settings" aria-label="Settings"><svg class="rail-icon rail-icon-settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"></path><path d="m19.4 13.5 1.1.8-1.6 2.8-1.3.6a7.9 7.9 0 0 1-1.6.9l-.2 1.4h-3.2l-.2-1.4a7.9 7.9 0 0 1-1.6-.9l-1.3.6-1.6-2.8 1.1-.8a7.4 7.4 0 0 1 0-1.9l-1.1-.8 1.6-2.8 1.3.6a7.9 7.9 0 0 1 1.6-.9l.2-1.4h3.2l.2 1.4a7.9 7.9 0 0 1 1.6.9l1.3-.6 1.3-.6 1.6 2.8-1.1.8a7.4 7.4 0 0 1 0 1.9Z"></path></svg></button>
       </nav>
       <aside class="league-sidebar no-drag" aria-label="Sports and leagues">
         <span class="fav-count" id="favCountBadge" hidden>0</span>
@@ -127,11 +126,35 @@
             <div class="motorsports-page-title">
               <div class="motorsports-eyebrow">OPENF1 · FORMULA 1</div>
               <h1>Motorsports</h1>
-              <p>Race weekends, local session times, results, championship standings and live racing streams.</p>
+              <p>Formula 1 race weekends, local session times, results, championship standings and live F1 streams.</p>
             </div>
             <button id="motorsportsRefreshBtn" class="motorsports-refresh-btn" type="button" title="Refresh Formula 1 data from ESPN">↻ Refresh ESPN</button>
           </div>
           <div id="motorsportsStatus" class="motorsports-status" role="status" aria-live="polite">Loading Formula 1 data from ESPN…</div>
+
+          <section class="motorsports-section motorsports-streams-section">
+            <div class="motorsports-section-heading motorsports-streams-heading">
+              <div>
+                <h2>Live Formula 1 Streams</h2>
+                <p>Live Formula 1 events and compatible streams from your configured addon.</p>
+              </div>
+              <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh Formula 1 streams">↻ Refresh Streams</button>
+            </div>
+            <div class="stream-hub-toolbar motorsports-stream-toolbar">
+              <input id="streamCatalogSearch" type="search" placeholder="Search live Formula 1 streams" autocomplete="off" aria-label="Search live Formula 1 streams">
+              <div id="streamTypeFilters" class="stream-type-filters" aria-label="Compatible stream types">
+                <button type="button" class="stream-type-filter active" data-stream-type="all">All Types</button>
+                <button type="button" class="stream-type-filter" data-stream-type="hls">HLS</button>
+                <button type="button" class="stream-type-filter" data-stream-type="dash">DASH</button>
+                <button type="button" class="stream-type-filter" data-stream-type="file">Direct Video</button>
+                <button type="button" class="stream-type-filter" data-stream-type="auto">Other Direct</button>
+              </div>
+            </div>
+            <div id="streamCatalogStatus" class="stream-catalog-status" role="status" aria-live="polite">Formula 1 streams only · sourced from the configured Sports Streams addon.</div>
+            <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
+            <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
+          </section>
+
           <div id="motorsportsSummary" class="motorsports-summary-grid"></div>
           <div class="motorsports-feature-grid">
             <section class="motorsports-section motorsports-next-race">
@@ -156,29 +179,6 @@
           <section class="motorsports-section motorsports-calendar-section">
             <div class="motorsports-section-heading"><h2>Race Calendar</h2><span id="motorsportsCalendarMeta">FORMULA 1</span></div>
             <div id="motorsportsCalendar" class="motorsports-calendar-grid"></div>
-          </section>
-
-          <section class="motorsports-section motorsports-streams-section">
-            <div class="motorsports-section-heading motorsports-streams-heading">
-              <div>
-                <h2>Live Motorsport Streams</h2>
-                <p>Live racing events and compatible streams from your configured addon.</p>
-              </div>
-              <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh motorsport streams">↻ Refresh Streams</button>
-            </div>
-            <div class="stream-hub-toolbar motorsports-stream-toolbar">
-              <input id="streamCatalogSearch" type="search" placeholder="Search live motorsport streams" autocomplete="off" aria-label="Search live motorsport streams">
-              <div id="streamTypeFilters" class="stream-type-filters" aria-label="Compatible stream types">
-                <button type="button" class="stream-type-filter active" data-stream-type="all">All Types</button>
-                <button type="button" class="stream-type-filter" data-stream-type="hls">HLS</button>
-                <button type="button" class="stream-type-filter" data-stream-type="dash">DASH</button>
-                <button type="button" class="stream-type-filter" data-stream-type="file">Direct Video</button>
-                <button type="button" class="stream-type-filter" data-stream-type="auto">Other Direct</button>
-              </div>
-            </div>
-            <div id="streamCatalogStatus" class="stream-catalog-status" role="status" aria-live="polite">Connects to the Motorsports catalog in your configured Sports Streams addon.</div>
-            <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
-            <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
           </section>
         </section>
         <section id="playoffPanel" class="home-view-panel playoff-panel" hidden><div id="playoffContent"></div></section>
@@ -233,9 +233,9 @@
   <div id="playerModal" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closePlayerBtn" class="back-btn" type="button">‹ Back</button><span id="playerModalTitle" class="overlay-title">Player</span><span class="header-spacer"></span></div><div id="playerModalBody" class="overlay-body"></div></div>
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
-  <script src="/web-api.js?v=motorsports-bridge-calendar-20261103-2"></script>
-  <script src="/pwa.js?v=motorsports-bridge-calendar-20261103-2"></script>
+  <script src="/web-api.js?v=motorsports-streams-top-f1-20261103-3"></script>
+  <script src="/pwa.js?v=motorsports-streams-top-f1-20261103-3"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=motorsports-bridge-calendar-20261103-2"></script>
+  <script src="/renderer.js?v=motorsports-streams-top-f1-20261103-3"></script>
 </body>
 </html>
