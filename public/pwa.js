@@ -138,11 +138,21 @@
     }
   }
 
+  async function loadF1StreamConsistency() {
+    try {
+      await loadScript('/f1-stream-card-consistency.js?v=f1-card-v1');
+    } catch (error) {
+      console.warn('Scores and Streams F1 stream card consistency system could not be loaded:', error);
+    }
+  }
+
   registerServiceWorker();
   loadBoxingSystem();
+  loadF1StreamConsistency();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', registerServiceWorker, { once: true });
     document.addEventListener('DOMContentLoaded', loadBoxingSystem, { once: true });
+    document.addEventListener('DOMContentLoaded', loadF1StreamConsistency, { once: true });
   }
 
   window.scoresStreamsPwaStatus = async function () {
