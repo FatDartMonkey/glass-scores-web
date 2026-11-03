@@ -903,6 +903,30 @@
   async function findNearestEventDate(direction) {
     if (direction !== -1 && direction !== 1) return;
 
+    // Boxing uses its own ESPN fight dates rather than the selected score league.
+    if (document.body.classList.contains('boxing-active')) {
+      if (nextGameDateSearchInFlight) return;
+      nextGameDateSearchInFlight = true;
+      const buttons = [els.prevDay, els.nextDay];
+      buttons.forEach((button) => {
+        if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+      });
+      try {
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = (result) => { if (settled) return; settled = true; resolve(result || { moved: false }); };
+          document.dispatchEvent(new CustomEvent('scores:boxing-date-navigation', { detail: { direction, resolve: finish } }));
+          window.setTimeout(() => finish({ moved: false }), 12000);
+        });
+      } finally {
+        nextGameDateSearchInFlight = false;
+        buttons.forEach((button) => {
+          if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
+        });
+      }
+      return;
+    }
+
     // In Motorsports, the shared date arrows move between F1 race dates.
     // Do not query the currently selected basketball/football score tab.
     if (state.homeView === 'motorsports') {
@@ -9080,7 +9104,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     state.selectedDate = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0, 0);
     cards.clear();
     paintDateBar();
-    refresh();
+    if (!document.body.classList.contains('boxing-active')) refresh();
   });
 
   if (els.watchSourceSelect) {
