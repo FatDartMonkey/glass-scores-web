@@ -86,8 +86,13 @@ async function getRankings(division='hea',publisher=''){
  if(!DIVISIONS.includes(slug))throw new BoxingApiError('Unknown boxing weight division.','400','boxing_invalid_division');
  const payload=await providerFetch('/rankings/'+encodeURIComponent(slug),publisher?{publisher:String(publisher).toLowerCase()}: {});
  const groups=extractArray(payload,['rankings','boxers','entries']);
+ const rankingGroups=groups.length?groups:(payload&&typeof payload==='object'?[payload]:[]);
  const data=[];
- for(const group of groups){
+ for(const group of rankingGroups){
+  if(!group||typeof group!=='object')continue;
+  const directBoxer=group.boxer&&typeof group.boxer==='object'?group.boxer:group.fighter&&typeof group.fighter==='object'?group.fighter:group;
+  const directName=str(first(directBoxer.name,directBoxer.full_name,group.boxer_name,group.fighter_name));
+  if(directName&&!Array.isArray(group.entries)&&!Array.isArray(group.rankings)&&!Array.isArray(group.boxers)&&!group.champion){data.push({...group,boxer:directBoxer,name:directName,rank:first(group.rank,group.position,group.place,group.number),record:record(first(directBoxer.record,group.record)),division:slug,publisher:String(publisher||group.publisher||'')});continue;}
   const groupDivision=str(first(group.division?.name,group.division,group.weight_class,group.weightClass,slug));
   const groupPublisher=str(first(group.publisher?.name,group.publisher,group.organization?.name,group.organization,group.body,group.source,publisher));
   const champion=group.champion&&typeof group.champion==='object'?group.champion:null;
