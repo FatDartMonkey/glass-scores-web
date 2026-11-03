@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /* Glass Scores: responsive readability, NFL team leaders and Open Match v1 */
 
@@ -3093,7 +3093,7 @@ async function openWatchPlayerWindow() {
     els.statsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.statsDrawer.setAttribute('aria-hidden', 'false');
-    els.pbpLiveDot.hidden = game.state !== 'in';
+    if (els.pbpLiveDot) els.pbpLiveDot.hidden = game.state !== 'in';
     renderStatsHero(game);
     renderStatsTeamTabs(game);
     if (game.league === 'UFC') {
@@ -3208,7 +3208,7 @@ async function openWatchPlayerWindow() {
   function renderStatsHero(game) {
     const info = displayGameStatus(game, new Date());
     const hasScore = game.state !== 'pre';
-    els.pbpLiveDot.hidden = game.state !== 'in';
+    if (els.pbpLiveDot) els.pbpLiveDot.hidden = game.state !== 'in';
 
     els.statsHero.replaceChildren();
     const awayBox = el('div', 'hero-team');
@@ -6460,7 +6460,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.favoriteDirectoryCount) {
       const total = LEAGUES.reduce((sum, league) => sum + (state.teamDirectories[league] || []).length, 0);
-      els.favoriteDirectoryCount.textContent = total
+      if (els.favoriteDirectoryCount) els.favoriteDirectoryCount.textContent = total
         ? `${filtered.length.toLocaleString()} shown Â· ${total.toLocaleString()} teams`
         : (state.teamDirectoryLoading ? 'Loading teamsâ€¦' : 'Team directory unavailable');
     }
@@ -6863,7 +6863,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const probabilityTab = els.detailTabs.find((btn) => btn.dataset.view === 'prob');
     if (probabilityTab) probabilityTab.hidden = true;
 
-    els.pbpLiveDot.hidden = true;
+    if (els.pbpLiveDot) els.pbpLiveDot.hidden = true;
 
     setDetailView('watch');
     syncSearchBarVisibility();
@@ -7527,13 +7527,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     });
   }
   els.closeSettingsBtn.addEventListener('click', closeSettingsDrawer);
-  els.setTheme.addEventListener('change', (e) => updateSettings({ theme: e.target.value }));
-  els.setRefresh.addEventListener('change', (e) => updateSettings({ refreshIntervalSec: Number(e.target.value) }));
-  els.setDefaultTab.addEventListener('change', (e) => updateSettings({ defaultTab: e.target.value }));
-  els.setPinFavs.addEventListener('change', (e) => updateSettings({ pinFavoritesFirst: e.target.checked }));
-  els.setShowRecords.addEventListener('change', (e) => updateSettings({ showRecords: e.target.checked }));
-  els.setShowLeaders.addEventListener('change', (e) => updateSettings({ showQuickLeaders: e.target.checked }));
-  els.setCompact.addEventListener('change', (e) => updateSettings({ compactCards: e.target.checked }));
+  // These legacy settings controls are not present in the web page markup.
+  // Keep the renderer compatible with both Electron and web layouts.
+  if (els.setTheme) els.setTheme.addEventListener('change', (e) => updateSettings({ theme: e.target.value }));
+  if (els.setRefresh) els.setRefresh.addEventListener('change', (e) => updateSettings({ refreshIntervalSec: Number(e.target.value) }));
+  if (els.setDefaultTab) els.setDefaultTab.addEventListener('change', (e) => updateSettings({ defaultTab: e.target.value }));
+  if (els.setPinFavs) els.setPinFavs.addEventListener('change', (e) => updateSettings({ pinFavoritesFirst: e.target.checked }));
+  if (els.setShowRecords) els.setShowRecords.addEventListener('change', (e) => updateSettings({ showRecords: e.target.checked }));
+  if (els.setShowLeaders) els.setShowLeaders.addEventListener('change', (e) => updateSettings({ showQuickLeaders: e.target.checked }));
+  if (els.setCompact) els.setCompact.addEventListener('change', (e) => updateSettings({ compactCards: e.target.checked }));
 
   if (els.favTeamSearchInput) {
     els.favTeamSearchInput.addEventListener('input', () => renderTeamChips());
