@@ -43,15 +43,7 @@
       const target=direction>0
         ?raceDates.find(date=>date>current)
         :raceDates.slice().reverse().find(date=>date<current);
-      if(!target){
-        const list=document.querySelector('#'+PANEL_ID+' .list');
-        if(list){
-          const note=direction>0?'There are no later Formula 1 race dates in the loaded calendar.':'There are no earlier Formula 1 race dates in the loaded calendar.';
-          list.dataset.dateNavigationNotice=note;
-          window.setTimeout(()=>{if(list.dataset.dateNavigationNotice===note)delete list.dataset.dateNavigationNotice;},4500);
-        }
-        return;
-      }
+      if(!target)return;
       input.value=target;
       input.dispatchEvent(new Event('change',{bubbles:true}));
     }finally{
