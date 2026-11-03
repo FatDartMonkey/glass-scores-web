@@ -2153,6 +2153,7 @@ function normalizeOpenF1Meeting(row) {
     dateStart: row.date_start || '',
     dateEnd: row.date_end || '',
     gmtOffset: row.gmt_offset || '',
+    isCancelled: row.is_cancelled === true,
     sessions: []
   };
 }
@@ -2175,8 +2176,11 @@ function openF1SessionIsRace(session) {
 }
 
 function openF1SessionIsActiveOrFuture(session, now = Date.now()) {
-  const end = Date.parse(session && session.dateEnd || '');
-  return !session.isCancelled && Number.isFinite(end) && end >= now;
+  if (!session || session.isCancelled) return false;
+  const end = Date.parse(session.dateEnd || '');
+  if (Number.isFinite(end)) return end >= now;
+  const start = Date.parse(session.dateStart || '');
+  return Number.isFinite(start) && start >= now;
 }
 
 function openF1SortSessions(rows) {
@@ -2332,8 +2336,9 @@ async function loadOpenF1Season(year, forceRefresh = false) {
           teamColour: driver.team_colour || '',
           headshot: driver.headshot_url || '',
           duration: formatOpenF1Duration(result.duration),
-          gap: result.gap_to_leader === 0 ? 'LEADER' :
-            (Number.isFinite(Number(result.gap_to_leader)) ? '+' + Number(result.gap_to_leader).toFixed(3) + 's' : ''),
+          gap: result.gap_to_leader == null ? '' : (Number(result.gap_to_leader) === 0
+            ? 'LEADER'
+            : (Number.isFinite(Number(result.gap_to_leader)) ? '+' + Number(result.gap_to_leader).toFixed(3) + 's' : String(result.gap_to_leader))),
           laps: Number(result.number_of_laps || 0) || null,
           status
         };

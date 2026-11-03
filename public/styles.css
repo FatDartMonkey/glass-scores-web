@@ -12321,3 +12321,54 @@ html.pwa-installed body {
   .motorsports-stream-toolbar { align-items:stretch; }
   .motorsports-session-row { align-items:flex-start; }
 }
+
+
+/* F1 calendar: race start time, meeting location and weekend sessions. */
+.motorsports-race-start {
+  margin-top: 11px;
+  padding: 8px 10px;
+  border: 1px solid rgba(240,91,91,.28);
+  border-radius: 8px;
+  background: rgba(240,91,91,.09);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 900;
+}
+.motorsports-calendar-card.next {
+  border-color: rgba(240,91,91,.52);
+  box-shadow: inset 3px 0 0 rgba(240,91,91,.75);
+}
+.motorsports-calendar-location {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.motorsports-calendar-race-time {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 900;
+}
+.motorsports-calendar-sessions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+.motorsports-calendar-session-pill {
+  display: inline-flex;
+  padding: 3px 5px;
+  border: 1px solid var(--card-border);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 7px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+.motorsports-calendar-state { margin-top: 8px; }
+@media (max-width: 720px) {
+  .motorsports-calendar-sessions { gap: 3px; }
+  .motorsports-calendar-session-pill { font-size: 7px; }
+}

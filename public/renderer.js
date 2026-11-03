@@ -7154,14 +7154,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.motorsportsStatus) {
       if (hub.loading) {
-        els.motorsportsStatus.textContent = 'Loading Formula 1 schedule and championship data from ESPN…';
+        els.motorsportsStatus.textContent = 'Loading OpenF1 meetings, session times, race results and championship data…';
       } else if (hub.error) {
         els.motorsportsStatus.textContent = hub.error;
       } else if (data) {
-        const partial = [data.errors && data.errors.drivers, data.errors && data.errors.constructors].filter(Boolean);
+        const openF1Available = !!(data.openF1 && (
+          (Array.isArray(data.openF1.meetings) && data.openF1.meetings.length) || data.openF1.nextRace
+        ));
+        const partial = [
+          !openF1Available && data.errors && data.errors.openF1 ? 'OpenF1 is unavailable; ESPN fallback is active.' : '',
+          data.errors && data.errors.drivers,
+          data.errors && data.errors.constructors
+        ].filter(Boolean);
+        const updated = new Date(data.updatedAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         els.motorsportsStatus.textContent = partial.length
-          ? 'ESPN schedule loaded · Some championship data is temporarily unavailable.'
-          : 'ESPN data updated ' + new Date(data.updatedAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          ? partial.join(' · ')
+          : (openF1Available ? 'OpenF1 schedule and timing data updated ' : 'F1 data updated ') + updated + ' · Times shown in your local timezone.';
       }
     }
     if (!data) {
@@ -7183,7 +7191,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           country: meeting.country,
           circuit: meeting.circuit,
           startDate: meeting.dateStart,
-          endDate: meeting.dateEnd
+          endDate: meeting.dateEnd,
+          sessions: Array.isArray(meeting.sessions) ? meeting.sessions : [],
+          isCancelled: meeting.isCancelled === true
         }))
       : (Array.isArray(data.calendar) ? data.calendar : []);
     const events = Array.isArray(data.events) ? data.events : [];
@@ -7248,9 +7258,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           el('div', 'motorsports-next-race-note', [nextRace.circuit, nextRace.location, nextRace.country].filter(Boolean).join(' · ') || 'Formula 1 race weekend')
         );
         const raceSessions = Array.isArray(nextRace.sessions) ? nextRace.sessions : [];
+        const raceSession = raceSessions.find((session) =>
+          String(session.type || session.name || '').trim().toLowerCase() === 'race'
+        );
+        if (raceSession && raceSession.dateStart) {
+          content.append(el('div', 'motorsports-race-start', 'RACE START · ' + motorsportsDateTime(raceSession.dateStart)));
+        }
         if (raceSessions.length) {
           const schedule = el('div', 'motorsports-session-schedule');
-          schedule.append(el('div', 'motorsports-session-schedule-title', 'WEEKEND SCHEDULE · LOCAL TIME'));
+          schedule.append(el('div', 'motorsports-session-schedule-title', 'REMAINING WEEKEND SESSIONS · LOCAL TIME'));
           raceSessions.forEach((session) => {
             const row = el('div', 'motorsports-session-row');
             row.append(
@@ -7352,27 +7368,81 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.motorsportsCalendar) {
       els.motorsportsCalendar.replaceChildren();
+      const sortByWeekend = (a, b) => Date.parse(a.startDate || '') - Date.parse(b.startDate || '');
       const previous = calendar.filter((race) => {
-        const end = Date.parse(race.endDate || '');
-        return Number.isFinite(end) && end < now;
-      }).slice(-2).reverse();
-      const upcoming = calendar.filter((race) => {
         const end = Date.parse(race.endDate || race.startDate || '');
-        return Number.isFinite(end) && end >= now;
-      }).slice(0, 8);
+        return !race.isCancelled && Number.isFinite(end) && end < now;
+      }).sort(sortByWeekend).slice(-2).reverse();
+      const upcoming = calendar.filter((race) => {
+        if (race.isCancelled) return false;
+        const end = Date.parse(race.endDate || race.startDate || '');
+        const start = Date.parse(race.startDate || '');
+        return (Number.isFinite(end) && end >= now) ||
+          (!Number.isFinite(end) && Number.isFinite(start) && start >= now);
+      }).sort(sortByWeekend).slice(0, 8);
       const visible = [...previous, ...upcoming];
       if (!visible.length) {
-        els.motorsportsCalendar.append(el('div', 'motorsports-empty', 'No race weekends are listed for this season yet.'));
+        const hasOpenF1CalendarError = !!(openF1.errors && (openF1.errors.meetings || openF1.errors.sessions));
+        els.motorsportsCalendar.append(el('div', 'motorsports-empty',
+          hasOpenF1CalendarError
+            ? 'OpenF1 calendar is temporarily unavailable. Use Refresh F1 Data to try again.'
+            : 'No race weekends were returned for this season.'
+        ));
       } else {
+        const nextMeetingId = String(
+          openF1NextRace && openF1NextRace.meeting &&
+          (openF1NextRace.meeting.meetingKey || openF1NextRace.meeting.id) || ''
+        );
         visible.forEach((race) => {
-          const isPast = Date.parse(race.endDate || '') < now;
-          const card = el('article', 'motorsports-calendar-card' + (isPast ? ' completed' : ''));
-          const dateLabel = motorsportsDate(race.startDate, false) + ' – ' + motorsportsDate(race.endDate, false);
+          const sessions = Array.isArray(race.sessions) ? race.sessions : [];
+          const raceSession = sessions.find((session) =>
+            String(session.type || session.name || '').trim().toLowerCase() === 'race'
+          );
+          const end = Date.parse(race.endDate || race.startDate || '');
+          const isPast = Number.isFinite(end) && end < now;
+          const raceId = String(race.id || race.meetingKey || '');
+          const isNext = !isPast && (
+            (nextMeetingId && raceId === nextMeetingId) ||
+            (!nextMeetingId && upcoming.length &&
+              raceId === String(upcoming[0].id || upcoming[0].meetingKey || ''))
+          );
+          const card = el('article', 'motorsports-calendar-card' +
+            (isPast ? ' completed' : (isNext ? ' next' : '')));
+          const startDate = motorsportsDate(race.startDate, true);
+          const endDate = motorsportsDate(race.endDate || race.startDate, true);
+          const dateLabel = startDate === endDate ? startDate : startDate + ' – ' + endDate;
           card.append(
             el('div', 'motorsports-calendar-date', dateLabel),
-            el('div', 'motorsports-calendar-name', race.name),
-            el('div', 'motorsports-calendar-state', isPast ? 'COMPLETED' : 'UPCOMING')
+            el('div', 'motorsports-calendar-name', race.name || 'Formula 1 Grand Prix'),
+            el('div', 'motorsports-calendar-location',
+              [race.circuit, race.location, race.country].filter(Boolean).join(' · ') ||
+              'Circuit details not provided')
           );
+          if (raceSession && raceSession.dateStart) {
+            card.append(el('div', 'motorsports-calendar-race-time',
+              'RACE · ' + motorsportsDateTime(raceSession.dateStart)));
+          } else if (race.startDate) {
+            card.append(el('div', 'motorsports-calendar-race-time',
+              'WEEKEND START · ' + motorsportsDateTime(race.startDate)));
+          }
+          const stateLabel = race.isCancelled ? 'CANCELLED' :
+            (isPast ? 'COMPLETED' : (isNext ? 'NEXT RACE' : 'UPCOMING'));
+          card.append(el('div', 'motorsports-calendar-state', stateLabel));
+          if (sessions.length) {
+            const sessionSummary = el('div', 'motorsports-calendar-sessions');
+            sessions.slice(0, 5).forEach((session) => {
+              let sessionTime = '';
+              const date = new Date(session.dateStart || '');
+              if (session.dateStart && Number.isFinite(date.getTime())) {
+                sessionTime = ' · ' + new Intl.DateTimeFormat(undefined, {
+                  weekday: 'short', hour: 'numeric', minute: '2-digit'
+                }).format(date);
+              }
+              sessionSummary.append(el('span', 'motorsports-calendar-session-pill',
+                (session.name || session.type || 'Session') + sessionTime));
+            });
+            card.append(sessionSummary);
+          }
           els.motorsportsCalendar.append(card);
         });
       }
@@ -7390,12 +7460,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     hub.error = '';
     renderMotorsportsPage();
     try {
-      const result = await window.widget.fetchMotorsportsF1(forceRefresh);
-      if (!result || !result.ok) throw new Error(result && result.error || 'ESPN could not load Formula 1 data.');
+      const fetchF1 = window.widget && window.widget.fetchMotorsportsF1;
+      if (typeof fetchF1 !== 'function') {
+        throw new Error('The Motorsports API bridge is outdated in this browser cache. Refresh the page to load the F1 data connector.');
+      }
+      const result = await fetchF1(forceRefresh);
+      if (!result || !result.ok) throw new Error(result && result.error || 'The F1 data service did not return a usable response.');
       hub.data = result;
       hub.loaded = true;
     } catch (error) {
-      hub.error = String(error && error.message || error || 'Could not load Formula 1 data.');
+      hub.error = String(error && error.message || error || 'Could not load OpenF1 schedule and Formula 1 data.');
     } finally {
       hub.loading = false;
       renderMotorsportsPage();
@@ -8471,6 +8545,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function setTab(tab) {
     // Compatibility: old Favorites navigation requests now go to Home.
     if (tab === 'FAV') tab = 'LIVE';
+
+    // A league click is navigation back to Scores. Previously setTab only
+    // changed the selected league, leaving Motorsports visible underneath.
+    if (state.homeView !== 'scores') {
+      state.homeView = 'scores';
+      renderViewControls();
+      renderRightRail();
+    }
 
     let resetHomeDate = false;
 
