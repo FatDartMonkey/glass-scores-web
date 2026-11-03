@@ -12300,3 +12300,24 @@ html.pwa-installed body {
   .motorsports-stat-card { padding: 9px; }
   .motorsports-calendar-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+
+/* Motorsports-only stream catalog embedded inside the Motorsports sport page. */
+.motorsports-streams-section { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.motorsports-streams-heading { align-items:flex-start; }
+.motorsports-streams-heading > div { min-width:0; }
+.motorsports-streams-heading p { margin:4px 0 0; color:var(--muted); font-size:9px; }
+.motorsports-stream-toolbar { align-items:center; }
+.motorsports-streams-section .stream-catalog-grid { max-height:560px; overflow-y:auto; overscroll-behavior:contain; }
+.motorsports-streams-section .stream-catalog-card { background:rgba(255,255,255,.025); }
+:root[data-theme="light"] .motorsports-streams-section .stream-catalog-card { background:rgba(30,34,40,.035); }
+.motorsports-session-schedule { display:flex; flex-direction:column; gap:6px; margin-top:14px; padding-top:10px; border-top:1px solid rgba(255,255,255,.10); }
+.motorsports-session-schedule-title { margin-bottom:2px; color:var(--faint); font-size:8px; font-weight:950; letter-spacing:.1em; }
+.motorsports-session-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:5px 0; }
+.motorsports-session-name { color:var(--text); font-size:9px; font-weight:800; }
+.motorsports-session-time { color:var(--muted); font-size:9px; font-weight:750; text-align:right; white-space:nowrap; }
+@media (max-width:720px) {
+  .motorsports-streams-heading { flex-direction:column; align-items:stretch; }
+  .motorsports-stream-toolbar { align-items:stretch; }
+  .motorsports-session-row { align-items:flex-start; }
+}

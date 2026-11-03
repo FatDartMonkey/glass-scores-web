@@ -66,7 +66,6 @@
     scoresPanel: document.getElementById('scoresPanel'),
     standingsPanel: document.getElementById('standingsPanel'),
     playoffPanel: document.getElementById('playoffPanel'),
-    streamsPanel: document.getElementById('streamsPanel'),
     motorsportsPanel: document.getElementById('motorsportsPanel'),
     motorsportsRefreshBtn: document.getElementById('motorsportsRefreshBtn'),
     motorsportsStatus: document.getElementById('motorsportsStatus'),
@@ -80,9 +79,6 @@
     motorsportsCalendar: document.getElementById('motorsportsCalendar'),
     motorsportsCalendarMeta: document.getElementById('motorsportsCalendarMeta'),
     streamsRefreshBtn: document.getElementById('streamsRefreshBtn'),
-    streamCategoryNav: document.getElementById('streamCategoryNav'),
-    streamSidebarHeading: document.getElementById('streamSidebarHeading'),
-    streamSidebarCategories: document.getElementById('streamSidebarCategories'),
     streamCatalogSearch: document.getElementById('streamCatalogSearch'),
     streamTypeFilters: document.getElementById('streamTypeFilters'),
     streamCatalogStatus: document.getElementById('streamCatalogStatus'),
@@ -6564,8 +6560,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const alwaysOn = /24\s*\/\s*7|always[\s_-]*on/.test(combined);
     const americanFootball = /^american[\s_-]*football(?:[\s_-]*streams?)?$/.test(key) ||
       /^american football(?: streams?)?$/.test(label);
-    const motorsports = /motor[\s_-]*sports?|racing/.test(combined);
-    return alwaysOn || americanFootball || motorsports;
+    return alwaysOn || americanFootball;
+  }
+
+  function isMotorsportsStreamCategory(category) {
+    if (!category || typeof category !== 'object') return false;
+    const text = [category.key, category.label, category.name, category.kind].filter(Boolean).join(' ').toLowerCase();
+    return /motor[\s_-]*sports?|racing|formula[\s_-]*1|\bf1\b|nascar|motogp/.test(text);
   }
 
   const STREAM_HUB_SPORT_HINTS = [
@@ -6677,34 +6678,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderStreamCategoryNav() {
-    if (els.streamCategoryNav) els.streamCategoryNav.replaceChildren();
-    if (!els.streamSidebarCategories) return;
-    els.streamSidebarCategories.replaceChildren();
-    const categories = state.streamsHub.categories.filter((category) =>
-      category.key !== 'fight-sports' &&
-      category.key !== 'basketball' &&
-      !isExcludedStreamCategory(category)
-    );
-    if (els.streamSidebarHeading) els.streamSidebarHeading.hidden = categories.length === 0;
-    for (const category of categories) {
-      const button = el(
-        'button',
-        'league-link stream-sidebar-category' +
-          (state.homeView === 'streams' && category.key === state.streamsHub.categoryKey ? ' active' : '')
-      );
-      button.type = 'button';
-      button.dataset.streamCategoryKey = category.key;
-      button.title = 'Show only currently live ' + (category.label || 'sports') + ' streams';
-      button.setAttribute('aria-pressed', String(
-        state.homeView === 'streams' && category.key === state.streamsHub.categoryKey
-      ));
-      button.append(
-        el('span', 'league-mark stream-sidebar-icon', category.icon || '🏆'),
-        el('span', '', category.label || 'Sports')
-      );
-      button.addEventListener('click', () => void setHomeView('streams', category.key));
-      els.streamSidebarCategories.append(button);
-    }
+    // Stream categories now appear only in the Motorsports section.
   }
 
   function streamTypeLabel(type) {
@@ -7018,6 +6992,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
               if (!inLiveIndex) continue;
               const inferred = inferStreamSportLabel(entry);
               if (inferred.label === 'Basketball') continue;
+              if (category.key === 'all-sports' && inferred.label !== 'Motorsports') continue;
             }
             const inferred = isAlwaysOn ? null : inferStreamSportLabel(entry);
             const key = category.key === 'all-sports'
@@ -7058,23 +7033,38 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
+  function preferredMotorsportsStreamCategory(categories, preferredKey = '') {
+    const list = Array.isArray(categories) ? categories : [];
+    const requested = list.find((item) =>
+      item.key === preferredKey && (isMotorsportsStreamCategory(item) || item.key === 'all-sports')
+    );
+    return requested ||
+      list.find((item) => isMotorsportsStreamCategory(item)) ||
+      list.find((item) => item.key === 'all-sports') ||
+      null;
+  }
+
   async function loadStreamHubCategories(forceRefresh = false, preferredCategoryKey = '') {
     const hub = state.streamsHub;
     if (hub.categoriesLoading) return;
     if (hub.categoriesLoaded && !forceRefresh) {
-      const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
-        hub.categories.find((item) => item.key === hub.categoryKey) ||
-        hub.categories[0];
-      if (preferred && (preferred.key !== hub.categoryKey || (!hub.items.length && !hub.loading && !hub.error))) {
+      const preferred = preferredMotorsportsStreamCategory(hub.categories, preferredCategoryKey);
+      if (!preferred) {
+        hub.categoryKey = '';
+        hub.items = [];
+        hub.error = 'The addon does not expose a Motorsports or All Sports live catalog.';
+        renderStreamHub();
+        return;
+      }
+      if (preferred.key !== hub.categoryKey || (!hub.items.length && !hub.loading && !hub.error)) {
         await loadStreamHubCategory(preferred.key, false);
       }
       return;
     }
-
     hub.categoriesLoading = true;
     hub.error = '';
     if (els.streamCatalogStatus) {
-      els.streamCatalogStatus.textContent = 'Reading addon sport categories and the current Live Now feed…';
+      els.streamCatalogStatus.textContent = 'Reading the Motorsports addon catalog and Live Now feed…';
     }
     if (els.streamCatalogGrid) els.streamCatalogGrid.replaceChildren();
     try {
@@ -7090,11 +7080,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       hub.liveNowIds = new Set();
       hub.liveNowKeys = new Set();
       hub.liveNowFetchedAt = 0;
-      const preferred = hub.categories.find((item) => item.key === preferredCategoryKey) ||
-        hub.categories[0];
+      const preferred = preferredMotorsportsStreamCategory(hub.categories, preferredCategoryKey);
       hub.categoryKey = preferred ? preferred.key : '';
+      if (!preferred) hub.error = 'The addon does not expose a Motorsports or All Sports live catalog.';
     } catch (error) {
-      hub.error = String(error && error.message || error || 'Could not load Sports Streams catalogs.');
+      hub.error = String(error && error.message || error || 'Could not load Motorsports stream catalogs.');
       hub.categoriesLoaded = false;
     } finally {
       hub.categoriesLoading = false;
@@ -7110,6 +7100,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const options = { month: 'short', day: 'numeric' };
     if (includeYear) options.year = 'numeric';
     return new Intl.DateTimeFormat(undefined, options).format(date);
+  }
+
+  function motorsportsDateTime(value) {
+    const date = new Date(value || '');
+    if (!Number.isFinite(date.getTime())) return 'Time TBA';
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    }).format(date);
   }
 
   function motorsportsCell(value, className = '') {
@@ -7175,18 +7173,41 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       return;
     }
 
-    const calendar = Array.isArray(data.calendar) ? data.calendar : [];
+    const openF1 = data.openF1 || {};
+    const openF1Meetings = Array.isArray(openF1.meetings) ? openF1.meetings : [];
+    const calendar = openF1Meetings.length
+      ? openF1Meetings.map((meeting) => ({
+          id: meeting.meetingKey,
+          name: meeting.name,
+          location: meeting.location,
+          country: meeting.country,
+          circuit: meeting.circuit,
+          startDate: meeting.dateStart,
+          endDate: meeting.dateEnd
+        }))
+      : (Array.isArray(data.calendar) ? data.calendar : []);
     const events = Array.isArray(data.events) ? data.events : [];
     const drivers = Array.isArray(data.drivers) ? data.drivers : [];
     const constructors = Array.isArray(data.constructors) ? data.constructors : [];
     const now = Date.now();
-    const nextRace = calendar.find((race) => {
-      const end = Date.parse(race.endDate || race.startDate || '');
-      return Number.isFinite(end) && end >= now;
-    }) || calendar.find((race) => {
-      const start = Date.parse(race.startDate || '');
-      return Number.isFinite(start) && start >= now;
-    });
+    const openF1NextRace = openF1.nextRace || null;
+    const nextRace = openF1NextRace && openF1NextRace.meeting
+      ? {
+          name: openF1NextRace.meeting.name,
+          location: openF1NextRace.meeting.location,
+          country: openF1NextRace.meeting.country,
+          circuit: openF1NextRace.meeting.circuit,
+          startDate: openF1NextRace.meeting.dateStart,
+          endDate: openF1NextRace.meeting.dateEnd,
+          sessions: openF1NextRace.sessions || []
+        }
+      : calendar.find((race) => {
+          const end = Date.parse(race.endDate || race.startDate || '');
+          return Number.isFinite(end) && end >= now;
+        }) || calendar.find((race) => {
+          const start = Date.parse(race.startDate || '');
+          return Number.isFinite(start) && start >= now;
+        });
     const completedRaces = calendar.filter((race) => {
       const end = Date.parse(race.endDate || '');
       return Number.isFinite(end) && end < now;
@@ -7224,8 +7245,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           el('div', 'motorsports-next-race-kicker', 'UP NEXT'),
           el('div', 'motorsports-next-race-name', nextRace.name),
           el('div', 'motorsports-next-race-dates', start === end ? start : start + ' – ' + end),
-          el('div', 'motorsports-next-race-note', 'Race weekend schedule and session results are supplied by ESPN.')
+          el('div', 'motorsports-next-race-note', [nextRace.circuit, nextRace.location, nextRace.country].filter(Boolean).join(' · ') || 'Formula 1 race weekend')
         );
+        const raceSessions = Array.isArray(nextRace.sessions) ? nextRace.sessions : [];
+        if (raceSessions.length) {
+          const schedule = el('div', 'motorsports-session-schedule');
+          schedule.append(el('div', 'motorsports-session-schedule-title', 'WEEKEND SCHEDULE · LOCAL TIME'));
+          raceSessions.forEach((session) => {
+            const row = el('div', 'motorsports-session-row');
+            row.append(
+              el('span', 'motorsports-session-name', session.name || session.type || 'Session'),
+              el('span', 'motorsports-session-time', motorsportsDateTime(session.dateStart))
+            );
+            schedule.append(row);
+          });
+          content.append(schedule);
+        }
         els.motorsportsNextRace.append(content);
       }
     }
@@ -7265,34 +7300,53 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.motorsportsLatestResults) {
       els.motorsportsLatestResults.replaceChildren();
-      const allSessions = events.flatMap((event) =>
-        (event.sessions || []).map((session) => Object.assign({ eventName: event.name }, session))
-      );
-      const completedSessions = allSessions.filter((session) =>
-        session.completed && Array.isArray(session.competitors) && session.competitors.length
-      ).sort((a, b) => Date.parse(b.date || '') - Date.parse(a.date || ''));
-      const latestRace = completedSessions.find((session) =>
-        /^race$/i.test(String(session.abbreviation || session.name || '').trim()) ||
-        /(^|[^a-z])race([^a-z]|$)/i.test(String(session.name || ''))
-      ) || completedSessions[0];
-      if (!latestRace) {
-        els.motorsportsLatestResults.append(el('div', 'motorsports-empty', 'No completed race-session results are available in ESPN’s current scoreboard response.'));
-      } else {
-        els.motorsportsLatestResults.append(
-          el('div', 'motorsports-results-subheading', latestRace.eventName + ' · ' + latestRace.name)
-        );
+      const openF1Latest = openF1.latestRace;
+      if (openF1Latest && Array.isArray(openF1Latest.results) && openF1Latest.results.length) {
+        const meetingName = openF1Latest.meeting && openF1Latest.meeting.name || 'Latest Grand Prix';
+        const sessionName = openF1Latest.session && openF1Latest.session.name || 'Race';
+        els.motorsportsLatestResults.append(el('div', 'motorsports-results-subheading', meetingName + ' · ' + sessionName));
         els.motorsportsLatestResults.append(motorsportsTable(
-          latestRace.competitors,
+          openF1Latest.results,
           [
             { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
             { label: 'DRIVER', value: (row) => row.name },
             { label: 'TEAM', value: (row) => row.team || '—' },
-            { label: 'TIME / GAP', value: (row) => row.time || row.gap || row.status || '—' },
-            { label: 'PTS', value: (row) => row.points || '—', className: 'motorsports-points' }
+            { label: 'TIME / GAP', value: (row) => row.duration || row.gap || row.status || '—' },
+            { label: 'LAPS', value: (row) => row.laps || '—' }
           ],
-          'No driver results were returned for this session.',
-          10
+          'No OpenF1 race results were returned.',
+          20
         ));
+      } else {
+        const allSessions = events.flatMap((event) =>
+          (event.sessions || []).map((session) => Object.assign({ eventName: event.name }, session))
+        );
+        const completedSessions = allSessions.filter((session) =>
+          session.completed && Array.isArray(session.competitors) && session.competitors.length
+        ).sort((a, b) => Date.parse(b.date || '') - Date.parse(a.date || ''));
+        const latestRace = completedSessions.find((session) =>
+          /^race$/i.test(String(session.abbreviation || session.name || '').trim()) ||
+          /(^|[^a-z])race([^a-z]|$)/i.test(String(session.name || ''))
+        ) || completedSessions[0];
+        if (!latestRace) {
+          els.motorsportsLatestResults.append(el('div', 'motorsports-empty', 'No completed race results are available from OpenF1 or ESPN yet.'));
+        } else {
+          els.motorsportsLatestResults.append(
+            el('div', 'motorsports-results-subheading', latestRace.eventName + ' · ' + latestRace.name)
+          );
+          els.motorsportsLatestResults.append(motorsportsTable(
+            latestRace.competitors,
+            [
+              { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
+              { label: 'DRIVER', value: (row) => row.name },
+              { label: 'TEAM', value: (row) => row.team || '—' },
+              { label: 'TIME / GAP', value: (row) => row.time || row.gap || row.status || '—' },
+              { label: 'PTS', value: (row) => row.points || '—', className: 'motorsports-points' }
+            ],
+            'No results were returned for this session.',
+            10
+          ));
+        }
       }
     }
 
@@ -7366,34 +7420,27 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     };
     setPanelVisible(els.scoresPanel, state.homeView === 'scores');
     setPanelVisible(els.standingsPanel, state.homeView === 'standings');
-    setPanelVisible(els.streamsPanel, state.homeView === 'streams');
     setPanelVisible(els.motorsportsPanel, state.homeView === 'motorsports');
     setPanelVisible(els.playoffPanel, false);
     document.body.classList.toggle('motorsports-active', state.homeView === 'motorsports');
     document.querySelectorAll('.motorsports-sport-link').forEach((button) => button.classList.toggle('active', state.homeView === 'motorsports'));
     document.querySelectorAll('.rail-btn').forEach((button) => {
-      const activeHome = button.dataset.homeView === state.homeView;
-      const activeCategory = button.dataset.streamCategoryKey &&
-        state.homeView === 'streams' &&
-        button.dataset.streamCategoryKey === state.streamsHub.categoryKey;
-      button.classList.toggle('active', activeHome || activeCategory);
-    });
-    document.querySelectorAll('.stream-sidebar-category, #fightStreamsSidebarButton').forEach((button) => {
-      const active = state.homeView === 'streams' &&
-        button.dataset.streamCategoryKey === state.streamsHub.categoryKey;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('active', button.dataset.homeView === state.homeView);
     });
   }
 
   async function setHomeView(view, categoryKey = '') {
     const normalized = view === 'playoffs' ? 'standings' : view;
-    if (!['scores', 'standings', 'streams', 'motorsports'].includes(normalized)) return;
+    if (!['scores', 'standings', 'motorsports'].includes(normalized)) return;
     state.homeView = normalized;
     renderViewControls();
     if (normalized === 'standings') await loadStandingsForView(true);
-    if (normalized === 'streams') await loadStreamHubCategories(false, categoryKey);
-    if (normalized === 'motorsports') await loadMotorsportsPage(false);
+    if (normalized === 'motorsports') {
+      await Promise.all([
+        loadMotorsportsPage(false),
+        loadStreamHubCategories(false, categoryKey || 'motorsports')
+      ]);
+    }
     renderRightRail();
   }
 
@@ -8273,7 +8320,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderRightRail() {
-    if (state.homeView === 'streams' || state.homeView === 'motorsports') {
+    if (state.homeView === 'motorsports') {
       const rail = document.querySelector('.right-rail');
       const dashboardLayout = document.querySelector('.dashboard-layout');
       if (rail) rail.hidden = true;
@@ -8603,8 +8650,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     void setHomeView(btn.dataset.homeView);
     if (btn.closest('#mobileSportsDrawer')) setMobileSportsDrawer(false);
   }));
-  const fightStreamsSidebarButton = document.getElementById('fightStreamsSidebarButton');
-  if (fightStreamsSidebarButton) fightStreamsSidebarButton.addEventListener('click', () => setHomeView('streams', 'fight-sports'));
   if (els.motorsportsRefreshBtn) els.motorsportsRefreshBtn.addEventListener('click', () => {
     state.motorsports.loaded = false;
     void loadMotorsportsPage(true);
@@ -8617,7 +8662,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     state.streamsHub.liveNowIds = new Set();
     state.streamsHub.liveNowKeys = new Set();
     state.streamsHub.liveNowFetchedAt = 0;
-    void loadStreamHubCategories(true, state.streamsHub.categoryKey);
+    void loadStreamHubCategories(true, 'motorsports');
   });
   if (els.streamCatalogSearch) els.streamCatalogSearch.addEventListener('input', () => {
     state.streamsHub.search = els.streamCatalogSearch.value || '';

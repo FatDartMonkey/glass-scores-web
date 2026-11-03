@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=streams-visibility-hardfix-20261103-1">
+  <link rel="stylesheet" href="/styles.css?v=openf1-motorsports-streams-20261103-1">
 </head>
 <body>
 <main class="shell">
@@ -74,7 +74,6 @@
       <nav class="app-rail no-drag" aria-label="Main navigation">
         <button type="button" class="rail-btn active" data-home-view="scores" title="Home" aria-label="Home"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.4"></rect><rect x="14" y="3" width="7" height="7" rx="1.4"></rect><rect x="3" y="14" width="7" height="7" rx="1.4"></rect><rect x="14" y="14" width="7" height="7" rx="1.4"></rect></svg></button>
         <button type="button" class="rail-btn" data-home-view="standings" title="Standings" aria-label="Standings"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16"></path><path d="M6 16h3v4H6z"></path><path d="M10.5 11h3v9h-3z"></path><path d="M15 6h3v14h-3z"></path></svg></button>
-        <button type="button" class="rail-btn" data-home-view="streams" title="Sports Streams" aria-label="Sports Streams"><svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="13" rx="2"></rect><path d="M9 22h6"></path><path d="M12 18v4"></path><path d="m10 9 5 2.5-5 2.5z"></path></svg></button>
         <button type="button" class="rail-btn" id="railSettings" title="Settings" aria-label="Settings"><svg class="rail-icon rail-icon-settings" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"></path><path d="m19.4 13.5 1.1.8-1.6 2.8-1.3-.6a7.9 7.9 0 0 1-1.6.9l-.2 1.4h-3.2l-.2-1.4a7.9 7.9 0 0 1-1.6-.9l-1.3.6-1.6-2.8 1.1-.8a7.4 7.4 0 0 1 0-1.9l-1.1-.8 1.6-2.8 1.3.6a7.9 7.9 0 0 1 1.6-.9l.2-1.4h3.2l.2 1.4a7.9 7.9 0 0 1 1.6.9l1.3-.6 1.6 2.8-1.1.8a7.4 7.4 0 0 1 0 1.9Z"></path></svg></button>
       </nav>
       <aside class="league-sidebar no-drag" aria-label="Sports and leagues">
@@ -84,7 +83,6 @@
         <button type="button" class="league-link" data-tab="NFL"><span class="league-mark football-mark" aria-hidden="true">🏈</span><span>NFL</span></button>
         <button type="button" class="league-link" data-tab="MLB"><span class="league-mark baseball-mark">⚾</span><span>MLB</span></button>
         <button type="button" class="league-link" data-tab="UFC"><span class="league-mark ufc-mark" aria-hidden="true">🥊</span><span>MMA</span></button>
-        <button type="button" class="league-link stream-sidebar-category" id="fightStreamsSidebarButton" data-stream-category-key="fight-sports" title="Live MMA and boxing streams"><span class="league-mark stream-sidebar-icon">🥊</span><span>Fighting Sports</span></button>
         <button type="button" class="league-link" data-tab="SOCCER"><span class="league-mark soccer-mark">⚽</span><span>Soccer</span></button>
         <button type="button" class="league-link motorsports-sport-link" data-home-view="motorsports" title="Formula 1 schedule, results and standings"><span class="league-mark motorsports-mark">🏎️</span><span>Motorsports</span></button>
         <div class="sidebar-heading sidebar-secondary-heading"><span>COLLEGE</span></div>
@@ -92,16 +90,11 @@
         <button type="button" class="league-link" data-tab="CFB"><span class="league-mark college-mark">🏈</span><span>College Football</span></button>
         <div class="sidebar-heading sidebar-secondary-heading"><span>HOME FEED</span></div>
         <button type="button" class="league-link" data-tab="LIVE" title="Home feed: automatically updated live games"><span class="league-mark live-mark">●</span><span>Home</span><span class="seg-dot" id="liveDot" hidden></span></button>
-        <div class="sidebar-heading sidebar-secondary-heading"><span>STREAMING</span></div>
-        <button type="button" class="league-link" data-home-view="streams" title="Browse currently live sports streams"><span class="league-mark" aria-hidden="true">▶</span><span>Sports Streams</span></button>
-        <div class="sidebar-heading sidebar-secondary-heading" id="streamSidebarHeading" hidden><span>LIVE CATEGORIES</span></div>
-        <nav id="streamSidebarCategories" class="stream-sidebar-categories" aria-label="Live stream sport categories"></nav>
       </aside>
       <main class="dashboard-main" id="dashboardMain">
         <nav class="main-view-tabs no-drag" aria-label="Dashboard views">
           <button type="button" class="main-view-tab active" data-home-view="scores" aria-pressed="true">Home</button>
           <button type="button" class="main-view-tab" data-home-view="standings" aria-pressed="false">Standings</button>
-          <button type="button" class="main-view-tab" data-home-view="streams" aria-pressed="false">Sports Streams</button>
         </nav>
         <section id="scoresPanel" class="home-view-panel scores-panel">
           <div class="score-controls no-drag">
@@ -128,36 +121,13 @@
           <section id="list" class="list" aria-live="polite"></section>
         </section>
         <section id="standingsPanel" class="home-view-panel standings-panel" hidden><div id="standingsContent"></div></section>
-        <section id="streamsPanel" class="home-view-panel streams-panel" hidden>
-          <div class="streams-hub-header">
-            <div class="streams-hub-heading">
-              <h1>Sports Streams</h1>
-              <p>Browse sports events that your addon confirms are live right now.</p>
-            </div>
-            <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh addon catalogs">↻ Refresh Catalog</button>
-          </div>
-          <nav id="streamCategoryNav" class="stream-category-nav" aria-label="Sports stream categories"></nav>
-          <div class="stream-hub-toolbar">
-            <input id="streamCatalogSearch" type="search" placeholder="Search events and channels" autocomplete="off" aria-label="Search stream catalog">
-            <div id="streamTypeFilters" class="stream-type-filters" aria-label="Compatible stream types">
-              <button type="button" class="stream-type-filter active" data-stream-type="all">All Types</button>
-              <button type="button" class="stream-type-filter" data-stream-type="hls">HLS</button>
-              <button type="button" class="stream-type-filter" data-stream-type="dash">DASH</button>
-              <button type="button" class="stream-type-filter" data-stream-type="file">Direct Video</button>
-              <button type="button" class="stream-type-filter" data-stream-type="auto">Other Direct</button>
-            </div>
-          </div>
-          <div id="streamCatalogStatus" class="stream-catalog-status" role="status" aria-live="polite">Connects to your configured Sports Streams addon.</div>
-          <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
-          <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
-        </section>
 
         <section id="motorsportsPanel" class="home-view-panel motorsports-panel" hidden>
           <div class="motorsports-page-header">
             <div class="motorsports-page-title">
-              <div class="motorsports-eyebrow">ESPN MOTORSPORTS · FORMULA 1</div>
+              <div class="motorsports-eyebrow">OPENF1 · FORMULA 1</div>
               <h1>Motorsports</h1>
-              <p>Formula 1 race weekends, session results and championship standings.</p>
+              <p>Race weekends, local session times, results, championship standings and live racing streams.</p>
             </div>
             <button id="motorsportsRefreshBtn" class="motorsports-refresh-btn" type="button" title="Refresh Formula 1 data from ESPN">↻ Refresh ESPN</button>
           </div>
@@ -165,11 +135,11 @@
           <div id="motorsportsSummary" class="motorsports-summary-grid"></div>
           <div class="motorsports-feature-grid">
             <section class="motorsports-section motorsports-next-race">
-              <div class="motorsports-section-heading"><h2>Next Grand Prix</h2><span>F1 CALENDAR</span></div>
+              <div class="motorsports-section-heading"><h2>Next F1 Race</h2><span>OPENF1 SCHEDULE</span></div>
               <div id="motorsportsNextRace" class="motorsports-next-race-content"></div>
             </section>
             <section class="motorsports-section motorsports-latest-results">
-              <div class="motorsports-section-heading"><h2>Latest Session Results</h2><span>ESPN LIVE DATA</span></div>
+              <div class="motorsports-section-heading"><h2>Latest Race Results</h2><span>OPENF1</span></div>
               <div id="motorsportsLatestResults" class="motorsports-table-wrap"></div>
             </section>
           </div>
@@ -186,6 +156,29 @@
           <section class="motorsports-section motorsports-calendar-section">
             <div class="motorsports-section-heading"><h2>Race Calendar</h2><span id="motorsportsCalendarMeta">FORMULA 1</span></div>
             <div id="motorsportsCalendar" class="motorsports-calendar-grid"></div>
+          </section>
+
+          <section class="motorsports-section motorsports-streams-section">
+            <div class="motorsports-section-heading motorsports-streams-heading">
+              <div>
+                <h2>Live Motorsport Streams</h2>
+                <p>Live racing events and compatible streams from your configured addon.</p>
+              </div>
+              <button id="streamsRefreshBtn" class="streams-refresh-btn" type="button" title="Refresh motorsport streams">↻ Refresh Streams</button>
+            </div>
+            <div class="stream-hub-toolbar motorsports-stream-toolbar">
+              <input id="streamCatalogSearch" type="search" placeholder="Search live motorsport streams" autocomplete="off" aria-label="Search live motorsport streams">
+              <div id="streamTypeFilters" class="stream-type-filters" aria-label="Compatible stream types">
+                <button type="button" class="stream-type-filter active" data-stream-type="all">All Types</button>
+                <button type="button" class="stream-type-filter" data-stream-type="hls">HLS</button>
+                <button type="button" class="stream-type-filter" data-stream-type="dash">DASH</button>
+                <button type="button" class="stream-type-filter" data-stream-type="file">Direct Video</button>
+                <button type="button" class="stream-type-filter" data-stream-type="auto">Other Direct</button>
+              </div>
+            </div>
+            <div id="streamCatalogStatus" class="stream-catalog-status" role="status" aria-live="polite">Connects to the Motorsports catalog in your configured Sports Streams addon.</div>
+            <div id="streamCatalogGrid" class="stream-catalog-grid"></div>
+            <div id="streamCatalogMore" class="stream-catalog-more" hidden><button id="streamCatalogMoreBtn" type="button">Load More</button></div>
           </section>
         </section>
         <section id="playoffPanel" class="home-view-panel playoff-panel" hidden><div id="playoffContent"></div></section>
@@ -241,8 +234,8 @@
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
   <script src="/web-api.js?v=live-sidebar-now-20261103-1"></script>
-  <script src="/pwa.js?v=motorsports-f1-20261103-1"></script>
+  <script src="/pwa.js?v=openf1-motorsports-streams-20261103-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=streams-visibility-hardfix-20261103-1"></script>
+  <script src="/renderer.js?v=openf1-motorsports-streams-20261103-1"></script>
 </body>
 </html>
