@@ -95,6 +95,9 @@ function parseSchedule(html) {
     const date = dateIso(month, day, currentYear);
     if (!date) return null;
     let detail = String(descriptor || '').trim().replace(/^[:–—-]+\\s*/, '');
+    const split = detail.split(/\\s+--\\s+|\\s+—\\s+/);
+    const inlineFight = split.length > 1 ? split.slice(1).join(' -- ').trim() : '';
+    if (split.length > 1) detail = split[0].trim();
     const broadcastMatch = detail.match(/\\(([^)]+)\\)/);
     const broadcast = broadcastMatch ? broadcastMatch[1].trim() : '';
     const location = detail.replace(/\\s*\\([^)]*\\)\\s*/g, '').replace(/\\s+-\\s+Watch here.*$/i, '').trim();
@@ -103,6 +106,10 @@ function parseSchedule(html) {
       eventName: location || 'Boxing Card', venue: location, location, broadcast, fights: []
     };
     events.push(event);
+    if (inlineFight) {
+      const fight = parseFightLine(inlineFight, event);
+      if (fight) event.fights.push(fight);
+    }
     return event;
   };
 
@@ -115,11 +122,6 @@ function parseSchedule(html) {
     const fullDate = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\\.?|Feb\\.?|Mar\\.?|Apr\\.?|Jun\\.?|Jul\\.?|Aug\\.?|Sep\\.?|Sept\\.?|Oct\\.?|Nov\\.?|Dec\\.?)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*:\\s*(.*)$/i);
     if (fullDate) {
       current = makeEvent(fullDate[1], fullDate[2], fullDate[3]);
-      const inline = fullDate[3].match(/\\s+--\\s+(.+)$/);
-      if (current && inline) {
-        const fight = parseFightLine(inline[1], current);
-        if (fight) current.fights.push(fight);
-      }
       continue;
     }
 
