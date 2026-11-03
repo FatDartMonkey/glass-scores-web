@@ -1,0 +1,127 @@
+'use strict';
+
+(() => {
+  const SETTINGS_KEY = 'glass-scores-settings-v1';
+  const STREAM_KEY_PREFIX = 'glass-scores-stream-';
+
+  function readSettings() {
+    try {
+      const value = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function writeSettings(patch) {
+    const next = Object.assign({}, readSettings(), patch || {});
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    return next;
+  }
+
+  async function callApi(method, args = []) {
+    const response = await fetch('/api/call', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ method, args })
+    });
+    let payload;
+    try { payload = await response.json(); } catch (_) {
+      throw new Error(`The Glass Scores server returned HTTP ${response.status}.`);
+    }
+    if (!response.ok) throw new Error(payload.error || `Server error ${response.status}`);
+    return payload;
+  }
+
+  async function resolveLiveStream(game) {
+    const response = await fetch('/api/stream/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ game })
+    });
+    let payload;
+    try { payload = await response.json(); } catch (_) {
+      throw new Error(`The stream service returned HTTP ${response.status}.`);
+    }
+    if (!response.ok) throw new Error(payload.message || `Stream service error ${response.status}`);
+    return payload;
+  }
+
+  function openStreamWindow(payload) {
+    const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    localStorage.setItem(STREAM_KEY_PREFIX + id, JSON.stringify(payload || {}));
+    const url = `/stream-player.html?session=${encodeURIComponent(id)}`;
+    const mobile = matchMedia('(max-width: 760px)').matches ||
+      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+    if (mobile) {
+      window.location.assign(url);
+      return Promise.resolve({ ok: true, mode: 'same-tab' });
+    }
+
+    const popup = window.open(url, 'glass-scores-stream', 'popup,width=1100,height=720,resizable=yes');
+    if (!popup) {
+      // A provider lookup may finish after the browser's popup-activation window.
+      // Fall back to a full-page player rather than failing the Watch action.
+      window.location.assign(url);
+      return Promise.resolve({ ok: true, mode: 'same-tab' });
+    }
+    try { popup.opener = null; } catch (_) {}
+    return Promise.resolve({ ok: true, mode: 'window' });
+  }
+
+  const widget = {
+    fetchScores: (dateStr) => callApi('scores:fetch', [dateStr]),
+    fetchLeagueScores: (league, dateStr) => callApi('scores:fetch-league', [league, dateStr]),
+    fetchStandings: (league, forceRefresh) => callApi('standings:fetch', [league, forceRefresh === true]),
+    fetchWinProbability: (league, eventId) => callApi('winprobability:fetch', [league, eventId]),
+    fetchSummary: (league, eventId) => callApi('summary:fetch', [league, eventId]),
+    fetchRoster: (league, teamId) => callApi('roster:fetch', [league, teamId]),
+    fetchPlayer: (league, athleteId) => callApi('player:fetch', [league, athleteId]),
+    searchPlayers: (query, league) => callApi('player:search', [query, league]),
+    searchGames: (query) => callApi('game:search', [query]),
+    searchTeams: (query) => callApi('team:search', [query]),
+    fetchTeamDirectory: (league) => callApi('teams:directory', [league]),
+    searchTeamSchedule: (league, teamId, query) => callApi('team:schedule', [league, teamId, query]),
+    fetchTeamCenter: (league, teamId) => callApi('team:center:fetch', [league, teamId]),
+    openExternal: (rawUrl) => {
+      try {
+        const url = new URL(String(rawUrl || ''), location.href);
+        if (url.protocol !== 'https:') return Promise.resolve({ ok: false });
+        const opened = window.open(url.toString(), '_blank', 'noopener,noreferrer');
+        return Promise.resolve({ ok: !!opened });
+      } catch (_) {
+        return Promise.resolve({ ok: false });
+      }
+    },
+    resolveLiveStream,
+    openStreamWindow,
+    onStreamPlayerClosed: (callback) => {
+      if (typeof callback !== 'function') return;
+      window.addEventListener('message', (event) => {
+        if (event.origin === location.origin && event.data?.type === 'glass-scores-player-closed') callback(event.data.payload);
+      });
+    },
+    getState: async () => ({ pinned: false, glassMode: 'css', settings: readSettings() }),
+    saveSettings: async (patch) => writeSettings(patch),
+    setPinned: async () => false,
+    setFullscreen: async (value) => {
+      try {
+        if (value === false && document.fullscreenElement) await document.exitFullscreen();
+        else if (value !== false && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+        return !!document.fullscreenElement;
+      } catch (_) { return !!document.fullscreenElement; }
+    },
+    getFullscreenState: async () => !!document.fullscreenElement,
+    onFullscreenChanged: (callback) => {
+      if (typeof callback !== 'function') return;
+      document.addEventListener('fullscreenchange', () => callback(!!document.fullscreenElement));
+    },
+    minimize: () => {},
+    close: () => {
+      if (history.length > 1) history.back();
+    }
+  };
+
+  window.widget = Object.assign(window.widget || {}, widget);
+})();

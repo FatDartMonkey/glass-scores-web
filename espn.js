@@ -1,0 +1,970 @@
+'use strict';
+
+function normalizeLeaders(compLeaders) {
+  if (!Array.isArray(compLeaders)) return [];
+  const out = [];
+  for (const cat of compLeaders) {
+    const categoryName = cat.abbreviation || cat.shortDisplayName || cat.name || 'STAT';
+    const entries = Array.isArray(cat && cat.leaders) ? cat.leaders : [];
+    for (const top of entries) {
+      if (!top || !top.athlete) continue;
+      const athId = String(top.athlete.id || '');
+      const rawHeadshot = (top.athlete.headshot && top.athlete.headshot.href) || (typeof top.athlete.headshot === 'string' ? top.athlete.headshot : '') || '';
+      out.push({
+        id: athId,
+        teamId: String((top.team && top.team.id) || (top.athlete.team && top.athlete.team.id) || ''),
+        team: (top.team && top.team.abbreviation) || (top.athlete.team && top.athlete.team.abbreviation) || '',
+        category: categoryName,
+        name: top.athlete.displayName || top.athlete.shortName || '',
+        fullName: top.athlete.fullName || top.athlete.displayName || top.athlete.shortName || '',
+        headshot: rawHeadshot,
+        position: (top.athlete.position && top.athlete.position.abbreviation) || '',
+        displayValue: top.displayValue || String(top.value || '')
+      });
+    }
+  }
+  return out;
+}
+
+function normalizeLogoUrl(value) {
+  if (value && typeof value === 'object') value = value.href || value.url || value.src || '';
+  let url = String(value || '').trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = 'https:' + url;
+  else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+  else if (url.startsWith('/')) url = 'https://a.espncdn.com' + url;
+  return /^https:\/\//i.test(url) ? url : '';
+}
+
+function teamLogoCandidates(team, league) {
+  if (!team) return [];
+  const candidates = [];
+  const add = (value) => {
+    const url = normalizeLogoUrl(value);
+    if (url && !candidates.includes(url)) candidates.push(url);
+  };
+  add(team.logo);
+  add(team.logoDark);
+  add(team.logoLight);
+  add(team.alternateLogo);
+  const logos = Array.isArray(team.logos) ? team.logos.slice() : [];
+  logos.sort((a, b) => Number(!!(b && (b.rel || []).includes?.('default'))) - Number(!!(a && (a.rel || []).includes?.('default'))));
+  for (const logo of logos) add(logo);
+
+  const abbr = String(team.abbreviation || team.abbr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const id = String(team.id || '').replace(/[^0-9]/g, '');
+  const sport = String(league || '').toUpperCase();
+  if (sport === 'NBA' && abbr) {
+    add(`https://a.espncdn.com/i/teamlogos/nba/500/${abbr}.png`);
+    add(`https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/${abbr}.png`);
+  } else if (sport === 'NFL' && abbr) {
+    add(`https://a.espncdn.com/i/teamlogos/nfl/500/scoreboard/${abbr}.png`);
+    add(`https://a.espncdn.com/i/teamlogos/nfl/500/${abbr}.png`);
+  } else if (sport === 'MLB' && abbr) {
+    add(`https://a.espncdn.com/i/teamlogos/mlb/500/scoreboard/${abbr}.png`);
+    add(`https://a.espncdn.com/i/teamlogos/mlb/500/${abbr}.png`);
+  } else if ((sport === 'CBB' || sport === 'CFB') && id) {
+    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.png`);
+    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.jpg`);
+  }
+  return candidates;
+}
+
+function normalizeTeam(c, league) {
+  const team = (c && c.team) || {};
+  const score = Number(c && c.score);
+  const logos = teamLogoCandidates(team, league);
+  return {
+    id: String(team.id || ''),
+    abbr: team.abbreviation || '---',
+    name: team.shortDisplayName || team.displayName || '',
+    fullName: team.displayName || team.shortDisplayName || '',
+    color: team.color ? '#' + team.color : '#3b82f6',
+    logo: logos[0] || '',
+    logoCandidates: logos,
+    score: Number.isFinite(score) ? score : 0,
+    winner: !!(c && c.winner),
+    record: (c && c.records && c.records[0] && c.records[0].summary) || '',
+    leaders: normalizeLeaders(c && c.leaders)
+  };
+}
+
+
+function normalizeTeamDirectory(json, league) {
+  const rows = [];
+  const pushRows = (entries) => {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) rows.push(entry && entry.team ? entry.team : entry);
+  };
+
+  // ESPN's current team-directory response nests teams under
+  // sports[0].leagues[0].teams[].team. Keep flat response support too.
+  pushRows(json && json.teams);
+  for (const sport of (json && json.sports) || []) {
+    for (const leagueNode of sport.leagues || []) pushRows(leagueNode.teams);
+  }
+  for (const leagueNode of (json && json.leagues) || []) pushRows(leagueNode.teams);
+
+  const seen = new Set();
+  return rows.map((team) => {
+    if (!team || team.id === undefined || team.id === null) return null;
+    const id = String(team.id);
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const logoCandidates = teamLogoCandidates(team, league);
+    return {
+      id,
+      league: String(league || '').toUpperCase(),
+      name: team.displayName || team.fullName || team.name || team.shortDisplayName || team.abbreviation || 'Team',
+      fullName: team.displayName || team.fullName || team.name || team.shortDisplayName || '',
+      shortName: team.shortDisplayName || team.name || '',
+      location: team.location || '',
+      nickname: team.name || team.nickname || '',
+      abbr: team.abbreviation || team.abbr || '',
+      logo: logoCandidates[0] || '',
+      logoCandidates,
+      color: team.color ? '#' + String(team.color).replace(/^#/, '') : '#3b82f6'
+    };
+  }).filter(Boolean);
+}
+
+function normalizeFighterCompetitor(competitor, corner) {
+  const athlete = competitor.athlete || competitor.player || {};
+  const record = (competitor.records || []).find((item) => item.type === 'total' || item.name === 'overall') || (competitor.records || [])[0] || {};
+  const name = athlete.displayName || athlete.fullName || athlete.shortName || competitor.displayName || 'Fighter';
+  return {
+    id: String(athlete.id || competitor.id || ''),
+    abbr: athlete.shortName || name,
+    name,
+    fullName: name,
+    color: '#7c6cff',
+    logo: (athlete.flag && athlete.flag.href) || (athlete.headshot && athlete.headshot.href) || '',
+    logoCandidates: [((athlete.flag && athlete.flag.href) || (athlete.headshot && athlete.headshot.href) || '')].filter(Boolean),
+    score: 0,
+    record: record.summary || '',
+    corner,
+    winner: competitor.winner === true
+  };
+}
+
+function normalizeEvent(ev, league) {
+  const comp = ev && ev.competitions && ev.competitions[0];
+  if (!comp) return null;
+
+  if (String(league).toUpperCase() === 'UFC') {
+    const fighters = (comp.competitors || []).slice().sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    if (fighters.length < 2) return null;
+    const status = comp.status || ev.status || {};
+    const type = status.type || {};
+    return {
+      id: String(comp.id || ev.id), eventId: String(ev.id || comp.id), league: 'UFC',
+      name: ev.name || ev.shortName || 'UFC Fight', boutClass: (comp.type && (comp.type.abbreviation || comp.type.text)) || '',
+      date: comp.date || ev.date || null, state: type.state || 'pre', statusName: type.name || '',
+      description: type.description || '', shortDetail: type.shortDetail || type.detail || '',
+      period: Number(status.period) || 0, clock: status.displayClock || '',
+      venue: (comp.venue && comp.venue.fullName) || '', broadcast: (comp.broadcasts && comp.broadcasts[0] && comp.broadcasts[0].names && comp.broadcasts[0].names.join('/')) || '',
+      home: normalizeFighterCompetitor(fighters[0], 'CORNER 1'),
+      away: normalizeFighterCompetitor(fighters[1], 'CORNER 2'), gameLeaders: []
+    };
+  }
+
+  const status = comp.status || ev.status || {};
+  const type = status.type || {};
+  const competitors = comp.competitors || [];
+  const home = competitors.find((c) => c.homeAway === 'home');
+  const away = competitors.find((c) => c.homeAway === 'away');
+  if (!home || !away) return null;
+
+  const venue = (comp.venue && comp.venue.fullName) || '';
+  const broadcast = (comp.broadcasts && comp.broadcasts[0] && comp.broadcasts[0].names && comp.broadcasts[0].names.join('/')) || '';
+
+  const homeTeam = normalizeTeam(home, league);
+  const awayTeam = normalizeTeam(away, league);
+  const gameLeaders = normalizeLeaders(comp.leaders);
+  if (gameLeaders.length) {
+    for (const gl of gameLeaders) {
+      const matchesHome = (gl.teamId && gl.teamId === homeTeam.id) || (gl.team && gl.team.toUpperCase() === homeTeam.abbr.toUpperCase());
+      const matchesAway = (gl.teamId && gl.teamId === awayTeam.id) || (gl.team && gl.team.toUpperCase() === awayTeam.abbr.toUpperCase());
+      if (matchesHome && !homeTeam.leaders.some((l) => l.id === gl.id && l.category === gl.category)) {
+        homeTeam.leaders.push(gl);
+      } else if (matchesAway && !awayTeam.leaders.some((l) => l.id === gl.id && l.category === gl.category)) {
+        awayTeam.leaders.push(gl);
+      }
+    }
+  }
+
+  return {
+    id: String(ev.id),
+    league,
+    date: ev.date || comp.date || null,
+    state: type.state || 'pre',
+    statusName: type.name || '',
+    description: type.description || '',
+    shortDetail: type.shortDetail || '',
+    period: Number(status.period) || 0,
+    clock: status.displayClock || '',
+    venue,
+    broadcast,
+    home: homeTeam,
+    away: awayTeam,
+    gameLeaders
+  };
+}
+
+function normalizeScoreboard(json, league) {
+  const events = (json && json.events) || [];
+  if (String(league).toUpperCase() === 'UFC') {
+    const bouts = [];
+    for (const event of events) {
+      for (const competition of event.competitions || []) {
+        const normalized = normalizeEvent({ ...event, competitions: [competition] }, league);
+        if (normalized) bouts.push(normalized);
+      }
+    }
+    return bouts;
+  }
+  return events.map((ev) => normalizeEvent(ev, league)).filter(Boolean);
+}
+
+function num(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function logoOf(team) {
+  if (!team) return '';
+  return team.logo || (team.logos && team.logos[0] && team.logos[0].href) || '';
+}
+
+function buildTeamIndex(json) {
+  const byId = {};
+  const add = (t) => {
+    if (!t || t.id === undefined || t.id === null) return;
+    const key = String(t.id);
+    const cur = byId[key] || { abbr: '', name: '', logo: '', color: '#3b82f6' };
+    byId[key] = {
+      abbr: cur.abbr || t.abbreviation || '',
+      name: cur.name || t.shortDisplayName || t.displayName || '',
+      logo: cur.logo || logoOf(t),
+      color: t.color ? '#' + t.color : cur.color
+    };
+  };
+  for (const tb of (json && json.boxscore && json.boxscore.teams) || []) add(tb.team);
+  const comp = json && json.header && json.header.competitions && json.header.competitions[0];
+  for (const c of (comp && comp.competitors) || []) add(c.team);
+  return byId;
+}
+
+function normalizeHeadshotUrl(value) {
+  if (value && typeof value === 'object') {
+    value = value.href || value.url || value.src || value.value || '';
+  }
+  let url = String(value || '').trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = 'https:' + url;
+  else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+  return /^https:\/\//i.test(url) ? url : '';
+}
+
+function athleteHeadshotCandidates(athlete, league, athleteId) {
+  const candidates = [];
+  const add = (value) => {
+    const url = normalizeHeadshotUrl(value);
+    if (url && !candidates.includes(url)) candidates.push(url);
+  };
+
+  if (athlete) {
+    add(athlete.headshot);
+    add(athlete.photo);
+    add(athlete.image);
+    for (const image of athlete.images || []) add(image);
+    for (const link of athlete.links || []) {
+      const rel = Array.isArray(link && link.rel) ? link.rel.map(String) : [String(link && link.rel || '')];
+      if (rel.some((value) => /headshot|photo|image|playercard/i.test(value))) add(link && link.href);
+    }
+  }
+
+  const id = String(athleteId || (athlete && athlete.id) || '').trim();
+  const sport = String(league || '').toUpperCase();
+  if (id && /^\d+$/.test(id)) {
+    // Prefer the official image path for the relevant league. ESPN's summary
+    // payload sometimes omits headshot metadata from play participants, even
+    // though the athlete ID is present.
+    const slugs = sport === 'NBA'
+      ? ['nba']
+      : sport === 'CBB'
+        ? ['mens-college-basketball', 'college-basketball']
+        : sport === 'NFL'
+          ? ['nfl']
+          : sport === 'CFB'
+            ? ['college-football']
+            : sport === 'MLB'
+              ? ['mlb']
+              : sport === 'SOCCER'
+                ? ['soccer']
+                : sport === 'UFC'
+                  ? ['mma']
+                  : [];
+    for (const slug of slugs) {
+      const path = `/i/headshots/${slug}/players/full/${id}.png`;
+      add(`https://a.espncdn.com${path}`);
+      add(`https://a.espncdn.com/combiner/i?img=${encodeURIComponent(path)}&w=96&h=96&scale=crop`);
+    }
+  }
+  return candidates;
+}
+
+function athleteHeadshotUrl(athlete, league, athleteId) {
+  return athleteHeadshotCandidates(athlete, league, athleteId)[0] || '';
+}
+
+function buildAthleteIndex(json, league) {
+  const map = {};
+  const addAthlete = (athlete, teamAbbr) => {
+    if (!athlete) return;
+    const id = String(athlete.id || athlete.athleteId || '');
+    if (!id) return;
+    const existing = map[id] || {};
+    const candidates = athleteHeadshotCandidates(athlete, league, id);
+    const merged = [...(existing.headshotCandidates || [])];
+    for (const candidate of candidates) if (!merged.includes(candidate)) merged.push(candidate);
+    map[id] = {
+      id,
+      name: athlete.shortName || athlete.displayName || athlete.fullName || athlete.name || existing.name || 'Player',
+      teamAbbr: teamAbbr || athlete.team && athlete.team.abbreviation || existing.teamAbbr || '',
+      headshot: merged[0] || existing.headshot || '',
+      headshotCandidates: merged
+    };
+  };
+
+  const playerBlocks = (json && json.boxscore && json.boxscore.players) || [];
+  for (const pb of playerBlocks) {
+    const abbr = (pb.team && pb.team.abbreviation) || '';
+    for (const sg of pb.statistics || []) {
+      for (const a of sg.athletes || []) addAthlete(a.athlete || a, abbr);
+    }
+  }
+
+  // Some ESPN responses include the athlete only on the play participant and
+  // omit box-score player blocks/headshot metadata. Index those too.
+  const addPlayParticipants = (play) => {
+    for (const participant of (play && play.participants) || []) {
+      const athlete = participant && (participant.athlete || participant.player || participant);
+      addAthlete(athlete, (play.team && play.team.abbreviation) || '');
+    }
+  };
+  for (const play of (json && json.plays) || []) addPlayParticipants(play);
+  for (const drive of ((json && json.drives && json.drives.previous) || [])) {
+    for (const play of drive.plays || []) addPlayParticipants(play);
+  }
+  return map;
+}
+
+const MARKER_TYPE_RE = /^(end|start)\s+(of\s+)?(the\s+)?(period|game|quarter|half|overtime)/i;
+const MARKER_TEXT_RE = /^(end|start) of (the )?(\d|game|half|overtime|ot)/i;
+
+function normalizePlay(p, teamsById, athletesById, league) {
+  if (!p) return null;
+  const typeText = (p.type && p.type.text) || '';
+  const text = p.text || p.shortText || '';
+  if (!text && !typeText) return null;
+
+  const start = p.start || {};
+  const teamId = String((p.team && p.team.id) || (start.team && start.team.id) || '');
+  const team = teamsById[teamId] || null;
+
+  const participants = Array.isArray(p.participants) ? p.participants : [];
+  const shooterParticipant = participants.find((participant) => {
+    const athlete = participant && (participant.athlete || participant.player || participant);
+    return athlete && (athlete.id || athlete.athleteId);
+  }) || participants[0] || null;
+  const part0 = shooterParticipant && (shooterParticipant.athlete || shooterParticipant.player || shooterParticipant);
+  const shooterId = part0 && (part0.id || part0.athleteId) ? String(part0.id || part0.athleteId) : '';
+  const shooterObj = (athletesById && athletesById[shooterId]) || null;
+  const shooterName = (part0 && (part0.shortName || part0.displayName || part0.fullName || part0.name)) || (shooterObj && shooterObj.name) || '';
+  const shooterHeadshotCandidates = [];
+  // The box-score athlete record usually has ESPN's canonical image URL; prefer
+  // it over an ID-derived URL in case the participant payload is abbreviated.
+  for (const candidate of (shooterObj && shooterObj.headshotCandidates) || []) {
+    if (!shooterHeadshotCandidates.includes(candidate)) shooterHeadshotCandidates.push(candidate);
+  }
+  for (const candidate of athleteHeadshotCandidates(part0, league, shooterId)) {
+    if (!shooterHeadshotCandidates.includes(candidate)) shooterHeadshotCandidates.push(candidate);
+  }
+  const shooterHeadshot = shooterHeadshotCandidates[0] || (shooterObj && shooterObj.headshot) || '';
+
+  const coord = p.coordinate || null;
+  const hasCoord = coord && Number.isFinite(Number(coord.x)) && Number.isFinite(Number(coord.y)) &&
+                   Math.abs(Number(coord.x)) < 500 && Math.abs(Number(coord.y)) < 500;
+  const isFreeThrow = /free throw/i.test(typeText) || /free throw/i.test(text);
+  const shooting = !!p.shootingPlay && !isFreeThrow;
+  const pointsAttempted = (p.pointsAttempted === 3 || /three point|3-pt|3pt/i.test(text) || /three point/i.test(typeText)) ? 3 : 2;
+
+  return {
+    id: String(p.id || p.sequenceNumber || ''),
+    period: num(p.period && p.period.number) || 0,
+    clock: (p.clock && p.clock.displayValue) || '',
+    text: text || typeText,
+    type: typeText,
+    teamAbbr: team ? team.abbr : '',
+    teamLogo: team ? team.logo : '',
+    teamColor: team ? team.color : '#3b82f6',
+    scoring: !!p.scoringPlay,
+    shooting,
+    made: shooting && !!p.scoringPlay,
+    pointsAttempted,
+    shooterId,
+    shooterName,
+    shooterHeadshot,
+    shooterHeadshotCandidates,
+    coord: hasCoord ? { x: Number(coord.x), y: Number(coord.y) } : null,
+    scoreValue: num(p.scoreValue) || 0,
+    awayScore: num(p.awayScore),
+    homeScore: num(p.homeScore),
+    marker: MARKER_TYPE_RE.test(typeText) || MARKER_TEXT_RE.test(text),
+    situation: start.downDistanceText || start.shortDownDistanceText || '',
+    yardLine: num(start.yardLine)
+  };
+}
+
+function normalizeDrives(json, teamsById, athletesById, league) {
+  const d = json && json.drives;
+  if (!d) return [];
+  const raw = [].concat(d.previous || []);
+  const current = d.current || null;
+  if (current && !raw.some((x) => String(x.id) === String(current.id))) raw.push(current);
+
+  const out = [];
+  for (const dr of raw) {
+    const plays = (dr.plays || []).map((p) => normalizePlay(p, teamsById, athletesById, league)).filter(Boolean);
+    if (!plays.length) continue;
+    const team = dr.team || {};
+    const idx = teamsById[String(team.id || '')] || {};
+    const isCurrent = !!current && String(current.id) === String(dr.id);
+    out.push({
+      id: String(dr.id || out.length),
+      teamAbbr: team.abbreviation || idx.abbr || '',
+      teamLogo: logoOf(team) || idx.logo || '',
+      result: dr.displayResult || dr.result || (isCurrent ? 'In progress' : ''),
+      description: dr.description || '',
+      isScore: !!dr.isScore,
+      live: isCurrent && !dr.result && !dr.displayResult,
+      period: num(dr.start && dr.start.period && dr.start.period.number) || plays[0].period,
+      clock: (dr.start && dr.start.clock && dr.start.clock.displayValue) || plays[0].clock,
+      plays
+    });
+  }
+  return out;
+}
+
+function normalizePbp(json, league) {
+  const teamsById = buildTeamIndex(json);
+  const athletesById = buildAthleteIndex(json, league);
+
+  if (league === 'NFL' || league === 'CFB') {
+    const drives = normalizeDrives(json, teamsById, athletesById, league);
+    if (drives.length) return { kind: 'drives', plays: [], drives, shots: [] };
+  }
+
+  const raw = Array.isArray(json && json.plays) ? json.plays : [];
+  const plays = raw.map((p) => normalizePlay(p, teamsById, athletesById, league)).filter(Boolean);
+  const shots = plays.filter((p) => p.shooting && p.coord);
+  return { kind: plays.length ? 'plays' : 'none', plays, drives: [], shots };
+}
+
+
+function normalizeSoccerDetails(json, teamsById) {
+  const keyEvents = [];
+  const rawEvents = Array.isArray(json && json.keyEvents)
+    ? json.keyEvents
+    : Array.isArray(json && json.scoringPlays)
+      ? json.scoringPlays
+      : [];
+
+  for (const ev of rawEvents) {
+    if (!ev) continue;
+    const typeText = String((ev.type && ev.type.text) || ev.text || '').trim();
+    const clock = String((ev.clock && ev.clock.displayValue) || ev.time || '').trim();
+    const teamId = String((ev.team && ev.team.id) || '');
+    const teamObj = teamsById[teamId] || {};
+    const teamAbbr = (ev.team && ev.team.abbreviation) || teamObj.abbr || '';
+    const participants = Array.isArray(ev.participants) ? ev.participants : [];
+    const primary = participants[0] && (participants[0].athlete || participants[0]);
+    const secondary = participants[1] && (participants[1].athlete || participants[1]);
+    const player = (primary && (primary.displayName || primary.shortName)) || '';
+    const secondaryPlayer = (secondary && (secondary.displayName || secondary.shortName)) || '';
+    const lower = (typeText + ' ' + String(ev.text || '')).toLowerCase();
+
+    let kind = 'event';
+    if (ev.scoringPlay || /goal|penalty - scored|own goal/i.test(lower)) {
+      if (/own goal/i.test(lower)) kind = 'own-goal';
+      else if (/penalty/i.test(lower)) kind = 'penalty-goal';
+      else kind = 'goal';
+    } else if (/red card|second yellow/i.test(lower)) {
+      kind = 'red-card';
+    } else if (/yellow card/i.test(lower)) {
+      kind = 'yellow-card';
+    } else if (/substitution/i.test(lower)) {
+      kind = 'sub';
+    } else if (/var|video assistant/i.test(lower)) {
+      kind = 'var';
+    }
+
+    keyEvents.push({
+      id: String(ev.id || keyEvents.length),
+      kind,
+      clock,
+      teamAbbr,
+      player: player || String(ev.shortText || ev.text || typeText),
+      secondaryPlayer,
+      text: String(ev.text || ev.shortText || typeText)
+    });
+  }
+
+  const lineups = {};
+  const rosters = Array.isArray(json && json.rosters) ? json.rosters : [];
+  for (const r of rosters) {
+    const abbr = (r && r.team && r.team.abbreviation) || '';
+    if (!abbr) continue;
+    const formation = String(r.formation || '').trim();
+    const starters = [];
+    const bench = [];
+    for (const entry of (r.roster || [])) {
+      const ath = entry.athlete || {};
+      const athId = String(ath.id || '');
+      const pObj = {
+        id: athId,
+        name: ath.displayName || ath.shortName || 'Player',
+        jersey: entry.jersey || ath.jersey || '',
+        position: (entry.position && entry.position.abbreviation) || (ath.position && ath.position.abbreviation) || '',
+        headshot: (ath.headshot && ath.headshot.href) || (athId ? `https://a.espncdn.com/i/headshots/soccer/players/full/${athId}.png` : ''),
+        starter: !!entry.starter,
+        subbedIn: !!entry.subbedIn,
+        subbedOut: !!entry.subbedOut
+      };
+      if (pObj.starter) starters.push(pObj);
+      else bench.push(pObj);
+    }
+    lineups[abbr] = { formation, starters, bench };
+  }
+
+  return { keyEvents, lineups };
+}
+
+function normalizeSummary(json, league) {
+  const box = (json && json.boxscore) || {};
+  const playerBlocks = box.players || [];
+  const teamBlocks = box.teams || [];
+
+  const teams = {};
+
+  for (const tb of teamBlocks) {
+    const abbr = (tb.team && tb.team.abbreviation) || '---';
+    teams[abbr] = {
+      id: String((tb.team && tb.team.id) || ''),
+      abbr,
+      name: (tb.team && (tb.team.shortDisplayName || tb.team.displayName)) || abbr,
+      logo: (tb.team && tb.team.logo) || '',
+      teamStats: (tb.statistics || []).slice(0, league === 'SOCCER' ? 24 : 8).map((s) => ({
+        label: s.label || s.abbreviation || s.name || '',
+        value: s.displayValue || ''
+      })),
+      groups: []
+    };
+  }
+
+  for (const pb of playerBlocks) {
+    const abbr = (pb.team && pb.team.abbreviation) || '---';
+    if (!teams[abbr]) {
+      teams[abbr] = {
+        id: String((pb.team && pb.team.id) || ''),
+        abbr,
+        name: (pb.team && (pb.team.shortDisplayName || pb.team.displayName)) || abbr,
+        logo: (pb.team && pb.team.logo) || '',
+        teamStats: [],
+        groups: []
+      };
+    }
+
+    const statGroups = pb.statistics || [];
+    for (const sg of statGroups) {
+      const labels = sg.labels || sg.names || [];
+      const athletes = sg.athletes || [];
+      if (!athletes.length) continue;
+
+      const rows = [];
+      for (const a of athletes) {
+        const ath = a.athlete || {};
+        const rawStats = a.stats || [];
+        rows.push({
+          id: String(ath.id || ''),
+          name: ath.displayName || ath.shortName || 'Player',
+          fullName: ath.displayName || ath.shortName || 'Player',
+          headshot: (ath.headshot && ath.headshot.href) || athleteHeadshotUrl(ath, league, ath.id) || '',
+          jersey: ath.jersey || '',
+          position: (ath.position && ath.position.abbreviation) || '',
+          starter: !!a.starter,
+          active: !!a.active,
+          didNotPlay: !!a.didNotPlay,
+          reason: a.reason || 'DNP',
+          stats: rawStats
+        });
+      }
+
+      if (rows.length > 0) {
+        teams[abbr].groups.push({
+          name: sg.name || sg.type || (['NBA', 'CBB'].includes(league) ? 'Players' : 'Stat Group'),
+          labels,
+          rows
+        });
+      }
+    }
+  }
+
+  const leaders = [];
+  if (Array.isArray(json && json.leaders)) {
+    for (const lBlock of json.leaders) {
+      const tAbbr = (lBlock.team && lBlock.team.abbreviation) || '';
+      for (const cat of lBlock.leaders || []) {
+        const top = cat.leaders && cat.leaders[0];
+        if (top && top.athlete) {
+          leaders.push({
+            id: String(top.athlete.id || ''),
+            team: tAbbr,
+            category: cat.displayName || cat.shortDisplayName || cat.name || '',
+            name: top.athlete.displayName || top.athlete.shortName || '',
+            headshot: (top.athlete.headshot && top.athlete.headshot.href) || athleteHeadshotUrl(top.athlete, league, top.athlete.id) || '',
+            position: (top.athlete.position && top.athlete.position.abbreviation) || '',
+            value: top.displayValue || ''
+          });
+        }
+      }
+    }
+  }
+
+  const comp = json && json.header && json.header.competitions && json.header.competitions[0];
+  let headerStatus = null;
+  if (comp) {
+    const st = comp.status || {};
+    const tp = st.type || {};
+    const homeComp = (comp.competitors || []).find((c) => c.homeAway === 'home');
+    const awayComp = (comp.competitors || []).find((c) => c.homeAway === 'away');
+    headerStatus = {
+      state: tp.state || null,
+      statusName: tp.name || '',
+      period: Number(st.period) || 0,
+      clock: st.displayClock || '',
+      shortDetail: tp.shortDetail || '',
+      homeScore: homeComp ? Number(homeComp.score) : null,
+      awayScore: awayComp ? Number(awayComp.score) : null
+    };
+  }
+
+  // ESPN's game summary includes injury information for both teams.
+  // Keep the raw injury objects intact so the renderer can display
+  // ESPN's current status/detail text without losing fields.
+  const injuries = Array.isArray(json && json.injuries)
+    ? json.injuries
+    : [];
+
+  const soccer = league === 'SOCCER' ? normalizeSoccerDetails(json, buildTeamIndex(json)) : null;
+
+  return {
+    teams,
+    leaders,
+    pbp: normalizePbp(json, league),
+    headerStatus,
+    injuries,
+    soccer
+  };
+}
+
+function normalizeRoster(json) {
+  const out = [];
+  const raw = (json && json.athletes) || [];
+  for (const item of raw) {
+    if (Array.isArray(item.items)) {
+      for (const p of item.items) out.push(extractRosterAthlete(p));
+    } else if (item && item.id) {
+      out.push(extractRosterAthlete(item));
+    }
+  }
+  return out.filter(Boolean);
+}
+
+function extractRosterAthlete(p) {
+  if (!p || !p.id) return null;
+  return {
+    id: String(p.id),
+    name: p.shortName || p.displayName || p.fullName || '',
+    fullName: p.displayName || p.fullName || '',
+    jersey: p.jersey || '',
+    position: (p.position && p.position.abbreviation) || '',
+    age: p.age || '',
+    height: p.displayHeight || '',
+    weight: p.displayWeight || '',
+    experience: (p.experience && p.experience.years !== undefined) ? (p.experience.years === 0 ? 'Rookie' : p.experience.years + ' yr') : '',
+    college: (p.college && p.college.shortName) || (p.college && p.college.name) || '',
+    headshot: (p.headshot && p.headshot.href) || athleteHeadshotUrl(p, '', p.id) || '',
+    seasonStats: null
+  };
+}
+
+// ESPN's athlete overview endpoint is available before a game starts and exposes
+// the player's current-season statistics. Keep the source labels alongside values
+// so the renderer can map columns without assuming every season has identical data.
+function normalizeRosterSeasonStats(overviewJson) {
+  const block = (overviewJson && overviewJson.statistics) ||
+    (overviewJson && overviewJson.athlete && overviewJson.athlete.statistics) || {};
+  const labels = Array.isArray(block.labels) ? block.labels : (Array.isArray(block.names) ? block.names : []);
+  const splits = Array.isArray(block.splits) ? block.splits : [];
+  if (!labels.length || !splits.length) return null;
+
+  const candidates = splits
+    .filter((split) => split && Array.isArray(split.stats) && split.stats.length)
+    .map((split, index) => {
+      const label = String(split.displayName || split.abbreviation || split.name || split.type || 'Season');
+      const type = String(split.type || '').toLowerCase();
+      const display = label.toLowerCase();
+      let score = 0;
+      if (/regular season/.test(display)) score += 8;
+      if (/total/.test(type) || /total/.test(display)) score += 3;
+      if (/career|playoff|postseason|preseason/.test(display)) score -= 8;
+      const yearMatch = label.match(/(20\d{2})/);
+      if (yearMatch) score += Number(yearMatch[1]) / 10000;
+      return { split, label, score, index };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+
+  const chosen = candidates[0];
+  if (!chosen) return null;
+  const values = chosen.split.stats.slice(0, labels.length).map((value) => {
+    if (value === null || value === undefined || value === '') return '—';
+    if (typeof value === 'object') return String(value.displayValue || value.value || '—');
+    return String(value);
+  });
+
+  return {
+    seasonLabel: chosen.label,
+    labels: labels.map((label) => String(label)),
+    values
+  };
+}
+
+function normalizeCareerHistory(statsJson) {
+  const categories = (statsJson && statsJson.categories) || [];
+  const tables = [];
+
+  for (const cat of categories) {
+    const labels = cat.labels || cat.names || [];
+    const rawStats = cat.statistics || [];
+    if (!labels.length || !rawStats.length) continue;
+
+    const rows = [];
+    for (const s of rawStats) {
+      const yr = (s.season && (s.season.displayName || s.season.year)) || '';
+      const tm = s.teamAbbreviation || (s.team && s.team.abbreviation) || '';
+      const vals = s.stats || [];
+      if (yr && vals.length) {
+        rows.push({
+          season: String(yr),
+          team: String(tm || '-'),
+          stats: vals
+        });
+      }
+    }
+
+    const totals = cat.totals || [];
+    if (rows.length) {
+      tables.push({
+        title: cat.displayName || cat.name || 'Career Year-by-Year Stats',
+        labels,
+        rows: rows.slice().reverse(),
+        draftSeason: rows[0] ? rows[0].season : '',
+        totals
+      });
+    }
+  }
+
+  return tables;
+}
+
+function extractStatRanks(coreStatsJson, bioAthleteJson, ovJson) {
+  const rankMap = {};
+  const rankedList = [];
+  const seenAbbr = new Set();
+
+  const recordRank = (abbr, label, displayValue, rankNum, rankDisplay) => {
+    if (!abbr) return;
+    const r = Number(rankNum);
+    if (!Number.isFinite(r) || r <= 0 || r > 600) return;
+    const key = String(abbr).toUpperCase().trim();
+    const cleanDisp = rankDisplay
+      ? String(rankDisplay).replace(/^(\d+)$/, '#$1').replace(/^T(\d+)$/i, 'T-$1')
+      : '#' + r;
+
+    const entry = {
+      abbr: key,
+      label: label || key,
+      value: displayValue !== undefined && displayValue !== null ? String(displayValue) : '',
+      rank: r,
+      rankDisplay: cleanDisp
+    };
+
+    if (!rankMap[key] || /avg|per game|%/i.test(String(label))) {
+      rankMap[key] = entry;
+    }
+
+    if (!seenAbbr.has(key)) {
+      seenAbbr.add(key);
+      rankedList.push(entry);
+    }
+  };
+
+  const splits = (coreStatsJson && coreStatsJson.splits) || {};
+  const coreCats = Array.isArray(splits.categories) ? splits.categories : [];
+  for (const cat of coreCats) {
+    for (const st of cat.stats || []) {
+      const abbr = st.abbreviation || st.shortDisplayName || st.name || '';
+      const name = String(st.name || '');
+      const dispName = st.shortDisplayName || st.displayName || abbr;
+      const val = st.displayValue || st.perGameDisplayValue || st.value;
+
+      if (st.perGameRank && Number(st.perGameRank) > 0) {
+        recordRank(abbr, dispName, st.perGameDisplayValue || val, st.perGameRank, st.perGameRankDisplayValue);
+      }
+      if (st.rank && Number(st.rank) > 0) {
+        let mappedAbbr = abbr;
+        if (/avgPoints|pointsPerGame/i.test(name)) mappedAbbr = 'PTS';
+        else if (/avgRebounds|reboundsPerGame/i.test(name)) mappedAbbr = 'REB';
+        else if (/avgAssists|assistsPerGame/i.test(name)) mappedAbbr = 'AST';
+        else if (/avgSteals|stealsPerGame/i.test(name)) mappedAbbr = 'STL';
+        else if (/avgBlocks|blocksPerGame/i.test(name)) mappedAbbr = 'BLK';
+        else if (/avgMinutes|minutesPerGame/i.test(name)) mappedAbbr = 'MIN';
+        else if (/avgTurnovers|turnoversPerGame/i.test(name)) mappedAbbr = 'TO';
+        else if (/fieldGoalPct/i.test(name)) mappedAbbr = 'FG%';
+        else if (/threePointFieldGoalPct|threePointPct/i.test(name)) mappedAbbr = '3P%';
+        else if (/freeThrowPct/i.test(name)) mappedAbbr = 'FT%';
+
+        recordRank(mappedAbbr, dispName, val, st.rank, st.rankDisplayValue);
+        if (mappedAbbr !== abbr) {
+          recordRank(abbr, dispName, val, st.rank, st.rankDisplayValue);
+        }
+      }
+    }
+  }
+
+  const summaryStats = (bioAthleteJson && bioAthleteJson.statsSummary && bioAthleteJson.statsSummary.statistics) || [];
+  for (const st of summaryStats) {
+    const abbr = st.abbreviation || st.shortDisplayName || st.name || '';
+    const dispName = st.shortDisplayName || st.displayName || abbr;
+    if (st.rank && Number(st.rank) > 0) {
+      recordRank(abbr, dispName, st.displayValue, st.rank, st.rankDisplayValue);
+    }
+  }
+
+  rankedList.sort((a, b) => a.rank - b.rank);
+  return { rankMap, rankedList };
+}
+
+// Parses every game of the season from ESPN's full /gamelog endpoint (with fallback to overview.gamelog)
+function extractFullSeasonGameLog(gamelogJson, ovJson) {
+  const source = (gamelogJson && (gamelogJson.seasonTypes || gamelogJson.events))
+    ? gamelogJson
+    : ((ovJson && ovJson.gamelog) || {});
+
+  const glLabels = source.labels || source.names || [];
+  const eventsMap = source.events || {};
+  const seasonTypes = source.seasonTypes || [];
+
+  const allGames = [];
+  const seenEventIds = new Set();
+
+  for (const st of seasonTypes) {
+    const phaseName = st.displayName || st.name || 'Season';
+    for (const cat of st.categories || []) {
+      if (cat.type === 'total') continue;
+      for (const ev of cat.events || []) {
+        const evId = String(ev.eventId || '');
+        if (!evId || seenEventIds.has(evId)) continue;
+        seenEventIds.add(evId);
+
+        const meta = eventsMap[evId] || {};
+        const opp = (meta.opponent && meta.opponent.abbreviation) || '';
+        const oppLogo = (meta.opponent && meta.opponent.logo) || '';
+        const atVs = meta.atVs || 'vs';
+        const res = meta.gameResult || ''; // 'W' or 'L'
+        const score = meta.score || '';
+        const rawDate = meta.gameDate ? new Date(meta.gameDate) : null;
+        const ts = rawDate && !Number.isNaN(rawDate.getTime()) ? rawDate.getTime() : 0;
+        const dateStr = rawDate && !Number.isNaN(rawDate.getTime())
+          ? rawDate.toLocaleDateString([], { month: 'short', day: 'numeric' })
+          : '';
+
+        allGames.push({
+          eventId: evId,
+          timestamp: ts,
+          phase: phaseName,
+          date: dateStr,
+          matchup: opp ? `${atVs} ${opp}` : 'Game',
+          oppLogo,
+          winLoss: res,
+          score,
+          result: `${res} ${score}`.trim(),
+          stats: ev.stats || []
+        });
+      }
+    }
+  }
+
+  // Sort newest games first
+  allGames.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  return {
+    glLabels,
+    seasonGames: allGames
+  };
+}
+
+function normalizePlayerOverview(ovJson, statsJson, coreStatsJson, gamelogJson, athleteBio, athleteMeta) {
+  const statsBlock = (ovJson && ovJson.statistics) || {};
+  const labels = statsBlock.labels || statsBlock.names || [];
+  const splits = statsBlock.splits || [];
+  const seasonSplits = splits.map((s) => ({
+    label: s.displayName || s.abbreviation || 'Season',
+    stats: s.stats || []
+  }));
+
+  const careerTables = normalizeCareerHistory(statsJson);
+  const { rankMap, rankedList } = extractStatRanks(coreStatsJson, athleteBio, ovJson);
+  const { glLabels, seasonGames } = extractFullSeasonGameLog(gamelogJson, ovJson);
+
+  const rotowire = (ovJson && ovJson.rotowire && ovJson.rotowire.headline)
+    ? { headline: ovJson.rotowire.headline, story: ovJson.rotowire.story || '' }
+    : null;
+
+  return {
+    meta: athleteMeta || {},
+    labels,
+    seasonSplits,
+    statRanks: rankMap,
+    rankedCategories: rankedList,
+    careerTables,
+    glLabels,
+    seasonGames,
+    recentGames: seasonGames.slice(0, 5),
+    news: rotowire
+  };
+}
+
+module.exports = {
+  normalizeEvent,
+  normalizeScoreboard,
+  normalizeSummary,
+  normalizePbp,
+  normalizeRoster,
+  normalizeRosterSeasonStats,
+  normalizePlayerOverview,
+  normalizeTeamDirectory
+};

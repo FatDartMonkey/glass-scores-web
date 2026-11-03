@@ -1,0 +1,1914 @@
+'use strict';
+
+const apiHandlers = new Map();
+const app = {
+  getPath(name) {
+    const base = process.env.GLASS_SCORES_DATA_DIR || path.join(__dirname, 'data');
+    return base;
+  }
+};
+class BrowserWindow {}
+const ipcMain = {
+  handle(channel, handler) { apiHandlers.set(channel, handler); },
+  on() {}
+};
+const net = { fetch: (...args) => globalThis.fetch(...args) };
+const screen = { getAllDisplays: () => [] };
+const shell = { openExternal: async () => {} };
+const path = require('path');
+const fs = require('fs');
+const {
+  normalizeScoreboard,
+  normalizeSummary,
+  normalizeRoster,
+  normalizeRosterSeasonStats,
+  normalizePlayerOverview,
+  normalizeTeamDirectory
+} = require('./espn');
+const { ensureStreamConfig, resolveStream } = require('./streamResolver');
+const { scoreTeamMatch, splitMatchupQuery, gameIncludesTeam, normalizeTeamSearchText } = require('./team-search');
+
+// Personalized Sports Streams manifest supplied by the app owner. The URL is stored
+// in Electron userData on first launch and is never exposed to the renderer.
+const DEFAULT_SPORTS_ADDON_MANIFEST_URL = '';
+// TEMPORARY TEST MODE: allow any event from the provider's live catalog.
+const STREAM_TEST_MODE_ANY_LIVE = true;
+
+const WIDTH = 1440;
+const HEIGHT = 900;
+const MIN_WIDTH = 960;
+const MIN_HEIGHT = 640;
+const MARGIN = 20;
+
+const ENDPOINTS = {
+  NFL: {
+    sport: 'football', leagueSlug: 'nfl', cdnSport: 'nfl',
+    standings: 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/athletes'
+  },
+  CBB: {
+    sport: 'basketball', leagueSlug: 'mens-college-basketball', cdnSport: 'mens-college-basketball',
+    standings: 'https://site.api.espn.com/apis/v2/sports/basketball/mens-college-basketball/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/basketball/mens-college-basketball/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/athletes'
+  },
+  CFB: {
+    sport: 'football', leagueSlug: 'college-football', cdnSport: 'college-football',
+    standings: 'https://site.api.espn.com/apis/v2/sports/football/college-football/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/football/college-football/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/athletes'
+  },
+  NBA: {
+    sport: 'basketball', leagueSlug: 'nba', cdnSport: 'nba',
+    standings: 'https://site.api.espn.com/apis/v2/sports/basketball/nba/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/athletes'
+  },
+  MLB: {
+    sport: 'baseball', leagueSlug: 'mlb', cdnSport: 'mlb',
+    standings: 'https://site.api.espn.com/apis/v2/sports/baseball/mlb/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/baseball/mlb/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/baseball/leagues/mlb/athletes'
+  },
+  SOCCER: {
+    sport: 'soccer', leagueSlug: 'eng.1', cdnSport: 'soccer',
+    standings: 'https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary',
+    teams: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/athletes'
+  },
+  UFC: {
+    sport: 'mma', leagueSlug: 'ufc', cdnSport: 'mma',
+    standings: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/rankings',
+    rankings: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/rankings',
+    base: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc',
+    scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard',
+    summary: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/summary',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/athletes',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/athletes'
+  }
+};
+
+const SCORE_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'];
+const TEAM_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER'];
+
+// ESPN team directories and team schedules are cached to keep interactive search
+// responsive and avoid repeating the same requests while the user types.
+const teamDirectoryCache = new Map();
+const teamScheduleCache = new Map();
+const TEAM_DIRECTORY_TTL_MS = 20 * 60 * 1000;
+const TEAM_SCHEDULE_TTL_MS = 5 * 60 * 1000;
+const ROSTER_SEASON_STATS_TTL_MS = 30 * 60 * 1000;
+const rosterSeasonStatsCache = new Map();
+
+const DEFAULT_SETTINGS = {
+  pinned: false,
+  refreshIntervalSec: 15,
+  theme: 'dark',
+  defaultTab: 'LIVE',
+  showRecords: true,
+  showQuickLeaders: true,
+  pinFavoritesFirst: true,
+  compactCards: false,
+  favorites: []
+};
+
+let win = null;
+let settings = {};
+const streamPlayerWindows = new Map();
+
+const glassMode = 'css';
+
+function sportsAddonConfigFile() {
+  return path.join(app.getPath('userData'), 'sportsAddonConfig.json');
+}
+
+function assertTrustedMainFrame(event) {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+      event.senderFrame !== win.webContents.mainFrame) {
+    throw new Error('Untrusted renderer requested stream resolution.');
+  }
+}
+
+function settingsFile() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function loadSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {};
+    return Object.assign({}, DEFAULT_SETTINGS, raw);
+  } catch (_) {
+    return Object.assign({}, DEFAULT_SETTINGS);
+  }
+}
+
+function saveSettings() {
+  try {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  } catch (_) {}
+}
+
+function positionIsVisible(x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  return screen.getAllDisplays().some((d) => {
+    const b = d.workArea;
+    return x >= b.x - 20 && y >= b.y - 20 && x + WIDTH <= b.x + b.width + 20 && y + HEIGHT <= b.y + b.height + 20;
+  });
+}
+
+function createWindow() {
+  const work = screen.getPrimaryDisplay().workArea;
+  const windowWidth = Math.min(WIDTH, Math.max(640, work.width - MARGIN * 2));
+  const windowHeight = Math.min(HEIGHT, Math.max(480, work.height - MARGIN * 2));
+  let { x, y } = settings;
+  const savedVisible = Number.isFinite(x) && Number.isFinite(y) && screen.getAllDisplays().some((d) => {
+    const b = d.workArea; return x >= b.x - 20 && y >= b.y - 20 && x + windowWidth <= b.x + b.width + 20 && y + windowHeight <= b.y + b.height + 20;
+  });
+  if (!savedVisible) {
+    x = work.x + Math.round((work.width - windowWidth) / 2);
+    y = work.y + Math.round((work.height - windowHeight) / 2);
+  }
+
+  const options = {
+    width: windowWidth,
+    height: windowHeight,
+    minWidth: Math.min(640, windowWidth),
+    minHeight: Math.min(480, windowHeight),
+    x,
+    y,
+    useContentSize: true,
+    frame: false,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    fullscreenable: true,
+    // Keep Scores and Streams visible in the Windows taskbar, including expanded view.
+    skipTaskbar: false,
+    show: false,
+    title: 'Scores and Streams',
+    alwaysOnTop: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: false
+    }
+  };
+win = new BrowserWindow(options);
+  win.setMenuBarVisibility(false);
+
+  win.loadFile(path.join(__dirname, 'index.html'), { query: { mode: 'css' } });
+  win.once('ready-to-show', () => {
+    if (!win || win.isDestroyed()) return;
+    try { if (win.isMinimized()) win.restore(); } catch (_) {}
+    win.setResizable(true);
+    win.setMinimumSize(Math.min(640, windowWidth), Math.min(480, windowHeight));
+    win.setPosition(x, y, false);
+    win.setAlwaysOnTop(false);
+    win.showInactive();
+  });
+
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('enter-full-screen', () => { if (win && !win.isDestroyed()) win.webContents.send('win:fullscreen-changed', true); });
+  win.on('leave-full-screen', () => {
+    if (!win || win.isDestroyed()) return;
+
+    const target = win;
+    target.webContents.send("win:fullscreen-changed", false);
+
+    const restoreBounds = preFullscreenBounds;
+    const restoreMaximized = preFullscreenWasMaximized;
+
+    preFullscreenBounds = null;
+    preFullscreenWasMaximized = false;
+
+    try {
+      target.setResizable(true);
+
+      if (restoreMaximized) {
+        target.maximize();
+      } else if (
+        restoreBounds &&
+        Number.isFinite(restoreBounds.width) &&
+        Number.isFinite(restoreBounds.height)
+      ) {
+        target.setBounds(restoreBounds, false);
+      }
+    } catch (_) {}
+  });
+
+  let moveTimer = null;
+  win.on('move', () => {
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      const [px, py] = win.getPosition();
+      settings.x = px;
+      settings.y = py;
+      saveSettings();
+    }, 400);
+  });
+
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+function sanitizeStreamPlayerPayload(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new TypeError('Stream player details are missing.');
+  }
+
+  if (!Array.isArray(payload.streams) || !payload.streams.length) {
+    throw new TypeError('No stream sources were provided.');
+  }
+
+  const streams = payload.streams.slice(0, 12).map((stream, index) => {
+    if (!stream || typeof stream !== 'object') {
+      throw new TypeError(`Stream ${index + 1} is invalid.`);
+    }
+
+    let url;
+
+    try {
+      url = new URL(String(stream.url || ''));
+    } catch (_) {
+      throw new TypeError(`Stream ${index + 1} has an invalid URL.`);
+    }
+
+    if (!['https:', 'http:'].includes(url.protocol)) {
+      throw new TypeError(`Stream ${index + 1} must use HTTP or HTTPS.`);
+    }
+
+    if (url.username || url.password) {
+      throw new TypeError(`Stream ${index + 1} contains embedded credentials.`);
+    }
+
+    const rawType = String(stream.type || '').toLowerCase();
+
+    const type = ['hls', 'dash', 'file', 'auto'].includes(rawType)
+      ? rawType
+      : 'auto';
+
+    const rawMime = String(stream.mimeType || '').trim().toLowerCase();
+
+    const mimeType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(rawMime)
+      ? rawMime
+      : '';
+
+    const headers = {};
+
+    if (stream.headers && typeof stream.headers === 'object' &&
+        !Array.isArray(stream.headers)) {
+      for (const [key, value] of Object.entries(stream.headers)) {
+        if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,80}$/.test(key)) continue;
+
+        if ([
+          'host',
+          'content-length',
+          'connection',
+          'origin',
+          'referer'
+        ].includes(key.toLowerCase())) continue;
+
+        if (typeof value !== 'string' && typeof value !== 'number') continue;
+
+        headers[key] = String(value).slice(0, 2048);
+      }
+    }
+
+    return {
+      name: String(stream.name || `Stream ${index + 1}`).slice(0, 120),
+      resolution: String(stream.resolution || 'Unknown').slice(0, 24),
+      url: url.toString(),
+      type,
+      mimeType,
+      headers
+    };
+  });
+
+  const requestedIndex = Number(payload.selectedIndex);
+
+  const selectedIndex =
+    Number.isInteger(requestedIndex) &&
+    requestedIndex >= 0 &&
+    requestedIndex < streams.length
+      ? requestedIndex
+      : 0;
+
+  const league = String(payload.league || '').toUpperCase();
+
+  const allowedLeagues = new Set([
+    'NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'
+  ]);
+
+  return {
+    title: String(payload.title || 'Live game').slice(0, 180),
+    gameId: String(payload.gameId || '').slice(0, 80),
+    league: allowedLeagues.has(league) ? league : '',
+    streams,
+    selectedIndex,
+    fullscreen: payload.fullscreen === true
+  };
+}
+
+async function createStreamPlayerWindow(payload, ownerContents) {
+  const owner = win && !win.isDestroyed() ? win : undefined;
+  const targetDisplay = owner
+    ? screen.getDisplayMatching(owner.getBounds())
+    : screen.getPrimaryDisplay();
+  const bounds = targetDisplay.workArea;
+  const player = new BrowserWindow({
+    // This is intentionally an independent top-level window, not a child of
+    // the Scores and Streams widget. It can be resized, maximized, moved, or closed
+    // without changing the main widget window.
+    width: Math.min(1280, bounds.width),
+    height: Math.min(800, bounds.height),
+    minWidth: 560,
+    minHeight: 360,
+    x: bounds.x + Math.max(0, Math.round((bounds.width - Math.min(1280, bounds.width)) / 2)),
+    y: bounds.y + Math.max(0, Math.round((bounds.height - Math.min(800, bounds.height)) / 2)),
+    show: false,
+    frame: true,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    autoHideMenuBar: true,
+    fullscreenable: true,
+    backgroundColor: '#050608',
+    title: `Scores and Streams Live · ${payload.title}`,
+    webPreferences: {
+      preload: path.join(__dirname, 'stream-player-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: false
+    }
+  });
+
+  streamPlayerWindows.set(player, {
+    ownerContents,
+    returnPayload: {
+      title: payload.title,
+      gameId: payload.gameId,
+      league: payload.league,
+      streams: payload.streams,
+      selectedIndex: payload.selectedIndex
+    }
+  });
+  player.setMenuBarVisibility(false);
+  player.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  player.webContents.on('will-navigate', (event) => event.preventDefault());
+  player.on('enter-full-screen', () => {
+    if (!player.isDestroyed()) player.webContents.send('stream-player:fullscreen-change', true);
+  });
+  player.on('leave-full-screen', () => {
+    if (!player.isDestroyed()) player.webContents.send('stream-player:fullscreen-change', false);
+  });
+  player.on('closed', () => {
+    streamPlayerWindows.delete(player);
+  });
+
+  try {
+    await player.loadFile(path.join(__dirname, 'stream-player.html'));
+    if (player.isDestroyed()) throw new Error('The stream player window was closed before it finished opening.');
+    player.webContents.send('stream-player:init', payload);
+    player.show();
+    if (payload.fullscreen) {
+      // Native Electron fullscreen covers the entire display, including the
+      // Windows taskbar; this is intentionally separate from widget expand.
+      player.setFullScreen(true);
+    }
+    return player;
+  } catch (error) {
+    if (!player.isDestroyed()) player.destroy();
+    streamPlayerWindows.delete(player);
+    throw error;
+  }
+}
+
+function getStreamPlayerForEvent(event) {
+  for (const player of streamPlayerWindows.keys()) {
+    if (!player.isDestroyed() && player.webContents === event.sender) return player;
+  }
+  return null;
+}
+
+
+
+const apiResponseCache = new Map();
+const API_CACHE_TTL_MS = 12 * 1000;
+
+async function fetchJson(url) {
+  const cacheKey = String(url || '').replace(/([?&])_t=\d+(&?)/, (_, p1, p2) => (p2 ? p1 : ''));
+  const now = Date.now();
+  const cached = apiResponseCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
+  }
+
+  const requestPromise = (async () => {
+    const res = await net.fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  })();
+
+  apiResponseCache.set(cacheKey, {
+    promise: requestPromise,
+    expiresAt: now + API_CACHE_TTL_MS
+  });
+
+  try {
+    return await requestPromise;
+  } catch (err) {
+    apiResponseCache.delete(cacheKey);
+    throw err;
+  }
+}
+
+async function loadLeague(league, dateStr) {
+  const base = ENDPOINTS[league] && ENDPOINTS[league].scoreboard;
+  if (!base) throw new Error('Unknown league: ' + league);
+  const sep = dateStr && /^\d{8}$/.test(dateStr) ? `?dates=${dateStr}&_t=${Date.now()}` : `?_t=${Date.now()}`;
+  const json = await fetchJson(base + sep);
+  const games = normalizeScoreboard(json, league);
+  indexPlayersFromGames(games, league);
+  return games;
+}
+
+async function loadSummary(league, eventId) {
+  const base = ENDPOINTS[league] && ENDPOINTS[league].summary;
+  if (!base) throw new Error('Unknown league: ' + league);
+  const url = `${base}?event=${encodeURIComponent(eventId)}&_t=${Date.now()}`;
+  const json = await fetchJson(url);
+  const summary = normalizeSummary(json, league);
+
+  // If ESPN's event summary omits injuries (common pregame), backfill from team/league injury feeds
+  if (!Array.isArray(summary.injuries) || !summary.injuries.length) {
+    const comp = json && json.header && json.header.competitions && json.header.competitions[0];
+    const competitors = (comp && comp.competitors) || [];
+    const teamBlocks = await Promise.all(
+      competitors.map(async (c) => {
+        const t = c && c.team;
+        if (!t || !t.id) return null;
+        try {
+          const extras = await loadTeamExtras(league, String(t.id), {
+            id: String(t.id),
+            abbr: t.abbreviation || '',
+            name: t.displayName || t.shortDisplayName || ''
+          });
+          const entries = injuryEntries(extras && extras.injuries);
+          return entries.length ? { team: t, injuries: entries } : null;
+        } catch (_) {
+          return null;
+        }
+      })
+    );
+    summary.injuries = teamBlocks.filter(Boolean);
+  }
+
+  return summary;
+}
+
+async function loadRosterSeasonStats(league, athleteId) {
+  const ep = ENDPOINTS[league];
+  if (!ep || !ep.athleteOverview || !athleteId) return null;
+  const key = `${league}:${athleteId}`;
+  const cached = rosterSeasonStatsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  let value = null;
+  try {
+    const json = await fetchJson(`${ep.athleteOverview}/${encodeURIComponent(athleteId)}/overview`);
+    value = normalizeRosterSeasonStats(json);
+  } catch (_) {
+    // Individual missing player stats should never prevent the team roster loading.
+    value = null;
+  }
+  const ttl = value && Array.isArray(value.values) && value.values.length
+    ? ROSTER_SEASON_STATS_TTL_MS
+    : 2 * 60 * 1000; // Retry unavailable/new-season stats sooner.
+  rosterSeasonStatsCache.set(key, { value, expiresAt: Date.now() + ttl });
+  return value;
+}
+
+async function enrichBasketballRosterWithSeasonStats(league, roster) {
+  if (!['NBA', 'CBB'].includes(String(league || '').toUpperCase()) || !roster.length) return roster;
+
+  // Limit concurrent ESPN athlete requests so opening a pregame roster does not
+  // flood ESPN or delay the compact widget. The roster is still usable if a
+  // player has no published statistics yet (season opener / newly signed player).
+  let cursor = 0;
+  const workerCount = Math.min(4, roster.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < roster.length) {
+      const index = cursor++;
+      const player = roster[index];
+      player.seasonStats = await loadRosterSeasonStats(league, player.id);
+    }
+  });
+  await Promise.all(workers);
+  return roster;
+}
+
+async function loadRoster(league, teamId) {
+  const base = ENDPOINTS[league] && ENDPOINTS[league].teams;
+  if (!base) throw new Error('Unknown league: ' + league);
+  const url = `${base}/${encodeURIComponent(teamId)}/roster`;
+  const json = await fetchJson(url);
+  const roster = normalizeRoster(json);
+  for (const p of roster) {
+    if (!p.headshot) p.headshot = buildDefaultHeadshotUrl(league, p.id);
+    registerPlayerInDatabase({
+      id: p.id,
+      name: p.fullName || p.name,
+      league,
+      position: p.position,
+      jersey: p.jersey,
+      headshot: p.headshot
+    });
+  }
+  return enrichBasketballRosterWithSeasonStats(league, roster);
+}
+
+const playerDatabase = new Map();
+
+function buildDefaultHeadshotUrl(league, athleteId) {
+  const id = String(athleteId || '').replace(/[^0-9]/g, '');
+  const lg = String(league || '').toUpperCase();
+  if (!id) return '';
+  if (lg === 'NBA') return `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`;
+  if (lg === 'NFL') return `https://a.espncdn.com/i/headshots/nfl/players/full/${id}.png`;
+  if (lg === 'MLB') return `https://a.espncdn.com/i/headshots/mlb/players/full/${id}.png`;
+  if (lg === 'CBB') return `https://a.espncdn.com/i/headshots/mens-college-basketball/players/full/${id}.png`;
+  if (lg === 'CFB') return `https://a.espncdn.com/i/headshots/college-football/players/full/${id}.png`;
+  if (lg === 'SOCCER') return `https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png`;
+  if (lg === 'UFC') return `https://a.espncdn.com/i/headshots/mma/players/full/${id}.png`;
+  return '';
+}
+
+function registerPlayerInDatabase(player) {
+  if (!player || !player.id || !player.name) return;
+  const lg = String(player.league || '').toUpperCase();
+  const id = String(player.id).replace(/[^0-9]/g, '');
+  if (!id || !SCORE_LEAGUES.includes(lg)) return;
+  const key = `${lg}:${id}`;
+  const existing = playerDatabase.get(key) || {};
+  const headshot = player.headshot || existing.headshot || buildDefaultHeadshotUrl(lg, id);
+  playerDatabase.set(key, {
+    id,
+    name: player.name || existing.name || '',
+    league: lg,
+    position: player.position || existing.position || '',
+    jersey: player.jersey || existing.jersey || '',
+    team: player.team || existing.team || '',
+    teamAbbr: player.teamAbbr || existing.teamAbbr || '',
+    headshot
+  });
+}
+
+function indexPlayersFromGames(games, league) {
+  for (const g of games || []) {
+    if (league === 'UFC') {
+      for (const fighter of [g.away, g.home]) {
+        if (fighter && fighter.id) {
+          const hs = fighter.logo || buildDefaultHeadshotUrl('UFC', fighter.id);
+          fighter.logo = hs;
+          registerPlayerInDatabase({
+            id: fighter.id,
+            name: fighter.fullName || fighter.name,
+            league: 'UFC',
+            position: g.boutClass || 'UFC Fighter',
+            team: fighter.record ? `Record: ${fighter.record}` : 'UFC',
+            headshot: hs
+          });
+        }
+      }
+      continue;
+    }
+    const pools = []
+      .concat(g.gameLeaders || [])
+      .concat((g.away && g.away.leaders) || [])
+      .concat((g.home && g.home.leaders) || []);
+    for (const l of pools) {
+      if (!l || !l.id) continue;
+      if (!l.headshot) l.headshot = buildDefaultHeadshotUrl(league, l.id);
+      registerPlayerInDatabase({
+        id: l.id,
+        name: l.fullName || l.name,
+        league,
+        position: l.position || '',
+        teamAbbr: l.team || '',
+        headshot: l.headshot
+      });
+    }
+  }
+}
+
+function normalizeUfcFighterProfile(
+  bio,
+  coreBio,
+  dbEntry,
+  profile,
+  statsJson,
+  coreStatsJson
+) {
+  bio = bio || {};
+  coreBio = coreBio || {};
+  dbEntry = dbEntry || {};
+  profile = profile || {};
+
+  function readValue() {
+    for (const value of arguments) {
+      if (value === null || value === undefined) continue;
+
+      if (typeof value === 'object') {
+        const nested =
+          value.displayValue ??
+          value.text ??
+          value.shortDisplayName ??
+          value.displayName ??
+          value.summary ??
+          value.name ??
+          value.value;
+
+        if (nested !== null && nested !== undefined) {
+          const text = String(nested).trim();
+
+          if (text && text !== '[object Object]') {
+            return text;
+          }
+        }
+
+        continue;
+      }
+
+      const text = String(value).trim();
+
+      if (text && text !== '[object Object]') {
+        return text;
+      }
+    }
+
+    return '';
+  }
+
+  const databaseTeam = String(dbEntry.team || '');
+
+  const recordFromDatabase =
+    databaseTeam.match(
+      /\b\d{1,3}\s*-\s*\d{1,3}(?:\s*-\s*\d{1,3})?(?:\s*-\s*\d{1,3})?\b/
+    );
+
+  const record = readValue(
+    bio.recordSummary,
+    bio.record,
+    bio.records && bio.records[0] && bio.records[0].summary,
+    coreBio.recordSummary,
+    coreBio.record,
+    recordFromDatabase && recordFromDatabase[0],
+    profile.meta && profile.meta.experience
+  );
+
+  const rankSource = readValue(
+    bio.currentRank,
+    bio.rank,
+    bio.ranking,
+    coreBio.currentRank,
+    coreBio.rank
+  );
+
+  const databaseRank = databaseTeam.match(/#\s*(\d+)/);
+  const rankMatch = rankSource.match(/\d+/);
+
+  const rank = rankMatch
+    ? Number(rankMatch[0])
+    : databaseRank
+      ? Number(databaseRank[1])
+      : null;
+
+  const champion =
+    bio.isChampion === true ||
+    coreBio.isChampion === true ||
+    /\bchampion\b/i.test(databaseTeam) ||
+    /\bchampion\b/i.test(rankSource);
+
+  let weightClass = readValue(
+    bio.weightClass,
+    bio.division,
+    bio.position,
+    coreBio.weightClass,
+    coreBio.position,
+    dbEntry.position
+  );
+
+  weightClass = weightClass.replace(/\s+Bout$/i, '').trim();
+
+  if (/^UFC Fighter$/i.test(weightClass)) {
+    weightClass = '';
+  }
+
+  const birthPlace =
+    bio.birthPlace ||
+    coreBio.birthPlace ||
+    {};
+
+  const birthplace = readValue(
+    birthPlace.fullText,
+    birthPlace.displayName,
+    birthPlace.city && [
+      birthPlace.city,
+      birthPlace.state,
+      birthPlace.country
+    ].filter(Boolean).join(', ')
+  );
+
+  const nationality = readValue(
+    bio.citizenship,
+    bio.nationality,
+    coreBio.citizenship,
+    coreBio.nationality,
+    birthPlace.country
+  );
+
+  const height = readValue(
+    bio.displayHeight,
+    coreBio.displayHeight,
+    bio.height,
+    coreBio.height
+  );
+
+  const weight = readValue(
+    bio.displayWeight,
+    coreBio.displayWeight,
+    bio.weight,
+    coreBio.weight
+  );
+
+  const reach = readValue(
+    bio.displayReach,
+    coreBio.displayReach,
+    bio.reach,
+    coreBio.reach
+  );
+
+  const stance = readValue(
+    bio.stance,
+    coreBio.stance
+  );
+
+  const age = readValue(
+    bio.age,
+    coreBio.age
+  );
+
+  const dateOfBirth = readValue(
+    bio.dateOfBirth,
+    bio.birthDate,
+    coreBio.dateOfBirth,
+    coreBio.birthDate
+  );
+
+  const recordParts = record.match(
+    /^\s*(\d+)\s*-\s*(\d+)(?:\s*-\s*(\d+))?(?:\s*-\s*(\d+))?/
+  );
+
+  const wins = recordParts ? Number(recordParts[1]) : null;
+  const losses = recordParts ? Number(recordParts[2]) : null;
+
+  const draws = recordParts && recordParts[3]
+    ? Number(recordParts[3])
+    : null;
+
+  const noContests = recordParts && recordParts[4]
+    ? Number(recordParts[4])
+    : null;
+
+  const careerStats = [];
+  const seenStats = new Set();
+
+  function collectStats(blocks) {
+    for (const block of blocks) {
+      if (!block) continue;
+
+      const category =
+        block.displayName ||
+        block.name ||
+        block.abbreviation ||
+        'Career Statistics';
+
+      for (const stat of block.stats || []) {
+        const label = readValue(
+          stat.abbreviation,
+          stat.shortDisplayName,
+          stat.displayName,
+          stat.name
+        );
+
+        const value = readValue(
+          stat.displayValue,
+          stat.value,
+          stat.description
+        );
+
+        if (!label || !value) continue;
+
+        const key = label.toLowerCase();
+
+        if (seenStats.has(key)) continue;
+        seenStats.add(key);
+
+        careerStats.push({
+          category,
+          label,
+          value
+        });
+      }
+    }
+  }
+
+  for (const source of [statsJson, coreStatsJson]) {
+    if (!source) continue;
+
+    if (
+      source.splits &&
+      Array.isArray(source.splits.categories)
+    ) {
+      collectStats(source.splits.categories);
+    }
+
+    if (
+      source.statistics &&
+      Array.isArray(source.statistics.splits)
+    ) {
+      collectStats(
+        source.statistics.splits.map(function(split) {
+          return {
+            displayName:
+              split.displayName ||
+              split.abbreviation ||
+              'Career Statistics',
+            stats: split.stats || []
+          };
+        })
+      );
+    }
+  }
+
+  return {
+    record,
+    wins,
+    losses,
+    draws,
+    noContests,
+    rank,
+    isChampion: champion,
+    rankDisplay: champion
+      ? 'Champion'
+      : rank
+        ? '#' + rank
+        : '',
+    weightClass,
+    height,
+    weight,
+    reach,
+    stance,
+    age,
+    dateOfBirth,
+    nationality,
+    birthplace,
+    headshot: readValue(
+      bio.headshot,
+      coreBio.headshot,
+      dbEntry.headshot
+    ),
+    careerStats
+  };
+}
+
+async function loadPlayerOverview(league, athleteId) {
+  const safeLeague = String(league || '').toUpperCase();
+  const ep = ENDPOINTS[safeLeague];
+  if (!ep) throw new Error('Unknown league: ' + safeLeague);
+  const id = encodeURIComponent(athleteId);
+  const dbEntry = playerDatabase.get(`${safeLeague}:${athleteId}`) || {};
+
+  const [overviewJson, statsJson, coreStatsJson, gamelogJson, bioJson, coreAthleteJson] = await Promise.allSettled([
+    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/overview`) : Promise.reject(),
+    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/stats`) : Promise.reject(),
+    ep.coreStats ? fetchJson(`${ep.coreStats}/${id}/statistics`) : Promise.reject(),
+    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/gamelog`) : Promise.reject(),
+    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}`) : Promise.reject(),
+    ep.coreStats ? fetchJson(`${ep.coreStats}/${id}`) : Promise.reject()
+  ]);
+
+  const ov = overviewJson.status === 'fulfilled' ? overviewJson.value : {};
+  const st = statsJson.status === 'fulfilled' ? statsJson.value : {};
+  const coreSt = coreStatsJson.status === 'fulfilled' ? coreStatsJson.value : {};
+  const gl = gamelogJson.status === 'fulfilled' ? gamelogJson.value : {};
+  const rawBio = bioJson.status === 'fulfilled' ? bioJson.value : {};
+  const coreBio = coreAthleteJson.status === 'fulfilled' ? coreAthleteJson.value : {};
+  const bio = (rawBio && rawBio.athlete) || (ov && ov.athlete) || coreBio || rawBio || {};
+
+  const headshot = (bio.headshot && bio.headshot.href)
+    || (typeof bio.headshot === 'string' ? bio.headshot : '')
+    || (coreBio.headshot && coreBio.headshot.href)
+    || dbEntry.headshot
+    || buildDefaultHeadshotUrl(safeLeague, athleteId);
+
+  const meta = {
+    id: String(athleteId),
+    league: safeLeague,
+    name: bio.displayName || bio.fullName || coreBio.displayName || dbEntry.name || 'Player',
+    jersey: bio.jersey || coreBio.jersey || dbEntry.jersey || '',
+    position: (bio.position && (bio.position.displayName || bio.position.abbreviation))
+      || (coreBio.position && (coreBio.position.displayName || coreBio.position.abbreviation))
+      || ( bio.weightClass && (bio.weightClass.text || bio.weightClass.shortName) )
+      || dbEntry.position
+      || (safeLeague === 'UFC' ? 'UFC Fighter' : ''),
+    team: (bio.team && bio.team.displayName)
+      || (bio.defaultTeam && bio.defaultTeam.displayName)
+      || dbEntry.team
+      || (safeLeague === 'UFC' ? 'UFC' : ''),
+    teamAbbr: (bio.team && bio.team.abbreviation) || dbEntry.teamAbbr || '',
+    headshot,
+    heightWeight: [bio.displayHeight || coreBio.displayHeight, bio.displayWeight || coreBio.displayWeight, bio.displayReach ? `Reach ${bio.displayReach}` : ''].filter(Boolean).join(' · '),
+    age: (bio.age || coreBio.age) ? `Age ${bio.age || coreBio.age}` : '',
+    college: (bio.college && bio.college.name) || (bio.citizenship || bio.birthPlace?.country || ''),
+    draft: bio.displayDraft || (bio.stance ? `Stance: ${bio.stance.text || bio.stance}` : ''),
+    experience: bio.displayExperience || (bio.record || '')
+  };
+
+  registerPlayerInDatabase({
+    id: meta.id,
+    name: meta.name,
+    league: safeLeague,
+    position: meta.position,
+    jersey: meta.jersey,
+    team: meta.team,
+    teamAbbr: meta.teamAbbr,
+    headshot: meta.headshot
+  });
+
+  const profile = normalizePlayerOverview(ov, st, coreSt, gl, bio, meta);
+
+  if (safeLeague === 'UFC') {
+    profile.fighter = normalizeUfcFighterProfile(
+      bio,
+      coreBio,
+      dbEntry,
+      profile,
+      st,
+      coreSt
+    );
+  }
+
+  // Enrich UFC fighters or Soccer players when standard seasonSplits are empty
+  if ((!profile.seasonSplits || !profile.seasonSplits.length) && coreSt && coreSt.splits && Array.isArray(coreSt.splits.categories)) {
+    const labels = [];
+    const values = [];
+    for (const cat of coreSt.splits.categories) {
+      for (const stat of (cat.stats || []).slice(0, 10)) {
+        const lb = stat.abbreviation || stat.shortDisplayName || stat.displayName || stat.name;
+        const val = stat.displayValue ?? stat.value;
+        if (lb && val !== undefined && val !== null && val !== '') {
+          labels.push(String(lb).toUpperCase());
+          values.push(String(val));
+        }
+      }
+    }
+    if (labels.length) {
+      profile.labels = labels.slice(0, 10);
+      profile.seasonSplits = [{ label: safeLeague === 'UFC' ? 'Career Fight Stats' : 'Season Totals', stats: values.slice(0, 10) }];
+    }
+  }
+
+  return profile;
+}
+
+function mapSearchLeague(rawLeague, rawSport) {
+  const lg = String(rawLeague || '').toLowerCase();
+  const sp = String(rawSport || '').toLowerCase();
+  if (lg === 'nba') return 'NBA';
+  if (lg === 'nfl') return 'NFL';
+  if (lg === 'mlb') return 'MLB';
+  if (lg === 'mens-college-basketball' || lg === 'cbb' || lg === 'ncaam') return 'CBB';
+  if (lg === 'college-football' || lg === 'cfb' || lg === 'ncaaf') return 'CFB';
+  if (lg === 'ufc' || sp === 'mma') return 'UFC';
+  if (sp === 'soccer' || lg.includes('eng.') || lg.includes('uefa') || lg.includes('esp.') || lg.includes('ita.') || lg.includes('ger.') || lg.includes('fra.') || lg.includes('usa.')) return 'SOCCER';
+  return '';
+}
+
+async function searchEspnPlayers(query, preferredLeague) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+  const lower = q.toLowerCase();
+  const out = [];
+  const seen = new Set();
+
+  // 1. Search local indexed playerDatabase (includes UFC ranked fighters, Soccer rosters, NBA/NFL/MLB/College players)
+  for (const entry of playerDatabase.values()) {
+    if (entry.name && entry.name.toLowerCase().includes(lower)) {
+      const key = `${entry.league}:${entry.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(entry);
+      }
+    }
+  }
+
+  // 2. Query ESPN global player search (including NBA, NFL, MLB, CBB, CFB, SOCCER, and UFC)
+  try {
+    const url = `https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(q)}&limit=16&type=player`;
+    const json = await fetchJson(url);
+    const items = (json && json.items) || [];
+    for (const it of items) {
+      const lg = mapSearchLeague(it.league, it.sport);
+      if (!lg) continue;
+      const id = String(it.id || '').replace(/[^0-9]/g, '');
+      if (!id) continue;
+      const key = `${lg}:${id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const headshot = (it.headshot && it.headshot.href)
+        || (it.images && it.images[0] && it.images[0].url)
+        || buildDefaultHeadshotUrl(lg, id);
+      const playerObj = {
+        id,
+        name: it.displayName || it.shortName || '',
+        league: lg,
+        position: it.position || (lg === 'UFC' ? 'UFC Fighter' : ''),
+        jersey: it.jersey || '',
+        team: (it.teamRelationships && it.teamRelationships[0] && it.teamRelationships[0].core && it.teamRelationships[0].core.displayName) || it.subtitle || (lg === 'UFC' ? 'UFC' : ''),
+        teamAbbr: (it.teamRelationships && it.teamRelationships[0] && it.teamRelationships[0].core && it.teamRelationships[0].core.abbreviation) || '',
+        headshot
+      };
+      registerPlayerInDatabase(playerObj);
+      out.push(playerObj);
+    }
+  } catch (_) {}
+
+  if (SCORE_LEAGUES.includes(preferredLeague)) {
+    out.sort((a, b) => (a.league === preferredLeague ? -1 : 1) - (b.league === preferredLeague ? -1 : 1));
+  }
+  return out.slice(0, 12);
+}
+
+function pack(result) {
+  return result.status === 'fulfilled'
+    ? { ok: true, games: result.value }
+    : { ok: false, error: String((result.reason && result.reason.message) || result.reason || 'Network error') };
+}
+
+ipcMain.handle('scores:fetch', async (_event, dateStr) => {
+  const results = await Promise.allSettled(SCORE_LEAGUES.map((league) => loadLeague(league, dateStr)));
+  const payload = { fetchedAt: Date.now(), dateStr: dateStr || null };
+  SCORE_LEAGUES.forEach((league, index) => { payload[league] = pack(results[index]); });
+  return payload;
+});
+
+ipcMain.handle('scores:fetch-league', async (_event, league, dateStr) => {
+  const key = String(league || '').toUpperCase();
+  const date = String(dateStr || '');
+
+  if (!SCORE_LEAGUES.includes(key)) {
+    return { ok: false, error: 'Unsupported league.' };
+  }
+
+  if (!/^\d{8}$/.test(date)) {
+    return { ok: false, error: 'A valid YYYYMMDD date is required.' };
+  }
+
+  try {
+    const games = await loadLeague(key, date);
+    return { ok: true, games };
+  } catch (error) {
+    return {
+      ok: false,
+      error: String(error && error.message || error || 'Scoreboard request failed.')
+    };
+  }
+});
+ipcMain.handle('summary:fetch', async (_event, league, eventId) => {
+  try {
+    const data = await loadSummary(league, eventId);
+    return { ok: true, summary: data };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Summary fetch error') };
+  }
+});
+
+const standingsCache = new Map();
+const STANDINGS_TTL_MS = 5 * 60 * 1000;
+
+function statLookup(stats, aliases) {
+  const list = Array.isArray(stats) ? stats : [];
+  const normalizedAliases = new Set(aliases.map((value) => String(value).toLowerCase().replace(/[^a-z0-9]/g, '')));
+  const item = list.find((stat) => [stat.name, stat.abbreviation, stat.shortDisplayName, stat.displayName]
+    .some((value) => value != null && normalizedAliases.has(String(value).toLowerCase().replace(/[^a-z0-9]/g, ''))));
+  return item ? (item.displayValue ?? item.value ?? item.description ?? '') : '';
+}
+
+function normalizeStandings(json, league) {
+  const groups = [];
+  const addEntries = (entries, groupName) => {
+    if (!Array.isArray(entries) || !entries.length) return;
+    const rows = entries.map((entry) => {
+      const team = entry.team || {};
+      const stats = Array.isArray(entry.stats) ? entry.stats : [];
+      const rawRank = statLookup(stats, ['playoffseed', 'rank', 'playoffrank', 'seed']);
+      const rankFromEntry = entry.seed || entry.rank || entry.playoffSeed;
+      const rankNum = Number(String(rawRank || rankFromEntry || '').replace(/[^0-9.-]/g, ''));
+      const logo = (team.logos && team.logos[0] && team.logos[0].href) || team.logo || '';
+      return {
+        id: String(team.id || ''), name: team.displayName || team.shortDisplayName || team.name || 'Team',
+        abbr: team.abbreviation || team.abbr || '', logo,
+        rank: Number.isFinite(rankNum) && rankNum > 0 ? rankNum : null,
+        wins: statLookup(stats, ['wins', 'win']), losses: statLookup(stats, ['losses', 'loss']),
+        ties: statLookup(stats, ['ties', 'tie']), pct: statLookup(stats, ['winpercent', 'winningpercentage', 'pct']),
+        gb: statLookup(stats, ['gamesbehind', 'gamesback', 'gb']), streak: statLookup(stats, ['streak', 'strk']),
+        pointsFor: statLookup(stats, ['pointsfor', 'runsfor']), pointsAgainst: statLookup(stats, ['pointsagainst', 'runsagainst']),
+        diff: statLookup(stats, ['pointdifferential', 'differential', 'run_differential']),
+        playoffSeed: statLookup(stats, ['playoffseed', 'seed']), clincher: statLookup(stats, ['clincher', 'playoffstatus']),
+        rawStats: stats
+      };
+    }).filter((row) => row.name);
+    if (rows.length) groups.push({ name: groupName || 'League', rows });
+  };
+  const visit = (node, inheritedName = '') => {
+    if (!node || typeof node !== 'object') return;
+    const name = node.name || node.displayName || node.abbreviation || inheritedName;
+    if (node.standings && Array.isArray(node.standings.entries)) addEntries(node.standings.entries, name);
+    else if (Array.isArray(node.entries)) addEntries(node.entries, name);
+    for (const child of node.children || []) visit(child, child.name || name);
+    for (const child of node.groups || []) visit(child, child.name || name);
+    if (!node.children && !node.groups && node.standings && node.standings.children) {
+      for (const child of node.standings.children) visit(child, child.name || name);
+    }
+  };
+  visit(json, json && (json.name || json.abbreviation) || 'League');
+  if (!groups.length && json && json.standings && Array.isArray(json.standings.entries)) addEntries(json.standings.entries, 'League');
+  return { league, groups, updatedAt: Date.now() };
+}
+
+function normalizeUfcRankings(json) {
+  const groups = [];
+  const rawRankings = Array.isArray(json && json.rankings) ? json.rankings : [];
+
+  for (const division of rawRankings) {
+    if (!division) continue;
+    const divName = division.name || division.shortName || (division.type && division.type.text) || 'Weight Class';
+    const rows = [];
+
+    // Include division champion if listed separately on division.champion or rank 0
+    const champAthlete = (division.champion && (division.champion.athlete || division.champion)) || null;
+    if (champAthlete && (champAthlete.displayName || champAthlete.fullName || champAthlete.name)) {
+      const cid = String(champAthlete.id || '');
+      const hs = (champAthlete.headshot && champAthlete.headshot.href) || buildDefaultHeadshotUrl('UFC', cid);
+      const rec = (division.champion && division.champion.recordSummary) || champAthlete.record || 'Champion';
+      registerPlayerInDatabase({ id: cid, name: champAthlete.displayName || champAthlete.fullName, league: 'UFC', position: divName, team: `CHAMP · ${rec}`, headshot: hs });
+      rows.push({
+        id: cid,
+        name: champAthlete.displayName || champAthlete.fullName || champAthlete.name,
+        abbr: 'CHAMP',
+        logo: hs,
+        headshot: hs,
+        rank: 0,
+        rankLabel: 'C',
+        isChampion: true,
+        recordSummary: rec,
+        weightClass: divName,
+        trend: '—'
+      });
+    }
+
+    const ranks = Array.isArray(division.ranks) ? division.ranks : [];
+    for (const entry of ranks) {
+      const ath = (entry && entry.athlete) || {};
+      const id = String(ath.id || '');
+      const name = ath.displayName || ath.fullName || ath.shortName || ath.name || '';
+      if (!name) continue;
+      const hs = (ath.headshot && ath.headshot.href)
+        || (typeof ath.headshot === 'string' ? ath.headshot : '')
+        || buildDefaultHeadshotUrl('UFC', id);
+      const currentRank = Number(entry.current ?? entry.rank ?? rows.length + 1);
+      const isChamp = currentRank === 0 || /champ/i.test(String(entry.type || ''));
+      const rec = entry.recordSummary || ath.record || (ath.records && ath.records[0] && ath.records[0].summary) || '—';
+      const nickname = ath.nickname ? `"${ath.nickname}"` : '';
+      const trendVal = Number(entry.trend);
+      const trend = Number.isFinite(trendVal) && trendVal !== 0
+        ? (trendVal > 0 ? `▲${trendVal}` : `▼${Math.abs(trendVal)}`)
+        : (typeof entry.trend === 'string' && entry.trend.trim() ? entry.trend.trim() : '—');
+
+      registerPlayerInDatabase({
+        id,
+        name,
+        league: 'UFC',
+        position: divName,
+        team: `${isChamp ? 'Champion' : '#' + currentRank} · ${rec}`,
+        headshot: hs
+      });
+
+      rows.push({
+        id,
+        name,
+        nickname,
+        abbr: ath.shortName || name,
+        logo: hs,
+        headshot: hs,
+        rank: isChamp ? 0 : currentRank,
+        rankLabel: isChamp ? 'C' : String(currentRank),
+        isChampion: isChamp,
+        recordSummary: rec,
+        weightClass: divName,
+        trend
+      });
+    }
+
+    if (rows.length) {
+      groups.push({ name: divName, rows });
+    }
+  }
+
+  return { league: 'UFC', isUfcRankings: true, groups, updatedAt: Date.now() };
+}
+
+async function loadStandings(league, force = false) {
+  const config = ENDPOINTS[league];
+  if (!config || !config.standings) throw new Error(`${league} standings are not available from ESPN.`);
+  const cached = standingsCache.get(league);
+  if (!force && cached && cached.expiresAt > Date.now()) return cached.value;
+  const url = `${config.standings}?_t=${Date.now()}`;
+  const json = await fetchJson(url);
+  const value = league === 'UFC' ? normalizeUfcRankings(json) : normalizeStandings(json, league);
+  if (!value.groups.length) throw new Error('ESPN returned no standings for this league yet.');
+  standingsCache.set(league, { value, expiresAt: Date.now() + STANDINGS_TTL_MS });
+  return value;
+}
+
+ipcMain.handle('standings:fetch', async (_event, league, forceRefresh = false) => {
+  try {
+    const key = String(league || '').toUpperCase();
+    const standings = await loadStandings(key, forceRefresh === true);
+    return { ok: true, standings };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Standings fetch error') };
+  }
+});
+
+function normalizeProbabilityPoints(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((point, index) => {
+    const value = point.homeWinPercentage ?? point.homeWinPct ?? point.homeWinProbability ?? point.homeProbability ?? point.homeWinProb;
+    let home = Number(value);
+    if (!Number.isFinite(home)) return null;
+    if (home >= 0 && home <= 1) home *= 100;
+    if (home < 0 || home > 100) return null;
+    let tie = Number(point.tiePercentage ?? point.tiePct ?? point.tieProbability ?? 0);
+    if (!Number.isFinite(tie)) tie = 0;
+    if (tie >= 0 && tie <= 1) tie *= 100;
+    if (tie < 0 || tie > 100 || home + tie > 100.5) return null;
+    return {
+      index,
+      home: Math.round(home * 10) / 10,
+      tie: Math.round(tie * 10) / 10,
+      away: Math.round((100 - home - tie) * 10) / 10,
+      period: Number(point.period || point.periodNumber || point.quarter || 0),
+      clock: String(point.secondsLeft ?? point.clock ?? point.displayClock ?? ''),
+      playId: String(point.playId || point.id || '')
+    };
+  }).filter(Boolean);
+}
+
+async function loadWinProbability(league, eventId) {
+  const config = ENDPOINTS[league];
+  if (!config || !config.cdnSport || league === 'UFC') throw new Error('Win probability is not available for this event type.');
+  const url = new URL(`https://cdn.espn.com/core/${config.cdnSport}/game`);
+  url.searchParams.set('xhr', '1');
+  url.searchParams.set('gameId', String(eventId));
+  if (league === 'SOCCER') url.searchParams.set('league', config.leagueSlug);
+  const json = await fetchJson(url.toString());
+  const pkg = json.gamepackageJSON || json.content && json.content.gamepackageJSON || json;
+  const candidates = [pkg.winprobability, pkg.winProbability, pkg.probabilities, json.winprobability, json.winProbability];
+  for (const candidate of candidates) {
+    const points = normalizeProbabilityPoints(candidate);
+    if (points.length) return { points, source: 'ESPN', homeTeamName: pkg.boxscore && pkg.boxscore.teams && pkg.boxscore.teams[1] && pkg.boxscore.teams[1].team && pkg.boxscore.teams[1].team.displayName || '', awayTeamName: pkg.boxscore && pkg.boxscore.teams && pkg.boxscore.teams[0] && pkg.boxscore.teams[0].team && pkg.boxscore.teams[0].team.displayName || '' };
+  }
+  throw new Error('ESPN has not published win-probability updates for this matchup.');
+}
+
+ipcMain.handle('winprobability:fetch', async (_event, league, eventId) => {
+  try {
+    const key = String(league || '').toUpperCase();
+    const id = String(eventId || '');
+    if (!ENDPOINTS[key] || !/^[a-zA-Z0-9_-]{1,40}$/.test(id)) throw new Error('Invalid game selection.');
+    const result = await loadWinProbability(key, id);
+    return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Win-probability fetch error') };
+  }
+});
+
+ipcMain.handle('roster:fetch', async (_event, league, teamId) => {
+  try {
+    const roster = await loadRoster(league, teamId);
+    return { ok: true, roster };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Roster fetch error') };
+  }
+});
+
+ipcMain.handle('player:fetch', async (_event, league, athleteId) => {
+  try {
+    const profile = await loadPlayerOverview(league, athleteId);
+    return { ok: true, profile };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Player fetch error') };
+  }
+});
+
+async function getEspnTeamDirectory(league) {
+  const config = ENDPOINTS[league];
+  if (!config || !config.teams) return [];
+  const cached = teamDirectoryCache.get(league);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+  const promise = fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`)
+    .then((json) => normalizeTeamDirectory(json, league));
+  teamDirectoryCache.set(league, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
+  try {
+    return await promise;
+  } catch (error) {
+    teamDirectoryCache.delete(league);
+    throw error;
+  }
+}
+
+async function getAllEspnTeams() {
+  const leagues = TEAM_LEAGUES;
+  const results = await Promise.allSettled(leagues.map((league) => getEspnTeamDirectory(league)));
+  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+}
+
+function currentSeasonForLeague(league) {
+  const now = new Date();
+  const year = now.getFullYear();
+  // ESPN labels winter basketball seasons by the year in which they finish.
+  if (league === 'NBA' || league === 'CBB') return now.getMonth() >= 6 ? year + 1 : year;
+  return year;
+}
+
+function scheduleSeasonsForSearch(league, query) {
+  const years = [...String(query || '').matchAll(/\b(20\d{2})\b/g)]
+    .map((match) => Number(match[1]))
+    .filter((year) => year >= 2000 && year <= 2100);
+  if (years.length) return [...new Set(years)].slice(0, 4);
+  const current = currentSeasonForLeague(league);
+  return [current, current - 1, current - 2, current - 3];
+}
+
+function extractScheduleEventArray(json) {
+  if (Array.isArray(json && json.events)) return json.events;
+  if (Array.isArray(json && json.schedule && json.schedule.events)) return json.schedule.events;
+  if (Array.isArray(json && json.content)) return json.content;
+  return [];
+}
+
+async function loadTeamScheduleSeason(league, teamId, season) {
+  const config = ENDPOINTS[league];
+  if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) return [];
+  const key = `${league}:${teamId}:${season}`;
+  const cached = teamScheduleCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+  const url = `${config.teams}/${encodeURIComponent(teamId)}/schedule?season=${encodeURIComponent(season)}&_t=${Date.now()}`;
+  const promise = fetchJson(url).then((json) => {
+    const events = extractScheduleEventArray(json);
+    return normalizeScoreboard({ events }, league);
+  });
+  teamScheduleCache.set(key, { promise, expiresAt: Date.now() + TEAM_SCHEDULE_TTL_MS });
+  try {
+    return await promise;
+  } catch (error) {
+    teamScheduleCache.delete(key);
+    throw error;
+  }
+}
+
+async function getTeamScheduleGames(team, query = '') {
+  if (!team || !ENDPOINTS[team.league]) return [];
+  const seasons = scheduleSeasonsForSearch(team.league, query);
+  const results = await Promise.allSettled(seasons.map((season) => loadTeamScheduleSeason(team.league, team.id, season)));
+  const seen = new Set();
+  const games = [];
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const game of result.value || []) {
+      const key = `${game.league}:${game.id}`;
+      if (!game.id || seen.has(key)) continue;
+      seen.add(key);
+      games.push(game);
+    }
+  }
+  games.sort((a, b) => {
+    const stateRank = (game) => game.state === 'in' ? 0 : game.state === 'pre' ? 1 : 2;
+    const rank = stateRank(a) - stateRank(b);
+    if (rank) return rank;
+    if (a.state === 'pre') return new Date(a.date || 0) - new Date(b.date || 0);
+    return new Date(b.date || 0) - new Date(a.date || 0);
+  });
+  return games;
+}
+
+async function searchEspnTeams(query) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+  const allTeams = await getAllEspnTeams();
+  const parts = splitMatchupQuery(q);
+  const results = [];
+
+  if (parts.length > 1) {
+    for (const part of parts) {
+      const ranked = allTeams
+        .map((team) => ({ team, score: scoreTeamMatch(part, team) }))
+        .filter((item) => item.score >= 28)
+        .sort((a, b) => b.score - a.score);
+      if (ranked[0] && !results.some((team) => team.league === ranked[0].team.league && team.id === ranked[0].team.id)) {
+        results.push(ranked[0].team);
+      }
+    }
+    return results.slice(0, 4);
+  }
+
+  return allTeams
+    .map((team) => ({ team, score: scoreTeamMatch(q, team) }))
+    .filter((item) => item.score >= 28)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
+    .map((item) => item.team);
+}
+
+function dateRangeString(start, end) {
+  const ymd = (date) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}${m}${d}`;
+  };
+  return `${ymd(start)}-${ymd(end)}`;
+}
+
+async function searchEspnGames(query) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+
+  // Prefer full team schedules. This finds completed games from prior seasons
+  // and future fixtures that are not in the currently selected scoreboard date.
+  let matchedTeams = [];
+  try {
+    const allTeams = await getAllEspnTeams();
+    const parts = splitMatchupQuery(q);
+    if (parts.length > 1) {
+      matchedTeams = parts.map((part) => allTeams
+        .map((team) => ({ team, score: scoreTeamMatch(part, team) }))
+        .sort((a, b) => b.score - a.score)[0])
+        .filter((item) => item && item.score >= 28)
+        .map((item) => item.team)
+        .filter((team, index, list) => list.findIndex((candidate) => candidate.league === team.league && candidate.id === team.id) === index)
+        .slice(0, 2);
+    } else {
+      matchedTeams = allTeams
+        .map((team) => ({ team, score: scoreTeamMatch(q, team) }))
+        .filter((item) => item.score >= 28)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 1)
+        .map((item) => item.team);
+    }
+
+    if (matchedTeams.length) {
+      const schedules = await Promise.allSettled(matchedTeams.map((team) => getTeamScheduleGames(team, q)));
+      const collected = schedules.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+      const unique = new Map(collected.map((game) => [`${game.league}:${game.id}`, game]));
+      let games = [...unique.values()];
+
+      if (matchedTeams.length > 1 && matchedTeams.every((team) => team.league === matchedTeams[0].league)) {
+        const bothTeams = games.filter((game) => matchedTeams.every((team) => gameIncludesTeam(game, team)));
+        if (bothTeams.length) games = bothTeams;
+      } else if (matchedTeams.length === 1) {
+        games = games.filter((game) => gameIncludesTeam(game, matchedTeams[0]));
+      }
+
+      games.sort((a, b) => {
+        if (a.state === 'in' && b.state !== 'in') return -1;
+        if (b.state === 'in' && a.state !== 'in') return 1;
+        if (a.state === 'pre' && b.state !== 'pre') return -1;
+        if (b.state === 'pre' && a.state !== 'pre') return 1;
+        if (a.state === 'pre') return new Date(a.date || 0) - new Date(b.date || 0);
+        return new Date(b.date || 0) - new Date(a.date || 0);
+      });
+      return games.slice(0, 32);
+    }
+  } catch (_) {
+    // Fall through to date-range scoreboard search if ESPN's team directory or
+    // team schedule is temporarily unavailable.
+  }
+
+  // General fallback for queries that aren't a recognizable team name.
+  const end = new Date();
+  end.setDate(end.getDate() + 180);
+  const start = new Date();
+  start.setMonth(start.getMonth() - 18);
+  const range = dateRangeString(start, end);
+  const configs = Object.entries(ENDPOINTS).map(([league, endpoint]) => [league, endpoint.scoreboard]);
+  const results = await Promise.allSettled(configs.map(async ([league, base]) => {
+    const extra = league === 'CBB' ? '&groups=50&limit=1000' : '&limit=1000';
+    const json = await fetchJson(`${base}?dates=${range}${extra}&_t=${Date.now()}`);
+    return normalizeScoreboard(json, league);
+  }));
+
+  const tokens = normalizeTeamSearchText(q).split(' ').filter((token) => !['vs', 'versus', 'at', 'game', 'games', 'schedule', 'scores'].includes(token));
+  const matches = [];
+  const seen = new Set();
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const game of result.value || []) {
+      const haystack = normalizeTeamSearchText([
+        game.league, game.home && game.home.name, game.home && game.home.fullName, game.home && game.home.abbr,
+        game.away && game.away.name, game.away && game.away.fullName, game.away && game.away.abbr,
+        game.date, game.date ? new Date(game.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+      ].filter(Boolean).join(' '));
+      if (!tokens.every((token) => haystack.includes(token))) continue;
+      const key = `${game.league}:${game.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      matches.push(game);
+    }
+  }
+  matches.sort((a, b) => {
+    if (a.state === 'in' && b.state !== 'in') return -1;
+    if (b.state === 'in' && a.state !== 'in') return 1;
+    if (a.state === 'pre' && b.state !== 'pre') return -1;
+    if (b.state === 'pre' && a.state !== 'pre') return 1;
+    if (a.state === 'pre') return new Date(a.date || 0) - new Date(b.date || 0);
+    return new Date(b.date || 0) - new Date(a.date || 0);
+  });
+  return matches.slice(0, 24);
+}
+
+ipcMain.handle('player:search', async (_event, query, league) => {
+  try {
+    const results = await searchEspnPlayers(query, league);
+    return { ok: true, results };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Search error'), results: [] };
+  }
+});
+
+ipcMain.handle('game:search', async (_event, query) => {
+  try {
+    const results = await searchEspnGames(query);
+    return { ok: true, results };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Game search error'), results: [] };
+  }
+});
+
+ipcMain.handle('team:search', async (_event, query) => {
+  try {
+    const results = await searchEspnTeams(query);
+    return { ok: true, results };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Team search error'), results: [] };
+  }
+});
+
+ipcMain.handle('teams:directory', async (_event, league) => {
+  try {
+    const safeLeague = String(league || '').toUpperCase();
+    if (!ENDPOINTS[safeLeague]) return { ok: false, error: 'Unknown league.', teams: [] };
+    const teams = await getEspnTeamDirectory(safeLeague);
+    return { ok: true, league: safeLeague, teams };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Team directory error'), teams: [] };
+  }
+});
+
+ipcMain.handle('team:schedule', async (_event, league, teamId, query) => {
+  try {
+    const safeLeague = String(league || '').toUpperCase();
+    const safeTeamId = String(teamId || '');
+    if (!ENDPOINTS[safeLeague] || !/^[a-zA-Z0-9_-]{1,24}$/.test(safeTeamId)) {
+      return { ok: false, error: 'Invalid team selection.', results: [] };
+    }
+    const teams = await getEspnTeamDirectory(safeLeague);
+    const team = teams.find((candidate) => candidate.id === safeTeamId) || {
+      id: safeTeamId, league: safeLeague, name: 'Selected team', abbr: '', logo: ''
+    };
+    const results = await getTeamScheduleGames(team, String(query || ''));
+    return { ok: true, team, results };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err || 'Team schedule error'), results: [] };
+  }
+});
+
+function injuryEntries(raw) {
+  const groups = [];
+  if (Array.isArray(raw?.injuries)) groups.push(...raw.injuries);
+  if (Array.isArray(raw?.athletes)) groups.push(...raw.athletes);
+  if (Array.isArray(raw?.items)) groups.push(...raw.items);
+  const out = [];
+  for (const group of groups) {
+    if (Array.isArray(group?.injuries)) {
+      for (const item of group.injuries) out.push({ ...item, team: item.team || group.team });
+    } else out.push(group);
+  }
+  return out;
+}
+
+function filterInjuriesForTeam(raw, team) {
+  if (!raw) return null;
+  const wantedId = String(team?.id || '');
+  const wantedAbbr = String(team?.abbr || team?.abbreviation || '').toLowerCase();
+  const wantedName = String(team?.displayName || team?.name || '').toLowerCase();
+  const entries = injuryEntries(raw);
+  const filtered = entries.filter((entry) => {
+    const t = entry?.team || entry?.athlete?.team || entry?.player?.team || {};
+    const id = String(t?.id ?? entry?.teamId ?? entry?.athlete?.teamId ?? entry?.player?.teamId ?? '');
+    const abbr = String(t?.abbreviation ?? t?.abbr ?? entry?.teamAbbreviation ?? '').toLowerCase();
+    const name = String(t?.displayName ?? t?.name ?? entry?.teamName ?? '').toLowerCase();
+    return (wantedId && id === wantedId) ||
+      (wantedAbbr && abbr === wantedAbbr) ||
+      (wantedName && (name === wantedName || name.includes(wantedName) || wantedName.includes(name)));
+  });
+  return { ...raw, injuries: filtered };
+}
+
+async function loadTeamExtras(league, teamId, selectedTeam) {
+  const config = ENDPOINTS[league];
+  if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) throw new Error('Invalid team selection.');
+  const base = `${config.teams}/${encodeURIComponent(teamId)}`;
+  const [teamInjuries, leagueInjuries, news] = await Promise.allSettled([
+    fetchJson(`${base}/injuries?_t=${Date.now()}`),
+    fetchJson(`${config.base}/injuries?_t=${Date.now()}`),
+    fetchJson(`${base}/news?limit=10&_t=${Date.now()}`)
+  ]);
+
+  let injuries = teamInjuries.status === 'fulfilled' ? teamInjuries.value : null;
+  let injuryError = teamInjuries.status === 'rejected'
+    ? String(teamInjuries.reason?.message || teamInjuries.reason || '') : '';
+
+  // Always enforce the selected team. ESPN's response shape can vary, and a
+  // league feed must never be allowed to leak injuries from other teams.
+  if (injuries) injuries = filterInjuriesForTeam(injuries, selectedTeam || { id: teamId });
+  const directCount = injuryEntries(injuries).length;
+  if (!directCount && leagueInjuries.status === 'fulfilled') {
+    injuries = filterInjuriesForTeam(leagueInjuries.value, selectedTeam || { id: teamId });
+    injuryError = '';
+  } else if (!directCount && leagueInjuries.status === 'rejected' && !injuryError) {
+    injuryError = String(leagueInjuries.reason?.message || leagueInjuries.reason || '');
+  }
+
+  return {
+    injuries,
+    news: news.status === 'fulfilled' ? news.value : null,
+    injuryError,
+    newsError: news.status === 'rejected' ? String(news.reason?.message || news.reason || '') : ''
+  };
+}
+
+
+// Loads a full team roster and adds current-season games played.
+async function loadTeamCenterRoster(league, teamId) {
+  const safeLeague = String(league || "").toUpperCase();
+  const roster = await loadRoster(safeLeague, teamId);
+
+  if (!Array.isArray(roster) || !roster.length) return [];
+
+  // NBA and CBB already receive season statistics inside loadRoster().
+  // Other supported leagues are enriched here for the Team Center.
+  if (["NBA", "CBB"].includes(safeLeague)) return roster;
+  if (!ENDPOINTS[safeLeague] || !ENDPOINTS[safeLeague].athleteOverview) return roster;
+
+  let cursor = 0;
+  const workerCount = Math.min(4, roster.length);
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < roster.length) {
+      const index = cursor++;
+      const player = roster[index];
+      if (!player || !player.id) continue;
+      player.seasonStats = await loadRosterSeasonStats(safeLeague, player.id);
+    }
+  });
+
+  await Promise.all(workers);
+  return roster;
+}
+
+// Find the selected team record in ESPN standings.
+async function loadTeamStandingRecord(league, teamId) {
+  try {
+    const safeLeague = String(league || "").toUpperCase();
+    const standings = await loadStandings(safeLeague, false);
+    const groups = Array.isArray(standings && standings.groups)
+      ? standings.groups
+      : [];
+
+    let found = null;
+
+    for (const group of groups) {
+      const rows = Array.isArray(group && group.rows) ? group.rows : [];
+      found = rows.find((row) => String(row.id || "") === String(teamId || ""));
+      if (found) break;
+    }
+
+    if (!found) return null;
+
+    const parseCount = (value) => {
+      if (value === null || value === undefined || String(value).trim() === "") return null;
+      const number = Number(String(value).replace(/,/g, ""));
+      return Number.isFinite(number) ? number : null;
+    };
+
+    const wins = parseCount(found.wins);
+    const losses = parseCount(found.losses);
+    const ties = parseCount(found.ties);
+
+    if (wins === null || losses === null) return null;
+
+    const gamesPlayed = wins + losses + (ties || 0);
+    const display = safeLeague === "SOCCER"
+      ? wins + "-" + (ties || 0) + "-" + losses
+      : wins + "-" + losses + ((ties || 0) > 0 ? "-" + ties : "");
+
+    return {
+      wins,
+      losses,
+      ties: ties || 0,
+      gamesPlayed,
+      pct: String(found.pct || ""),
+      display,
+      source: "ESPN standings"
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+ipcMain.handle('team:center:fetch', async (_event, league, teamId) => {
+  try {
+    const safeLeague = String(league || "").toUpperCase();
+    const safeTeamId = String(teamId || "");
+
+    if (!ENDPOINTS[safeLeague] || !/^[a-zA-Z0-9_-]{1,24}$/.test(safeTeamId)) {
+      return { ok: false, error: "Invalid team selection." };
+    }
+
+    const teams = await getEspnTeamDirectory(safeLeague);
+    const team = teams.find((candidate) => candidate.id === safeTeamId) || {
+      id: safeTeamId, league: safeLeague, name: "Selected team", abbr: "", logo: ""
+    };
+
+    const [scheduleResult, extrasResult, rosterResult, recordResult] = await Promise.allSettled([
+      getTeamScheduleGames(team, ""),
+      loadTeamExtras(safeLeague, safeTeamId, team),
+      loadTeamCenterRoster(safeLeague, safeTeamId),
+      loadTeamStandingRecord(safeLeague, safeTeamId)
+    ]);
+
+    const schedule = scheduleResult.status === "fulfilled"
+      ? scheduleResult.value
+      : [];
+
+    const extras = extrasResult.status === "fulfilled"
+      ? extrasResult.value
+      : { injuries: null, news: null };
+
+    const roster = rosterResult.status === "fulfilled"
+      ? rosterResult.value
+      : [];
+
+    const teamRecord = recordResult.status === "fulfilled"
+      ? recordResult.value
+      : null;
+
+    return {
+      ok: true,
+      team,
+      schedule,
+      roster,
+      teamRecord,
+      injuries: extras.injuries,
+      news: extras.news,
+      errors: {
+        schedule: scheduleResult.status === "rejected"
+          ? String(scheduleResult.reason?.message || scheduleResult.reason || "")
+          : "",
+        injuries: extras.injuryError || "",
+        news: extras.newsError || "",
+        roster: rosterResult.status === "rejected"
+          ? String(rosterResult.reason?.message || rosterResult.reason || "")
+          : "",
+        record: recordResult.status === "rejected"
+          ? String(recordResult.reason?.message || recordResult.reason || "")
+          : ""
+      }
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: String((err && err.message) || err || "Team center error")
+    };
+  }
+});
+
+
+
+module.exports = {
+  channels: [...apiHandlers.keys()],
+  invoke: async (channel, args = []) => {
+    const handler = apiHandlers.get(channel);
+    if (!handler) throw new Error(`Unsupported API method: ${channel}`);
+    return handler({ sender: null, senderFrame: null }, ...(Array.isArray(args) ? args : []));
+  }
+};

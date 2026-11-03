@@ -1,0 +1,302 @@
+'use strict';
+
+(() => {
+  const video = document.getElementById('playerVideo');
+  const status = document.getElementById('playerStatus');
+  const title = document.getElementById('gameTitle');
+  const sourceSelect = document.getElementById('sourceSelect');
+  let streams = [];
+  let hls = null;
+  function showStatus(message) {
+    status.textContent = message;
+    status.hidden = false;
+  }
+
+  function hideStatus() {
+    status.hidden = true;
+  }
+
+  function stopPlayback() {
+    if (hls) {
+      try { hls.destroy(); } catch (_) {}
+      hls = null;
+    }
+    try { video.pause(); } catch (_) {}
+    video.removeAttribute('src');
+    video.load();
+  }
+
+  function setFullscreen(value) {
+    document.body.classList.toggle('fullscreen', !!value);
+  }
+
+  /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
+
+  function streamQualityRank(stream) {
+    const metadata = [
+      stream && stream.resolution,
+      stream && stream.quality,
+      stream && stream.videoQuality,
+      stream && stream.height,
+      stream && stream.videoHeight,
+      stream && stream.name,
+      stream && stream.title,
+      stream && stream.description,
+      stream && stream.url
+    ].filter(value => value !== undefined && value !== null)
+     .join(' ')
+     .toLowerCase();
+
+    let rank = 0;
+
+    const dimensions = metadata.match(
+      /\b\d{3,4}\s*[x×]\s*(\d{3,4})\b/
+    );
+
+    if (dimensions) {
+      rank = Math.max(rank, Number(dimensions[1]));
+      rank = Math.max(rank, Number(dimensions[2]));
+    }
+
+    const matches = metadata.match(
+      /\b(?:2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\b/g
+    ) || [];
+
+    for (const match of matches) {
+      rank = Math.max(rank, parseInt(match, 10));
+    }
+
+    if (/\b(?:4k|uhd)\b/.test(metadata)) {
+      rank = Math.max(rank, 2160);
+    }
+
+    return rank;
+  }
+
+  function sortStreamsByQuality(streamList) {
+    return streamList
+      .map((stream, index) => ({
+        stream,
+        index,
+        quality: streamQualityRank(stream)
+      }))
+      .sort((a, b) =>
+        (b.quality - a.quality) || (a.index - b.index)
+      )
+      .map(entry => entry.stream);
+  }
+
+  /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
+  function playSource(index) {
+    const source = streams[index];
+    if (!source || !source.url) return;
+
+    stopPlayback();
+
+    // Clear any pending native-video handlers from the previous source.
+    video.onloadedmetadata = null;
+
+    showStatus(`Connecting to ${source.name || 'selected stream'}…`);
+
+    const headers = source.headers && typeof source.headers === 'object'
+      ? source.headers
+      : {};
+
+    const hasHeaders = Object.keys(headers).length > 0;
+    const HlsLib = window.Hls;
+    const sourceType = String(source.type || 'auto').toLowerCase();
+
+    // DASH is accepted by the resolver but requires dash.js.
+    if (
+      sourceType === 'dash' ||
+      /\.mpd(?:$|[?#])/i.test(source.url)
+    ) {
+      showStatus(
+        'DASH source detected. It is accepted, but this player does not yet include a DASH playback engine.'
+      );
+      return;
+    }
+
+    const isHls =
+      sourceType === 'hls' ||
+      /\.m3u8(?:$|[?#])/i.test(source.url) ||
+      /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+
+    // Existing HLS.js playback path.
+    if (isHls) {
+      if (HlsLib && HlsLib.isSupported()) {
+        const config = {
+          enableWorker: true,
+          lowLatencyMode: true,
+          backBufferLength: 90,
+          liveSyncDurationCount: 3
+        };
+
+        if (hasHeaders) {
+          config.xhrSetup = (xhr) => {
+            for (const [key, value] of Object.entries(headers)) {
+              try {
+                xhr.setRequestHeader(key, String(value));
+              } catch (_) {}
+            }
+          };
+
+          config.fetchSetup = (context, init = {}) => {
+            const merged = new Headers(init.headers || {});
+
+            for (const [key, value] of Object.entries(headers)) {
+              try {
+                merged.set(key, String(value));
+              } catch (_) {}
+            }
+
+            return new Request(context.url, {
+              ...init,
+              headers: merged
+            });
+          };
+        }
+
+        const instance = new HlsLib(config);
+        hls = instance;
+
+        instance.on(HlsLib.Events.ERROR, (_event, data) => {
+          if (!data || !data.fatal || hls !== instance) return;
+
+          if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
+            showStatus(
+              'This HLS stream could not be reached. It may be offline, expired, or blocked by its CORS policy.'
+            );
+          } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
+            try {
+              instance.recoverMediaError();
+            } catch (_) {
+              showStatus('The video decoder could not recover this HLS stream.');
+            }
+          } else {
+            showStatus('This HLS source could not be played. Try another source.');
+
+            try {
+              instance.destroy();
+            } catch (_) {}
+
+            if (hls === instance) hls = null;
+          }
+        });
+
+        instance.on(HlsLib.Events.MEDIA_ATTACHED, () => {
+          instance.loadSource(source.url);
+        });
+
+        instance.on(HlsLib.Events.MANIFEST_PARSED, () => {
+          showStatus('HLS stream connected. Starting playback…');
+          video.play().catch(() => {});
+        });
+
+        instance.attachMedia(video);
+        return;
+      }
+
+      if (!hasHeaders &&
+          video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.dataset.errorMessage = 'The browser could not play this HLS source.';
+
+        video.onloadedmetadata = () => {
+          showStatus('HLS stream connected. Press Play if needed.');
+          video.play().catch(() => {});
+        };
+
+        video.src = source.url;
+        video.load();
+        return;
+      }
+
+      showStatus(
+        hasHeaders
+          ? 'This HLS source requires request headers unavailable to the native player.'
+          : 'HLS playback is not supported by this Chromium build.'
+      );
+
+      return;
+    }
+
+    // Direct MP4, WebM, OGG and unknown HTTP/HTTPS media URLs.
+    // Chromium will inspect the actual response content type.
+    if (hasHeaders) {
+      showStatus(
+        'This source requires custom request headers. Native browser video cannot attach those headers.'
+      );
+      return;
+    }
+
+    video.dataset.errorMessage =
+      'Chromium could not play this direct media URL. It may be expired, unsupported, or a webpage rather than a video stream.';
+
+    video.onloadedmetadata = () => {
+      showStatus('Direct media source loaded. Starting playback…');
+
+      video.play().catch(() => {
+        showStatus('The source loaded. Press Play to start playback.');
+      });
+    };
+
+    video.src = source.url;
+    video.load();
+  }
+
+
+  function receivePayload(payload) {
+    if (!payload || !Array.isArray(payload.streams)) {
+      showStatus('The player did not receive a valid stream list.');
+      return;
+    }
+
+    title.textContent = payload.title || 'Live game';
+    streams = sortStreamsByQuality(payload.streams);
+    sourceSelect.replaceChildren();
+    streams.forEach((stream, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = `${stream.resolution || 'Unknown'} · ${stream.name || `Stream ${index + 1}`}`;
+      sourceSelect.append(option);
+    });
+    sourceSelect.disabled = streams.length < 2;
+
+    // Sorted list puts the highest available quality first.
+    const initial = 0;
+    sourceSelect.value = String(initial);
+
+    if (payload.fullscreen) {
+      window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
+    }
+    playSource(initial);
+  }
+
+
+
+
+  sourceSelect.addEventListener('change', () => {
+    const index = Number(sourceSelect.value);
+    if (Number.isInteger(index)) playSource(index);
+  });
+  video.addEventListener('playing', hideStatus);
+  video.addEventListener('waiting', () => showStatus('Buffering live stream…'));
+  video.addEventListener('error', () => {
+    if (!hls) showStatus('The video element reported a playback error. Try another source.');
+  });
+
+  // Do not intercept the video's native fullscreen button. Chromium owns that
+  // control, which prevents the old top-right exit button/redirect loop.
+  document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('video-element-fullscreen', document.fullscreenElement === video);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  window.streamPlayer.onFullscreenChange(setFullscreen);
+  window.streamPlayer.onLoad(receivePayload);
+})();

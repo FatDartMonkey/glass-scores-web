@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' https: blob: http:; connect-src 'self' https: wss: blob: data: http:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
+  <title>Glass Scores Live Player</title>
+  <style>
+    :root { color-scheme: dark; font-family: Segoe UI, Inter, Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #050608; color: #f5f7fb; }
+    body { display: flex; flex-direction: column; }
+    .player-header { flex: 0 0 auto; min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 14px; background: #11151d; border-bottom: 1px solid rgba(255,255,255,.12); }
+    .brand { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .brand strong { font-size: 13px; letter-spacing: .02em; }
+    .brand span { color: #a8b1c1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    select, button { min-height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: #1b2230; color: #f5f7fb; padding: 0 10px; font: inherit; font-size: 12px; }
+    select { max-width: min(34vw, 260px); }
+    button { cursor: pointer; font-weight: 700; }
+    button:hover { background: #293449; }
+    .video-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+    video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    .status { position: absolute; left: 18px; bottom: 18px; max-width: min(640px, calc(100% - 36px)); padding: 10px 13px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: rgba(9,12,18,.82); color: #f5f7fb; font-size: 12px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
+    .status[hidden] { display: none; }
+    body.fullscreen .player-header { display: none; }
+    body.fullscreen .video-stage { width: 100vw; height: 100vh; }
+    body.fullscreen .status { bottom: 22px; }
+    @media (max-width: 620px) {
+      .player-header { flex-wrap: wrap; }
+      .controls { width: 100%; }
+      select { flex: 1 1 auto; max-width: none; }
+    }
+
+
+</style>
+</head>
+<body>
+  <header class="player-header">
+    <div class="brand">
+      <strong>Glass Scores · Live Player</strong>
+      <span id="gameTitle">Connecting to stream…</span>
+    </div>
+    <div class="controls">
+      <select id="sourceSelect" aria-label="Stream source" disabled>
+        <option>Loading sources…</option>
+      </select>
+      <button id="returnToScores" type="button">Back to Scores</button>
+
+
+    </div>
+  </header>
+  <main class="video-stage">
+    <video id="playerVideo" controls autoplay playsinline></video>
+    <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing live stream…</div>
+  </main>
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/web-stream-player.js"></script>
+  <script src="/stream-player.js"></script>
+</body>
+</html>

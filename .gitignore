@@ -1,0 +1,19 @@
+node_modules/
+server-data/
+.env
+.env.*
+!.env.example
+*.log
+# Glass Scores private configuration
+/sportsAddonConfig.json
+/server-data/
+**/sportsAddonConfig.json
+# Environment secrets
+# Dependencies and generated files
+dist/
+backup-*/
+# Local patch backups
+*.before-*
+*.bak
+*.backup
+backup*/

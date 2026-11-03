@@ -1,0 +1,1154 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+
+const MANIFEST_CACHE_MS = 5 * 60 * 1000;
+const CATALOG_CACHE_MS = 3 * 60 * 1000;
+const STREAM_CACHE_MS = 90 * 1000;
+const REQUEST_TIMEOUT_MS = 12000;
+const MAX_CANDIDATES_TO_TRY = 3;
+const RATE_LIMIT_BASE_MS = 60 * 1000;
+const RATE_LIMIT_MAX_MS = 15 * 60 * 1000;
+const cache = new Map();
+
+// Provider-wide cooldown: after HTTP 429, pause every addon lookup until
+// Retry-After (or a conservative fallback backoff) expires.
+let providerRateLimitUntil = 0;
+let providerRateLimitStreak = 0;
+
+const TEAM_ALIASES = {
+  NBA: {
+    ATL: ['Atlanta Hawks', 'Hawks'], BOS: ['Boston Celtics', 'Celtics'],
+    BKN: ['Brooklyn Nets', 'Nets'], CHA: ['Charlotte Hornets', 'Hornets'],
+    CHI: ['Chicago Bulls', 'Bulls'], CLE: ['Cleveland Cavaliers', 'Cavaliers'],
+    DAL: ['Dallas Mavericks', 'Mavericks'], DEN: ['Denver Nuggets', 'Nuggets'],
+    DET: ['Detroit Pistons', 'Pistons'], GS: ['Golden State Warriors', 'Warriors'],
+    GSW: ['Golden State Warriors', 'Warriors'], HOU: ['Houston Rockets', 'Rockets'],
+    IND: ['Indiana Pacers', 'Pacers'], LAC: ['LA Clippers', 'Los Angeles Clippers', 'Clippers'],
+    LAL: ['Los Angeles Lakers', 'Lakers'], MEM: ['Memphis Grizzlies', 'Grizzlies'],
+    MIA: ['Miami Heat', 'Heat'], MIL: ['Milwaukee Bucks', 'Bucks'],
+    MIN: ['Minnesota Timberwolves', 'Timberwolves'], NO: ['New Orleans Pelicans', 'Pelicans'],
+    NY: ['New York Knicks', 'Knicks'], NYK: ['New York Knicks', 'Knicks'],
+    OKC: ['Oklahoma City Thunder', 'Thunder'], ORL: ['Orlando Magic', 'Magic'],
+    PHI: ['Philadelphia 76ers', '76ers', 'Sixers'], PHX: ['Phoenix Suns', 'Suns'],
+    POR: ['Portland Trail Blazers', 'Trail Blazers', 'Blazers'], SAC: ['Sacramento Kings', 'Kings'],
+    SA: ['San Antonio Spurs', 'Spurs'], SAS: ['San Antonio Spurs', 'Spurs'],
+    TOR: ['Toronto Raptors', 'Raptors'], UTA: ['Utah Jazz', 'Jazz'], UTAH: ['Utah Jazz', 'Jazz'],
+    WSH: ['Washington Wizards', 'Wizards'], WAS: ['Washington Wizards', 'Wizards']
+  },
+  NFL: {
+    ARI: ['Arizona Cardinals', 'Cardinals'], ATL: ['Atlanta Falcons', 'Falcons'],
+    BAL: ['Baltimore Ravens', 'Ravens'], BUF: ['Buffalo Bills', 'Bills'],
+    CAR: ['Carolina Panthers', 'Panthers'], CHI: ['Chicago Bears', 'Bears'],
+    CIN: ['Cincinnati Bengals', 'Bengals'], CLE: ['Cleveland Browns', 'Browns'],
+    DAL: ['Dallas Cowboys', 'Cowboys'], DEN: ['Denver Broncos', 'Broncos'],
+    DET: ['Detroit Lions', 'Lions'], GB: ['Green Bay Packers', 'Packers'],
+    HOU: ['Houston Texans', 'Texans'], IND: ['Indianapolis Colts', 'Colts'],
+    JAX: ['Jacksonville Jaguars', 'Jaguars'], KC: ['Kansas City Chiefs', 'Chiefs'],
+    LV: ['Las Vegas Raiders', 'Raiders'], LAC: ['Los Angeles Chargers', 'Chargers'],
+    LAR: ['Los Angeles Rams', 'Rams'], MIA: ['Miami Dolphins', 'Dolphins'],
+    MIN: ['Minnesota Vikings', 'Vikings'], NE: ['New England Patriots', 'Patriots'],
+    NO: ['New Orleans Saints', 'Saints'], NYG: ['New York Giants', 'Giants'],
+    NYJ: ['New York Jets', 'Jets'], PHI: ['Philadelphia Eagles', 'Eagles'],
+    PIT: ['Pittsburgh Steelers', 'Steelers'], SF: ['San Francisco 49ers', '49ers', 'Niners'],
+    SEA: ['Seattle Seahawks', 'Seahawks'], TB: ['Tampa Bay Buccaneers', 'Buccaneers', 'Bucs'],
+    TEN: ['Tennessee Titans', 'Titans'], WSH: ['Washington Commanders', 'Commanders'],
+    WAS: ['Washington Commanders', 'Commanders']
+  }
+};
+
+function normalizeGame(input) {
+  if (!input || typeof input !== 'object') throw new TypeError('A game object is required.');
+
+  const league = String(input.league || '').toUpperCase();
+  const eventId = String(input.id || input.eventId || '').trim();
+  const date = String(input.date || '').slice(0, 10);
+  const away = normalizeTeam(input.away);
+  const home = normalizeTeam(input.home);
+  const state = String(input.state || '').toLowerCase();
+
+  if (!['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(league)) throw new TypeError('This sport is not supported by the Sports Streams resolver.');
+  if (!eventId) throw new TypeError('The ESPN event ID is missing.');
+  if (!(away.fullName || away.name || away.abbr) || !(home.fullName || home.name || home.abbr)) throw new TypeError('Both competitor names are required.');
+
+  return { league, eventId, date, state, name: String(input.name || input.eventName || '').trim(), away, home };
+}
+
+function normalizeTeam(team) {
+  team = team && typeof team === 'object' ? team : {};
+  return {
+    abbr: String(team.abbr || team.abbreviation || '').trim().toUpperCase(),
+    name: String(team.name || team.shortName || '').trim(),
+    fullName: String(team.fullName || team.displayName || team.name || '').trim()
+  };
+}
+
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function teamAliases(team, league) {
+  const configured = (TEAM_ALIASES[league] && TEAM_ALIASES[league][team.abbr]) || [];
+  return [...new Set([team.fullName, team.name, ...configured, team.abbr]
+    .map(normalizeText)
+    .filter((value) => value && (value.length >= 3 || value === team.abbr.toLowerCase())))]
+    .sort((a, b) => b.length - a.length);
+}
+
+function hasAlias(text, alias, abbr) {
+  if (!alias) return false;
+  // Very short abbreviations must match as whole words, never as substrings.
+  if (abbr && alias === abbr.toLowerCase()) {
+    const parts = text.split(' ');
+    return parts.includes(alias);
+  }
+  return (` ${text} `).includes(` ${alias} `);
+}
+
+function candidateText(meta) {
+  const values = [meta.id, meta.name, meta.title, meta.description, meta.releaseInfo, meta.year];
+  if (Array.isArray(meta.genres)) values.push(meta.genres.join(' '));
+  if (Array.isArray(meta.videos)) {
+    for (const video of meta.videos) values.push(video && (video.title || video.name || video.id));
+  }
+  return normalizeText(values.filter(Boolean).join(' '));
+}
+
+function matchCandidate(meta, game, catalogId, catalogPriority) {
+  const text = candidateText(meta);
+  const awayAliases = teamAliases(game.away, game.league);
+  const homeAliases = teamAliases(game.home, game.league);
+  const awayMatched = awayAliases.some((alias) => hasAlias(text, alias, game.away.abbr));
+  const homeMatched = homeAliases.some((alias) => hasAlias(text, alias, game.home.abbr));
+  if (game.league === 'UFC') {
+    // Fight streams are usually catalogued by the event card rather than each
+    // individual bout. Accept a specific ESPN event title as an alternate
+    // match, while avoiding generic labels such as just "UFC Fight Night".
+    const eventAlias = normalizeText(game.name);
+    const eventWords = eventAlias.split(' ').filter(Boolean).length;
+    const specificEventMatch = eventAlias.length >= 12 && (eventWords >= 4 || /\d/.test(eventAlias)) && hasAlias(text, eventAlias);
+    if (!(awayMatched && homeMatched) && !specificEventMatch) return null;
+  } else if (!awayMatched || !homeMatched) {
+    return null;
+  }
+
+  let score = 100 + catalogPriority;
+  if (game.state === 'in' && catalogId === 'sports_live') score += 30;
+  if (game.state !== 'in' && catalogId === 'sports_today') score += 20;
+
+  const compactDate = game.date.replace(/-/g, '');
+  if (compactDate.length === 8 && text.includes(compactDate)) score += 25;
+
+  return { meta, score, catalogId };
+}
+
+function safeManifestUrl(value) {
+  let url;
+  try { url = new URL(String(value || '')); } catch (_) {
+    throw new TypeError('The Sports Streams manifest URL is invalid.');
+  }
+  if (url.protocol !== 'https:') throw new TypeError('The Sports Streams manifest must use HTTPS.');
+  const host = url.hostname.toLowerCase();
+  if (host !== 'highfly.to' && !host.endsWith('.highfly.to')) {
+    throw new TypeError('The manifest host is not a supported Sports Streams host.');
+  }
+  if (!url.pathname.toLowerCase().endsWith('/manifest.json')) {
+    throw new TypeError('The configured addon URL must end with /manifest.json.');
+  }
+  if (url.username || url.password) throw new TypeError('Credentials must not be embedded in the manifest URL.');
+  return url;
+}
+
+function addonBase(manifestUrl) {
+  const url = safeManifestUrl(manifestUrl);
+  const basePath = url.pathname.replace(/\/manifest\.json$/i, '').replace(/\/$/, '');
+  return { origin: url.origin, basePath };
+}
+
+function apiUrl(base, resource, type, id) {
+  const safeId = encodeURIComponent(String(id));
+  return `${base.origin}${base.basePath}/${resource}/${encodeURIComponent(type)}/${safeId}.json`;
+}
+
+function isRateLimitText(value) {
+  return /\b(rate[\s-]?limit(?:ed)?|too many requests|http\s*429|quota exceeded)\b/i
+    .test(String(value || ''));
+}
+
+function rateLimitMessage(retryAt = providerRateLimitUntil) {
+  const seconds = Math.max(1, Math.ceil((Number(retryAt || 0) - Date.now()) / 1000));
+  const minutes = Math.ceil(seconds / 60);
+  const duration = seconds >= 60
+    ? `${minutes} minute${minutes === 1 ? '' : 's'}`
+    : `${seconds} second${seconds === 1 ? '' : 's'}`;
+  return `Sports Streams rate limit reached. Please wait about ${duration} before trying again.`;
+}
+
+function makeRateLimitError(retryAt = providerRateLimitUntil) {
+  const error = new Error(rateLimitMessage(retryAt));
+  error.code = 'RATE_LIMITED';
+  error.status = 429;
+  error.retryAt = Number(retryAt || providerRateLimitUntil || (Date.now() + RATE_LIMIT_BASE_MS));
+  return error;
+}
+
+function retryAfterMilliseconds(response) {
+  const raw = response && response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('retry-after')
+    : '';
+  if (!raw) return 0;
+
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.max(1000, seconds * 1000);
+
+  const date = Date.parse(raw);
+  return Number.isFinite(date) ? Math.max(1000, date - Date.now()) : 0;
+}
+
+function activateRateLimit(response) {
+  providerRateLimitStreak += 1;
+  const serverDelay = retryAfterMilliseconds(response);
+  const fallbackDelay = Math.min(
+    RATE_LIMIT_MAX_MS,
+    RATE_LIMIT_BASE_MS * (2 ** Math.max(0, providerRateLimitStreak - 1))
+  );
+  providerRateLimitUntil = Math.max(providerRateLimitUntil, Date.now() + (serverDelay || fallbackDelay));
+  return makeRateLimitError(providerRateLimitUntil);
+}
+
+function assertProviderAvailable() {
+  if (Date.now() < providerRateLimitUntil) {
+    throw makeRateLimitError(providerRateLimitUntil);
+  }
+}
+
+function payloadHasRateLimitMessage(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+
+  const values = [
+    payload.error,
+    payload.message,
+    payload.detail,
+    payload.statusText
+  ];
+
+  const rows = Array.isArray(payload.streams)
+    ? payload.streams
+    : Array.isArray(payload.results) ? payload.results : [];
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    values.push(row.error, row.message, row.name, row.title, row.description, row.label);
+  }
+
+  return values.some((value) => {
+    if (typeof value === 'string') return isRateLimitText(value);
+    if (value && typeof value === 'object') {
+      return isRateLimitText(value.message || value.description || value.code);
+    }
+    return false;
+  });
+}
+
+async function fetchJson(url, fetchImpl) {
+  assertProviderAvailable();
+
+  const fetcher = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  if (typeof fetcher !== 'function') throw new Error('This Electron/Node runtime does not provide fetch().');
+
+  const response = await fetcher(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+
+  if (response && response.status === 429) {
+    throw activateRateLimit(response);
+  }
+
+  if (!response || !response.ok) {
+    const status = response && response.status ? ` (HTTP ${response.status})` : '';
+    const error = new Error(`Sports Streams request failed${status}.`);
+    error.status = response && response.status || 0;
+    throw error;
+  }
+
+  const payload = await response.json();
+  if (payloadHasRateLimitMessage(payload)) {
+    throw activateRateLimit(null);
+  }
+
+  providerRateLimitStreak = 0;
+  return payload;
+}
+
+async function fetchCachedJson(url, fetchImpl, ttlMs) {
+  const existing = cache.get(url);
+  if (existing && existing.expiresAt > Date.now()) return existing.promise;
+
+  const promise = fetchJson(url, fetchImpl);
+  cache.set(url, { expiresAt: Date.now() + ttlMs, promise });
+  try {
+    return await promise;
+  } catch (error) {
+    cache.delete(url);
+    throw error;
+  }
+}
+
+async function ensureStreamConfig(configPath, defaultManifestUrl) {
+  if (!configPath) throw new TypeError('The Sports Streams config path is required.');
+  const initial = {
+    manifestUrl: String(defaultManifestUrl || '').trim(),
+    note: 'Keep this file private. The manifest URL contains your personal addon configuration.'
+  };
+  await fs.mkdir(require('node:path').dirname(configPath), { recursive: true });
+  try {
+    await fs.access(configPath);
+  } catch (_) {
+    await fs.writeFile(configPath, JSON.stringify(initial, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' })
+      .catch((error) => { if (error.code !== 'EEXIST') throw error; });
+  }
+  return configPath;
+}
+
+async function loadManifestUrl(configPath, defaultManifestUrl) {
+  await ensureStreamConfig(configPath, defaultManifestUrl);
+  let config;
+  try {
+    config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+  } catch (_) {
+    throw new Error(`The Sports Streams configuration file is invalid JSON: ${configPath}`);
+  }
+  const manifestUrl = String(config.manifestUrl || defaultManifestUrl || '').trim();
+  if (!manifestUrl) throw new Error(`Add your Sports Streams manifest URL to ${configPath}.`);
+  return manifestUrl;
+}
+
+function preferredCatalogs(manifest, league) {
+  const sportCatalog = {
+    NBA: 'sports_basketball', CBB: 'sports_basketball',
+    NFL: 'sports_american_football', CFB: 'sports_american_football',
+    MLB: 'sports_baseball', SOCCER: 'sports_football', UFC: 'sports_fight'
+  }[league];
+  const ids = ['sports_live', 'sports_today', sportCatalog].filter(Boolean);
+  const catalogList = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+  const selected = ids.map((id) => catalogList.find((item) =>
+    item && item.type === 'sport' && item.id === id
+  )).filter(Boolean);
+  return selected.map((item, index) => ({ ...item, priority: ids.length - index }));
+}
+
+function extractMetas(payload) {
+  if (Array.isArray(payload && payload.metas)) return payload.metas;
+  if (Array.isArray(payload && payload.items)) return payload.items;
+  if (Array.isArray(payload && payload.results)) return payload.results;
+  return [];
+}
+
+async function fetchCatalog(base, catalog, fetchImpl, search) {
+  const url = new URL(apiUrl(base, 'catalog', catalog.type || 'sport', catalog.id));
+  url.searchParams.set('skip', '0');
+  if (search) url.searchParams.set('search', search);
+  const payload = await fetchCachedJson(url.toString(), fetchImpl, CATALOG_CACHE_MS);
+  return extractMetas(payload).filter((meta) => meta && meta.id);
+}
+
+function sourceHeaders(stream) {
+  const hints = stream && stream.behaviorHints && stream.behaviorHints.proxyHeaders;
+  const raw = (hints && hints.request) || stream.headers || stream.requestHeaders || {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result = {};
+  for (const [key, value] of Object.entries(raw).slice(0, 24)) {
+    if (typeof value !== 'string' || value.length > 2048) continue;
+    if (/^(host|content-length|origin|referer|cookie|connection|user-agent|accept-encoding|sec-|access-control-)/i.test(key)) continue;
+    if (!/^[a-z0-9-]{1,80}$/i.test(key)) continue;
+    result[key] = value;
+  }
+  return result;
+}
+
+function validateHlsUrl(value) {
+  let url;
+  try { url = new URL(String(value || '')); } catch (_) {
+    throw new TypeError('The stream URL is invalid.');
+  }
+  if (url.protocol !== 'https:') throw new TypeError('Only HTTPS HLS streams can be played.');
+  if (url.username || url.password) throw new TypeError('The stream URL must not contain embedded credentials.');
+  if (!url.pathname.toLowerCase().replace(/\/$/, '').endsWith('.m3u8')) {
+    throw new TypeError('This source is not a direct HLS .m3u8 playlist.');
+  }
+  return url.toString();
+}
+
+function normalizeResolution(value) {
+  if (value == null || value === '') return '';
+  const text = String(value).trim().toLowerCase();
+  const match = text.match(/(?:^|\b)(2160|1440|1080|720|576|540|480|360|240)p?(?:\b|$)/);
+  if (match) return `${match[1]}p`;
+  const dimensions = text.match(/(?:^|\b)(\d{3,4})\s*[x×]\s*(\d{3,4})(?:\b|$)/);
+  if (dimensions) return `${dimensions[2]}p`;
+  if (/4k|uhd/.test(text)) return '2160p';
+  if (/full[ -]?hd|fhd/.test(text)) return '1080p';
+  if (/hd/.test(text)) return '720p+';
+  if (/sd/.test(text)) return 'SD';
+  return '';
+}
+
+function inferStreamResolution(item, name, url) {
+  const explicit = [
+    item && item.resolution,
+    item && item.quality,
+    item && item.videoQuality,
+    item && item.video_resolution,
+    item && item.height,
+    item && item.videoHeight,
+    item && item.width && item.height ? `${item.width}x${item.height}` : ''
+  ];
+  for (const value of explicit) {
+    const resolution = normalizeResolution(value);
+    if (resolution) return resolution;
+  }
+
+  const text = [
+    name,
+    item && item.title,
+    item && item.description,
+    item && item.label,
+    url
+  ].filter(Boolean).join(' ');
+  return normalizeResolution(text) || 'Unknown';
+}
+
+function validateDirectMediaUrl(value) {
+  let url;
+
+  try {
+    url = new URL(String(value || ''));
+  } catch (_) {
+    throw new TypeError('Invalid direct stream URL.');
+  }
+
+  if (!['https:', 'http:'].includes(url.protocol)) {
+    throw new TypeError('Only HTTP and HTTPS media URLs are accepted.');
+  }
+
+  if (url.username || url.password) {
+    throw new TypeError('Embedded URL credentials are not accepted.');
+  }
+
+  return url;
+}
+
+function inferDirectStreamType(item, url, mimeType) {
+  const hint = [
+    item && item.type,
+    item && item.mimeType,
+    item && item.mime,
+    item && item.format,
+    item && item.container
+  ].filter(Boolean).join(' ').toLowerCase();
+
+  const pathname = url.pathname.toLowerCase();
+
+  if (
+    /\.m3u8$/i.test(pathname) ||
+    /mpegurl|application\/x-mpegurl|\bhls\b/i.test(hint)
+  ) return 'hls';
+
+  if (
+    /\.mpd$/i.test(pathname) ||
+    /dash|dash\+xml/i.test(hint)
+  ) return 'dash';
+
+  if (
+    /\.(mp4|m4v|mov|webm|ogv|ogg)$/i.test(pathname) ||
+    /^video\/(mp4|webm|ogg)/i.test(mimeType || '')
+  ) return 'file';
+
+  return 'auto';
+}
+
+// Temporary compatibility mode.
+// Preserve HLS support while accepting other direct media URLs.
+function isPremiumStream(item) {
+  if (!item || typeof item !== 'object') return false;
+
+  // Providers may expose premium/locked status explicitly.
+  const explicitFlags = [
+    item.premium,
+    item.isPremium,
+    item.locked,
+    item.isLocked,
+    item.requiresSubscription,
+    item.subscriptionRequired,
+    item.requiresPremium,
+    item.paywalled,
+    item.isPaywalled
+  ];
+
+  if (explicitFlags.some((value) => value === true)) {
+    return true;
+  }
+
+  // Some providers expose the restriction only through display text,
+  // such as "🔒 Leaf (Strong)".
+  const text = [
+    item.name,
+    item.title,
+    item.description,
+    item.label,
+    item.badge,
+    item.type
+  ]
+    .filter((value) => value != null)
+    .map((value) => String(value))
+    .join(' ')
+    .toLowerCase();
+
+  const premiumMarkers = [
+    '🔒',
+    '🔐',
+    'premium',
+    'subscription',
+    'subscriber',
+    'paywall',
+    'paywalled',
+    'paid',
+    'members only',
+    'member only',
+    'vip',
+    'locked',
+    'requires subscription',
+    'requires a subscription'
+  ];
+
+  return premiumMarkers.some((marker) => text.includes(marker));
+}
+function hlsSourcesFrom(streamPayload) {
+  const rawStreams = Array.isArray(streamPayload && streamPayload.streams)
+    ? streamPayload.streams
+    : Array.isArray(streamPayload && streamPayload.results)
+      ? streamPayload.results
+      : [];
+
+  const accepted = [];
+
+  for (const rawItem of rawStreams) {
+    const item = rawItem && typeof rawItem === 'object'
+      ? rawItem
+      : { url: rawItem };
+
+        // Ignore premium/locked sources.
+    // They must not count as playable free streams.
+    if (isPremiumStream(item)) continue;
+
+    const providerLabel = [
+      item.name,
+      item.title,
+      item.description,
+      item.label,
+      item.error,
+      item.message
+    ].filter(Boolean).join(' ');
+
+    // Some addons put a rate-limit response into the stream list as if it
+    // were a playable source. Convert that placeholder into a real cooldown.
+    if (isRateLimitText(providerLabel)) {
+      throw activateRateLimit(null);
+    }
+
+const candidateUrl =
+      item.url ||
+      item.hlsUrl ||
+      item.streamUrl ||
+      item.externalUrl;
+
+    if (typeof candidateUrl !== 'string' || !candidateUrl.trim()) continue;
+
+    try {
+      const parsedUrl = validateDirectMediaUrl(candidateUrl);
+      const url = parsedUrl.toString();
+
+      const mimeCandidate = String(
+        item.mimeType || item.mime || ''
+      ).trim().toLowerCase();
+
+      const mimeType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeCandidate)
+        ? mimeCandidate
+        : '';
+
+      const type = inferDirectStreamType(item, parsedUrl, mimeType);
+
+      const name = String(
+        item.name ||
+        item.title ||
+        item.description ||
+        `Stream ${accepted.length + 1}`
+      ).slice(0, 140);
+
+      accepted.push({
+        url,
+        type,
+        mimeType,
+        name,
+        resolution: inferStreamResolution(item, name, url),
+        description: String(item.description || item.title || '').slice(0, 240),
+        headers: sourceHeaders(item)
+      });
+    } catch (_) {
+      // Invalid URLs and unsafe protocols remain excluded.
+    }
+  }
+
+  return accepted;
+}
+
+async function resolveAnyLiveCatalogStreams(manifest, base, options, configPath) {
+  const catalogList = Array.isArray(manifest && manifest.catalogs)
+    ? manifest.catalogs
+    : [];
+
+  const liveCatalogs = catalogList
+    .filter((catalog) => {
+      if (!catalog || (catalog.type && catalog.type !== 'sport')) return false;
+
+      const identity = `${catalog.id || ''} ${catalog.name || ''} ${catalog.title || ''}`;
+      return /(^|[^a-z0-9])live([^a-z0-9]|$)/i.test(identity);
+    })
+    .sort((a, b) => {
+      if (a.id === 'sports_live') return -1;
+      if (b.id === 'sports_live') return 1;
+      return 0;
+    });
+
+  if (!liveCatalogs.length) {
+    return {
+      ok: true,
+      testMode: true,
+      streams: [],
+      liveEvents: [],
+      liveEventCount: 0,
+      message: 'The addon manifest does not expose a live sports catalog.',
+      configPath
+    };
+  }
+
+  const candidates = [];
+  const seen = new Set();
+  const catalogErrors = [];
+
+  // Query catalogs sequentially. This avoids a parallel request burst.
+  for (const catalog of liveCatalogs) {
+    try {
+      const metas = await fetchCatalog(base, catalog, options.fetchImpl);
+      for (const meta of metas) {
+        const id = String(meta && meta.id || '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        candidates.push({ meta, catalog });
+      }
+    } catch (error) {
+      if (error && error.code === 'RATE_LIMITED') throw error;
+      catalogErrors.push(
+        `${catalog.name || catalog.id}: ${String(error && error.message || error || 'Catalog request failed')}`
+      );
+    }
+  }
+
+  // Diagnostic catalog scans run one stream request at a time and stop
+  // immediately if the provider rate-limits the app.
+  const events = new Array(candidates.length);
+  let rateLimited = false;
+  let rateLimitRetryAt = 0;
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    const meta = candidate.meta;
+    const title = String(
+      meta.name || meta.title || meta.description || meta.id
+    ).slice(0, 160);
+
+    const event = {
+      id: String(meta.id),
+      title,
+      catalogId: candidate.catalog.id,
+      description: String(meta.description || '').slice(0, 240),
+      streamCount: null,
+      hlsCount: 0,
+      streams: [],
+      error: ''
+    };
+
+    try {
+      const payload = await fetchCachedJson(
+        apiUrl(base, 'stream', candidate.catalog.type || 'sport', meta.id),
+        options.fetchImpl,
+        STREAM_CACHE_MS
+      );
+
+      const rawStreams = Array.isArray(payload && payload.streams)
+        ? payload.streams
+        : Array.isArray(payload && payload.results)
+          ? payload.results
+          : [];
+
+      const playableStreams = hlsSourcesFrom(payload)
+        .slice(0, 12)
+        .map((stream) => ({
+          ...stream,
+          name: `${title} · ${stream.name || 'Stream'}`.slice(0, 160),
+          eventTitle: title,
+          eventId: String(meta.id),
+          catalogId: candidate.catalog.id
+        }));
+
+      event.streamCount = rawStreams.length;
+      event.hlsCount = playableStreams.length;
+      event.streams = playableStreams;
+    } catch (error) {
+      event.error = String(error && error.message || error || 'Could not check this event.');
+      events[index] = event;
+
+      if (error && error.code === 'RATE_LIMITED') {
+        rateLimited = true;
+        rateLimitRetryAt = Number(error.retryAt || providerRateLimitUntil);
+
+        for (let remaining = index + 1; remaining < candidates.length; remaining += 1) {
+          const skipped = candidates[remaining];
+          events[remaining] = {
+            id: String(skipped.meta.id),
+            title: String(skipped.meta.name || skipped.meta.title || skipped.meta.description || skipped.meta.id).slice(0, 160),
+            catalogId: skipped.catalog.id,
+            description: String(skipped.meta.description || '').slice(0, 240),
+            streamCount: null,
+            hlsCount: 0,
+            streams: [],
+            error: 'Not checked because the provider rate limit was reached.'
+          };
+        }
+        break;
+      }
+    }
+
+    events[index] = event;
+  }
+
+  return {
+    ok: true,
+    provider: 'Sports Streams',
+    title: 'Sports Streams Live Catalog Test',
+    eventId: 'live-catalog-test',
+    streams: [],
+    testMode: true,
+    liveEventCount: events.length,
+    liveEvents: events,
+    catalogErrors,
+    rateLimited,
+    retryAt: rateLimited ? rateLimitRetryAt : 0,
+    message: events.length
+      ? ''
+      : catalogErrors.length
+        ? `Could not load the live catalog: ${catalogErrors.join(' | ')}`
+        : 'No events were returned by the live catalog.',
+    configPath
+  };
+}
+
+async function resolveCatalogSearchStream(query, options = {}) {
+  const configPath = options.configPath;
+  const normalizedQuery = normalizeText(query);
+
+  if (normalizedQuery !== 'nfl redzone' && normalizedQuery !== 'redzone') {
+    return {
+      ok: false,
+      reason: 'INVALID_CATALOG_SEARCH',
+      message: 'This catalog search is not supported.',
+      configPath
+    };
+  }
+
+  try {
+    const manifestUrl = await loadManifestUrl(
+      configPath,
+      options.defaultManifestUrl
+    );
+
+    const base = addonBase(manifestUrl);
+    const manifest = await fetchCachedJson(
+      manifestUrl,
+      options.fetchImpl,
+      MANIFEST_CACHE_MS
+    );
+
+    const resources = Array.isArray(manifest.resources) ? manifest.resources : [];
+    const hasCatalog = resources.some((resource) =>
+      resource === 'catalog' || (resource && resource.name === 'catalog')
+    );
+    const hasStreams = resources.some((resource) =>
+      resource === 'stream' || (resource && resource.name === 'stream')
+    );
+
+    if (!hasCatalog || !hasStreams) {
+      return {
+        ok: false,
+        reason: 'ADDON_UNSUPPORTED',
+        message: 'The configured addon does not expose both catalog and stream resources.',
+        configPath
+      };
+    }
+
+    const allCatalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+
+    // RedZone can be listed under a generic sports catalog name.
+    // Search every sports catalog rather than guessing its category.
+    const preferredIds = ['sports_live', 'sports_today', 'sports_american_football'];
+    const catalogs = preferredIds
+      .map((id) => allCatalogs.find((catalog) =>
+        catalog && catalog.type === 'sport' && catalog.id === id
+      ))
+      .filter(Boolean);
+
+    if (!catalogs.length) {
+      return {
+        ok: false,
+        reason: 'CATALOG_MISSING',
+        message: 'No sports catalogs were listed by the configured addon.',
+        configPath
+      };
+    }
+    const searchTerms = ['NFL RedZone', 'RedZone'];
+    const candidates = [];
+    const seen = new Set();
+
+    // Search a small relevant catalog set sequentially, not every catalog
+    // and term in a parallel burst.
+    for (const catalog of catalogs) {
+      for (const term of searchTerms) {
+        const metas = await fetchCatalog(base, catalog, options.fetchImpl, term);
+        for (const meta of metas) {
+          const id = String(meta && meta.id || '');
+          if (!id) continue;
+
+          const text = normalizeText([
+            meta.id,
+            meta.name,
+            meta.title,
+            meta.description
+          ].filter(Boolean).join(' '));
+
+          const isRedZone = text.includes('redzone') || text.includes('red zone');
+          if (!isRedZone) continue;
+
+          const key = `${catalog.id}:${id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          candidates.push({
+            meta,
+            catalog,
+            score: text.includes('nfl') ? 20 : 10
+          });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    candidates.splice(2);
+
+    if (!candidates.length) {
+      return {
+        ok: false,
+        reason: 'NO_EVENT_MATCH',
+        message: 'Your Sports Streams catalog did not return an NFL RedZone listing. The official NFL+ option is available separately.',
+        configPath
+      };
+    }
+
+    let providerSourcesFound = 0;
+
+    for (const candidate of candidates) {
+      try {
+        const payload = await fetchCachedJson(
+          apiUrl(
+            base,
+            'stream',
+            candidate.catalog.type || 'sport',
+            candidate.meta.id
+          ),
+          options.fetchImpl,
+          STREAM_CACHE_MS
+        );
+
+        const rawStreams = Array.isArray(payload && payload.streams)
+          ? payload.streams
+          : Array.isArray(payload && payload.results)
+            ? payload.results
+            : [];
+
+        providerSourcesFound += rawStreams.length;
+
+        const streams = hlsSourcesFrom(payload)
+          .slice(0, 12)
+          .map((stream) => ({
+            ...stream,
+            name: `NFL RedZone · ${stream.name || 'Stream'}`,
+            eventTitle: 'NFL RedZone',
+            eventId: String(candidate.meta.id),
+            catalogId: candidate.catalog.id
+          }));
+
+        if (streams.length) {
+          return {
+            ok: true,
+            provider: 'Sports Streams',
+            title: 'NFL RedZone',
+            eventId: String(candidate.meta.id),
+            streams,
+            configPath
+          };
+        }
+      } catch (error) {
+        // A provider rate limit is global: stop immediately and surface it.
+        if (error && error.code === 'RATE_LIMITED') throw error;
+        // Other failures may continue to the next bounded candidate.
+      }
+    }
+
+    return {
+      ok: false,
+      reason: providerSourcesFound ? 'NO_DIRECT_STREAMS' : 'NO_STREAMS',
+      message: providerSourcesFound
+        ? 'The addon returned RedZone entries, but none contained a supported direct stream URL.'
+        : 'The addon listed NFL RedZone but did not return stream sources.',
+      configPath
+    };
+  } catch (error) {
+    return resolverErrorResult(
+      error,
+      configPath,
+      'Could not search the Sports Streams catalog.'
+    );
+  }
+}
+function resolverErrorResult(error, configPath, fallbackMessage) {
+  if (error && error.code === 'RATE_LIMITED') {
+    return {
+      ok: false,
+      reason: 'RATE_LIMITED',
+      message: rateLimitMessage(error.retryAt),
+      retryAt: Number(error.retryAt || providerRateLimitUntil),
+      configPath
+    };
+  }
+  return {
+    ok: false,
+    reason: 'ADDON_REQUEST_FAILED',
+    message: String(error && error.message || error || fallbackMessage),
+    configPath
+  };
+}
+
+async function resolveStream(gameInput, options = {}) {
+  if (
+    gameInput &&
+    typeof gameInput === 'object' &&
+    String(gameInput.catalogSearch || '') === 'NFL RedZone'
+  ) {
+    return resolveCatalogSearchStream('NFL RedZone', options);
+  }
+
+  if (gameInput && gameInput.testCatalog === true) {
+    const configPath = options.configPath;
+
+    try {
+      const manifestUrl = await loadManifestUrl(
+        configPath,
+        options.defaultManifestUrl
+      );
+      const base = addonBase(manifestUrl);
+      const manifest = await fetchCachedJson(
+        manifestUrl,
+        options.fetchImpl,
+        MANIFEST_CACHE_MS
+      );
+
+      const resources = Array.isArray(manifest.resources) ? manifest.resources : [];
+      const hasCatalog = resources.some((resource) =>
+        resource === 'catalog' || (resource && resource.name === 'catalog')
+      );
+      const hasStreams = resources.some((resource) =>
+        resource === 'stream' || (resource && resource.name === 'stream')
+      );
+
+      if (!hasCatalog || !hasStreams) {
+        return {
+          ok: false,
+          reason: 'ADDON_UNSUPPORTED',
+          message: 'This addon manifest does not expose both catalog and stream resources.',
+          configPath
+        };
+      }
+
+      return await resolveAnyLiveCatalogStreams(
+        manifest,
+        base,
+        options,
+        configPath
+      );
+    } catch (error) {
+      return resolverErrorResult(
+        error,
+        configPath,
+        'Could not contact the Sports Streams addon.'
+      );
+    }
+  }
+  let game;
+  try { game = normalizeGame(gameInput); } catch (error) {
+    return { ok: false, reason: 'INVALID_GAME', message: error.message };
+  }
+
+  if (game.state === 'post' && options.allowAnyLiveFallback !== true) {
+    return { ok: false, reason: 'GAME_FINISHED', message: 'This game has finished. Live streams are only checked for upcoming or in-progress games.' };
+  }
+
+  const configPath = options.configPath;
+  try {
+    const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
+    const base = addonBase(manifestUrl);
+    const manifest = await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
+
+    const resources = Array.isArray(manifest.resources) ? manifest.resources : [];
+    const hasCatalog = resources.some((resource) => resource === 'catalog' || (resource && resource.name === 'catalog'));
+    const hasStreams = resources.some((resource) => resource === 'stream' || (resource && resource.name === 'stream'));
+    if (!hasCatalog || !hasStreams) {
+      return { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'This addon manifest does not expose both catalog and stream resources.' };
+    }
+    // TEMPORARY TEST MODE: scan the general live catalog instead of
+    // requiring the event to match one of the ESPN-supported leagues.
+    if (options.allowAnyLiveFallback === true) {
+      return await resolveAnyLiveCatalogStreams(manifest, base, options, configPath);
+    }
+
+    const catalogs = preferredCatalogs(manifest, game.league);
+    if (!catalogs.length) {
+      return { ok: false, reason: 'CATALOG_MISSING', message: `The addon manifest does not list the ${game.league} catalog. Check its sport filters.`, configPath };
+    }
+
+    const candidateMap = new Map();
+
+    // Query catalog endpoints one at a time. A 429 stops the remaining work.
+    for (const catalog of catalogs) {
+      try {
+        const metas = await fetchCatalog(base, catalog, options.fetchImpl);
+        for (const meta of metas) {
+          const match = matchCandidate(meta, game, catalog.id, catalog.priority);
+          if (!match) continue;
+          const prior = candidateMap.get(String(meta.id));
+          if (!prior || match.score > prior.score) {
+            candidateMap.set(String(meta.id), match);
+          }
+        }
+      } catch (error) {
+        if (error && error.code === 'RATE_LIMITED') throw error;
+      }
+    }
+
+    // Use the optional Stremio catalog search parameter when an unfiltered
+    // catalog page did not contain a clear team-name match.
+    if (!candidateMap.size) {
+      const searchTerms = [...new Set([
+        game.away.fullName || game.away.name,
+        game.home.fullName || game.home.name
+      ].map((value) => String(value || '').trim()).filter((value) => value.length >= 4))];
+
+      // The sport-specific catalog is last in preferredCatalogs(). Search it
+      // only, and cap the fallback to two sequential team-name requests.
+      const fallbackCatalog = catalogs[catalogs.length - 1];
+      for (const term of searchTerms.slice(0, 2)) {
+        try {
+          const metas = await fetchCatalog(base, fallbackCatalog, options.fetchImpl, term);
+          for (const meta of metas) {
+            const match = matchCandidate(
+              meta,
+              game,
+              fallbackCatalog.id,
+              fallbackCatalog.priority
+            );
+            if (match) candidateMap.set(String(meta.id), match);
+          }
+        } catch (error) {
+          if (error && error.code === 'RATE_LIMITED') throw error;
+        }
+      }
+    }
+
+    const candidates = [...candidateMap.values()].sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES_TO_TRY);
+    if (!candidates.length) {
+      return {
+        ok: false,
+        reason: 'NO_EVENT_MATCH',
+        message: `Sports Streams did not return a catalog event matching ${game.away.fullName || game.away.name || game.away.abbr} vs ${game.home.fullName || game.home.name || game.home.abbr}. Try refreshing the catalog.`,
+        configPath
+      };
+    }
+
+    let nonHlsCount = 0;
+    for (const candidate of candidates) {
+      const streamUrl = apiUrl(base, 'stream', 'sport', candidate.meta.id);
+      let payload;
+      try {
+        payload = await fetchCachedJson(streamUrl, options.fetchImpl, STREAM_CACHE_MS);
+      } catch (error) {
+        if (error && error.code === 'RATE_LIMITED') throw error;
+        continue;
+      }
+      const streams = Array.isArray(payload && payload.streams) ? payload.streams : [];
+      nonHlsCount += streams.length;
+      const hlsStreams = hlsSourcesFrom(payload);
+      if (!hlsStreams.length) continue;
+
+      const eventTitle = String(candidate.meta.name || candidate.meta.title || `${game.away.abbr} @ ${game.home.abbr}`).slice(0, 160);
+      return {
+        ok: true,
+        provider: 'Sports Streams',
+        title: eventTitle,
+        eventId: String(candidate.meta.id),
+        streams: hlsStreams,
+        configPath
+      };
+    }
+
+    return {
+      ok: false,
+      reason: nonHlsCount ? 'NO_HLS_STREAM' : 'NO_STREAMS',
+      message: nonHlsCount
+        ? 'The addon returned sources for this event, but none was a direct HTTPS .m3u8 playlist that the embedded HLS player can use.'
+        : 'The addon catalog matched this game, but it did not return any stream sources for it yet.',
+      configPath
+    };
+  } catch (error) {
+    return resolverErrorResult(
+      error,
+      configPath,
+      'Could not contact the Sports Streams addon.'
+    );
+  }
+}
+
+function clearResolverCache() {
+  cache.clear();
+}
+
+module.exports = {
+  ensureStreamConfig,
+  resolveStream,
+  validateHlsUrl,
+  clearResolverCache
+};
