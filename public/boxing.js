@@ -52,6 +52,19 @@
       @media(max-width:1120px){#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
       @media(max-width:820px){#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))}#${PANEL_ID} .boxing-featured{gap:10px;padding:18px 14px}#${PANEL_ID} .boxing-featured-avatar{width:58px;height:58px;flex-basis:58px}}
       @media(max-width:560px){#${PANEL_ID} .boxing-featured{grid-template-columns:1fr;gap:8px;padding:48px 14px 16px}#${PANEL_ID} .boxing-featured-side,#${PANEL_ID} .boxing-featured-side.right{justify-content:flex-start;flex-direction:row;text-align:left;padding-top:4px}#${PANEL_ID} .boxing-featured-side.right{flex-direction:row-reverse;text-align:right}#${PANEL_ID} .boxing-featured-center{padding:0;min-width:0;grid-row:3}#${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))}#${PANEL_ID} .boxing-card{padding:8px 7px}#${PANEL_ID} .boxing-card .fighter-row{grid-template-columns:3px 20px minmax(0,1fr) auto!important;gap:4px!important}#${PANEL_ID} .boxing-card .fighter-row .team-logo-frame{width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;max-width:20px!important;max-height:20px!important;flex-basis:20px!important}#${PANEL_ID} .boxing-card .fighter-row .abbr{font-size:10px!important}#${PANEL_ID} .boxing-card .fighter-row .record{font-size:8px}}
+
+      #${PANEL_ID} .boxing-profile-card{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;padding:14px;border:1px solid rgba(255,255,255,.09);border-radius:14px;background:rgba(255,255,255,.035)}
+      #${PANEL_ID} .boxing-profile-card .boxing-featured-avatar{width:92px;height:92px;flex-basis:92px}
+      #${PANEL_ID} .boxing-profile-card .boxing-detail-fighter{text-align:center;font-size:16px;line-height:1.25}
+      #${PANEL_ID} .boxing-profile-record{font-size:12px;font-weight:900;color:#9ce8bb;font-variant-numeric:tabular-nums}
+      #${PANEL_ID} .boxing-profile-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
+      #${PANEL_ID} .boxing-profile-fact{display:flex;flex-direction:column;gap:3px;padding:7px;border-radius:8px;background:rgba(255,255,255,.035);min-width:0}
+      #${PANEL_ID} .boxing-profile-fact span{font-size:8px;letter-spacing:.08em;opacity:.55;font-weight:900}
+      #${PANEL_ID} .boxing-profile-fact strong{font-size:10px;overflow-wrap:anywhere}
+      #${PANEL_ID} .boxing-profile-card a{font-size:10px;font-weight:900;color:#8ebcff;text-decoration:none}
+      #${PANEL_ID} .boxing-profile-description{font-size:10px;line-height:1.4;opacity:.65;text-align:left;margin:0}
+      @media(max-width:700px){#${PANEL_ID} .boxing-detail-matchup{grid-template-columns:1fr}#${PANEL_ID} .boxing-profile-card .boxing-featured-avatar{width:76px;height:76px;flex-basis:76px}}
+
     `;
     document.head.append(style);
   }
