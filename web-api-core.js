@@ -506,6 +506,295 @@ async function fetchJson(url) {
   }
 }
 
+
+async function resolveCoreApiLink(value) {
+  if (!value || typeof value !== 'object') return value;
+  const ref = String(value.$ref || value.href || '').trim();
+  if (!ref) return value;
+
+  try {
+    const url = new URL(ref);
+    if (url.protocol !== 'https:' ||
+        !['sports.core.api.espn.com', 'site.web.api.espn.com', 'site.api.espn.com'].includes(url.hostname)) {
+      return value;
+    }
+    return await fetchJson(url.toString());
+  } catch (_) {
+    return value;
+  }
+}
+
+async function resolveUfcEventReferences(entry) {
+  let item = await resolveCoreApiLink(entry);
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+
+  item = { ...item };
+  const objectKeys = [
+    'event', 'competition', 'opponent', 'opponentAthlete',
+    'athlete', 'competitor', 'winner', 'homeCompetitor', 'awayCompetitor'
+  ];
+
+  for (const key of objectKeys) {
+    if (item[key] && typeof item[key] === 'object' && (item[key].$ref || item[key].href)) {
+      item[key] = await resolveCoreApiLink(item[key]);
+    }
+  }
+
+  for (const key of ['competitions', 'competitors', 'opponents', 'events']) {
+    if (!Array.isArray(item[key])) continue;
+    const resolved = [];
+    for (let index = 0; index < item[key].length; index += 6) {
+      const batch = await Promise.all(item[key].slice(index, index + 6).map(resolveCoreApiLink));
+      resolved.push(...batch);
+    }
+    item[key] = resolved;
+
+    if (key === 'competitions') {
+      for (const competition of item[key]) {
+        if (!competition || typeof competition !== 'object') continue;
+        if (Array.isArray(competition.competitors)) {
+          const competitors = [];
+          for (let index = 0; index < competition.competitors.length; index += 6) {
+            const batch = await Promise.all(
+              competition.competitors.slice(index, index + 6).map(resolveCoreApiLink)
+            );
+            competitors.push(...batch);
+          }
+          competition.competitors = competitors;
+        }
+      }
+    }
+  }
+
+  return item;
+}
+
+async function fetchCoreAthleteCollection(url, maxItems = 80) {
+  const payload = await fetchJson(url);
+  if (!payload || typeof payload !== 'object') return payload;
+
+  const collectionKey = ['items', 'events', 'records', 'entries', 'results']
+    .find((key) => Array.isArray(payload[key]));
+  if (!collectionKey) return payload;
+
+  const source = payload[collectionKey].slice(0, maxItems);
+  const resolved = [];
+  for (let index = 0; index < source.length; index += 6) {
+    const batch = await Promise.all(
+      source.slice(index, index + 6).map(resolveUfcEventReferences)
+    );
+    resolved.push(...batch);
+  }
+
+  return { ...payload, [collectionKey]: resolved };
+}
+
+function findUfcRecordSummary(payload) {
+  if (!payload) return '';
+  const candidates = [];
+
+  function visit(value, depth = 0) {
+    if (depth > 5 || value == null) return;
+    if (Array.isArray(value)) {
+      value.slice(0, 100).forEach((item) => visit(item, depth + 1));
+      return;
+    }
+    if (typeof value !== 'object') return;
+
+    const summary = value.summary || value.displayValue || value.recordSummary ||
+      value.record || value.value || value.text;
+    if (summary !== undefined && summary !== null && String(summary).trim()) {
+      const label = [
+        value.type?.name, value.type?.displayName, value.type,
+        value.name, value.displayName, value.category
+      ].map((part) => typeof part === 'object'
+        ? (part.displayName || part.name || part.text || '')
+        : String(part || '')
+      ).join(' ').toLowerCase();
+
+      candidates.push({
+        value: typeof summary === 'object'
+          ? (summary.summary || summary.displayValue || summary.value || summary.text || '')
+          : summary,
+        score: /overall|total|career|professional/.test(label) ? 10 : 0
+      });
+    }
+
+    for (const key of ['items', 'records', 'record', 'categories', 'statistics', 'stats', 'career', 'total']) {
+      if (value[key] !== undefined) visit(value[key], depth + 1);
+    }
+  }
+
+  visit(payload);
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.length ? String(candidates[0].value || '').trim() : '';
+}
+
+function normalizeUfcFightHistory(sources, athleteId, athleteName) {
+  const entries = [];
+  const seenObjects = new Set();
+
+  function collect(value, depth = 0) {
+    if (depth > 6 || value == null) return;
+    if (Array.isArray(value)) {
+      value.slice(0, 120).forEach((item) => collect(item, depth + 1));
+      return;
+    }
+    if (typeof value !== 'object' || seenObjects.has(value)) return;
+    seenObjects.add(value);
+
+    const fightKeys = [
+      'eventId', 'event', 'competition', 'opponent', 'opponentAthlete',
+      'gameResult', 'winLoss', 'fightResult', 'method', 'finish',
+      'competitors', 'eventName', 'fightDate'
+    ];
+    if (fightKeys.some((key) => value[key] !== undefined && value[key] !== null)) {
+      entries.push(value);
+    }
+
+    for (const key of [
+      'items', 'events', 'eventLog', 'fightHistory', 'fights',
+      'entries', 'results', 'seasonTypes', 'categories', 'gamelog'
+    ]) {
+      if (value[key] !== undefined) collect(value[key], depth + 1);
+    }
+  }
+
+  (Array.isArray(sources) ? sources : [sources]).forEach((source) => collect(source));
+
+  const id = String(athleteId || '');
+  const normalizedName = String(athleteName || '').trim().toLowerCase();
+  const readText = (...values) => {
+    for (const value of values) {
+      if (value === null || value === undefined) continue;
+      if (typeof value === 'object') {
+        const nested = value.displayValue ?? value.summary ?? value.displayName ??
+          value.fullName ?? value.shortName ?? value.name ?? value.text ??
+          value.abbreviation ?? value.value;
+        if (nested !== null && nested !== undefined && String(nested).trim()) {
+          return String(nested).trim();
+        }
+        continue;
+      }
+      if (String(value).trim()) return String(value).trim();
+    }
+    return '';
+  };
+
+  const rows = [];
+  const seen = new Set();
+
+  for (const entry of entries) {
+    const event = entry.event || entry.game || entry.eventInfo || entry.contest || {};
+    const competition = entry.competition ||
+      (Array.isArray(entry.competitions) ? entry.competitions[0] : null) ||
+      (Array.isArray(event.competitions) ? event.competitions[0] : null) ||
+      event;
+    const competitors = Array.isArray(entry.competitors)
+      ? entry.competitors
+      : Array.isArray(competition?.competitors)
+        ? competition.competitors
+        : Array.isArray(event.competitors)
+          ? event.competitors
+          : [];
+
+    const ownCompetitor = competitors.find((competitor) => {
+      const athlete = competitor?.athlete || competitor?.player || competitor;
+      const competitorId = String(athlete?.id || competitor?.athleteId || '');
+      const competitorName = readText(athlete?.displayName, athlete?.fullName, athlete?.name).toLowerCase();
+      return (id && competitorId === id) || (normalizedName && competitorName === normalizedName);
+    });
+
+    const otherCompetitor = competitors.find((competitor) => competitor !== ownCompetitor);
+    const otherAthlete = otherCompetitor?.athlete || otherCompetitor?.player || otherCompetitor;
+
+    const opponent = entry.opponent || entry.opponentAthlete ||
+      entry.opposingAthlete || entry.opponentName || otherAthlete || {};
+    const opponentName = readText(
+      opponent?.athlete, opponent?.player,
+      opponent?.displayName, opponent?.fullName, opponent?.name,
+      opponent?.shortName, opponent?.abbreviation,
+      typeof opponent === 'string' ? opponent : ''
+    );
+
+    const resultText = readText(
+      entry.winLoss, entry.gameResult, entry.fightResult,
+      entry.athleteResult, entry.outcome, entry.result,
+      ownCompetitor?.result, ownCompetitor?.outcome
+    );
+    let winLoss = '';
+    if (/^(w|win|won)\b/i.test(resultText)) winLoss = 'W';
+    else if (/^(l|loss|lost)\b/i.test(resultText)) winLoss = 'L';
+    else if (/draw|tie/i.test(resultText)) winLoss = 'D';
+    else if (/no contest|\bnc\b/i.test(resultText)) winLoss = 'NC';
+
+    if (!winLoss && ownCompetitor && otherCompetitor) {
+      const winner = competitors.find((competitor) => competitor.winner === true || competitor.isWinner === true);
+      if (winner) winLoss = winner === ownCompetitor ? 'W' : 'L';
+    }
+
+    const eventName = readText(
+      entry.eventName, entry.eventTitle, entry.cardName,
+      event.name, event.shortName, event.displayName,
+      competition.name, competition.shortName, competition.displayName,
+      entry.name, entry.title
+    );
+    const rawDate = readText(
+      entry.date, entry.displayDate, entry.gameDate, entry.fightDate,
+      event.date, event.startDate, competition.date, competition.startDate
+    );
+    let date = rawDate;
+    if (rawDate) {
+      const parsed = new Date(rawDate);
+      if (!Number.isNaN(parsed.getTime())) {
+        date = parsed.toLocaleDateString('en-US', {
+          month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'
+        });
+      }
+    }
+
+    const method = readText(
+      entry.method, entry.finish, entry.methodName,
+      entry.resultDescription, entry.resultDetail,
+      entry.outcome?.description, entry.outcome?.detail,
+      entry.competitorResult?.description
+    );
+    const round = readText(entry.round, entry.roundNumber, entry.period, entry.rounds);
+    const time = readText(entry.time, entry.fightTime, entry.timeRemaining, entry.duration);
+    const phase = [
+      round ? (/round/i.test(round) ? round : 'Round ' + round) : '',
+      time
+    ].filter(Boolean).join(' · ');
+    const idKey = readText(entry.id, entry.eventId, event.id, competition.id);
+    const key = [idKey, date, opponentName, eventName].join('|').toLowerCase();
+
+    if (!opponentName && !eventName && !date) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    rows.push({
+      id: idKey,
+      date,
+      eventName,
+      opponent: opponentName || 'Opponent not listed',
+      winLoss,
+      result: winLoss || resultText,
+      method,
+      phase,
+      round,
+      time,
+      score: readText(entry.score, entry.displayResult, entry.details)
+    });
+  }
+
+  rows.sort((a, b) => {
+    const da = Date.parse(a.date || '') || 0;
+    const db = Date.parse(b.date || '') || 0;
+    return db - da;
+  });
+  return rows.slice(0, 75);
+}
+
 async function loadLeague(league, dateStr) {
   const base = ENDPOINTS[league] && ENDPOINTS[league].scoreboard;
   if (!base) throw new Error('Unknown league: ' + league);
@@ -691,7 +980,8 @@ function normalizeUfcFighterProfile(
   dbEntry,
   profile,
   statsJson,
-  coreStatsJson
+  coreStatsJson,
+  recordsJson
 ) {
   bio = bio || {};
   coreBio = coreBio || {};
@@ -740,12 +1030,25 @@ function normalizeUfcFighterProfile(
       /\b\d{1,3}\s*-\s*\d{1,3}(?:\s*-\s*\d{1,3})?(?:\s*-\s*\d{1,3})?\b/
     );
 
+  const bioRecords = Array.isArray(bio.records) ? bio.records : [];
+  const coreRecords = Array.isArray(coreBio.records) ? coreBio.records : [];
+  const allEmbeddedRecords = bioRecords.concat(coreRecords);
+  const preferredEmbeddedRecord = allEmbeddedRecords.find((item) =>
+    /overall|total|career|professional/i.test(
+      [item.type, item.name, item.displayName, item.abbreviation]
+        .map((value) => typeof value === 'object' ? (value.name || value.displayName || '') : String(value || ''))
+        .join(' ')
+    )
+  ) || allEmbeddedRecords[0] || null;
+  const endpointRecord = findUfcRecordSummary(recordsJson);
   const record = readValue(
     bio.recordSummary,
     bio.record,
-    bio.records && bio.records[0] && bio.records[0].summary,
+    preferredEmbeddedRecord && preferredEmbeddedRecord.summary,
+    preferredEmbeddedRecord && preferredEmbeddedRecord.displayValue,
     coreBio.recordSummary,
     coreBio.record,
+    endpointRecord,
     recordFromDatabase && recordFromDatabase[0],
     profile.meta && profile.meta.experience
   );
@@ -973,13 +1276,19 @@ async function loadPlayerOverview(league, athleteId) {
   const id = encodeURIComponent(athleteId);
   const dbEntry = playerDatabase.get(`${safeLeague}:${athleteId}`) || {};
 
-  const [overviewJson, statsJson, coreStatsJson, gamelogJson, bioJson, coreAthleteJson] = await Promise.allSettled([
+  const [overviewJson, statsJson, coreStatsJson, gamelogJson, bioJson, coreAthleteJson, recordsResult, eventLogResult] = await Promise.allSettled([
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/overview`) : Promise.reject(),
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/stats`) : Promise.reject(),
     ep.coreStats ? fetchJson(`${ep.coreStats}/${id}/statistics`) : Promise.reject(),
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/gamelog`) : Promise.reject(),
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}`) : Promise.reject(),
-    ep.coreStats ? fetchJson(`${ep.coreStats}/${id}`) : Promise.reject()
+    ep.coreStats ? fetchJson(`${ep.coreStats}/${id}`) : Promise.reject(),
+    safeLeague === 'UFC' && ep.coreStats
+      ? fetchCoreAthleteCollection(`${ep.coreStats}/${id}/records?limit=40`, 40)
+      : Promise.reject(),
+    safeLeague === 'UFC' && ep.coreStats
+      ? fetchCoreAthleteCollection(`${ep.coreStats}/${id}/eventlog?limit=100`, 80)
+      : Promise.reject()
   ]);
 
   const ov = overviewJson.status === 'fulfilled' ? overviewJson.value : {};
@@ -988,7 +1297,24 @@ async function loadPlayerOverview(league, athleteId) {
   const gl = gamelogJson.status === 'fulfilled' ? gamelogJson.value : {};
   const rawBio = bioJson.status === 'fulfilled' ? bioJson.value : {};
   const coreBio = coreAthleteJson.status === 'fulfilled' ? coreAthleteJson.value : {};
+  const recordsJson = recordsResult.status === 'fulfilled' ? recordsResult.value : {};
+  let eventLogJson = eventLogResult.status === 'fulfilled' ? eventLogResult.value : {};
   const bio = (rawBio && rawBio.athlete) || (ov && ov.athlete) || coreBio || rawBio || {};
+
+  // Some ESPN MMA athlete IDs expose statisticslog more consistently than eventlog.
+  // Try it only when eventlog did not return event entries.
+  const hasEventLogItems = Array.isArray(eventLogJson.items) ? eventLogJson.items.length > 0
+    : Array.isArray(eventLogJson.events) ? eventLogJson.events.length > 0
+      : Array.isArray(eventLogJson.entries) ? eventLogJson.entries.length > 0
+        : false;
+  if (safeLeague === 'UFC' && ep.coreStats && !hasEventLogItems) {
+    try {
+      eventLogJson = await fetchCoreAthleteCollection(
+        `${ep.coreStats}/${id}/statisticslog?limit=100`,
+        80
+      );
+    } catch (_) {}
+  }
 
   const headshot = (bio.headshot && bio.headshot.href)
     || (typeof bio.headshot === 'string' ? bio.headshot : '')
@@ -1039,7 +1365,21 @@ async function loadPlayerOverview(league, athleteId) {
       dbEntry,
       profile,
       st,
-      coreSt
+      coreSt,
+      recordsJson
+    );
+    profile.fightHistory = normalizeUfcFightHistory(
+      [
+        eventLogJson,
+        gl,
+        ov && ov.gamelog,
+        profile.seasonGames,
+        bio && bio.fightHistory,
+        bio && bio.fights,
+        bio && bio.events
+      ],
+      athleteId,
+      meta.name
     );
   }
 
