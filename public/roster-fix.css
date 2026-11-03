@@ -1,0 +1,218 @@
+/* Scores and Streams roster layout fix - 2026-11-03 */
+
+#statsDrawer .pregame-football-roster {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+#statsDrawer .pregame-football-roster > .stat-group-title {
+  margin: 8px 0 3px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  font-weight: 900 !important;
+  color: var(--text) !important;
+}
+
+#statsDrawer .pregame-football-roster-subtitle {
+  margin: 0 0 7px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+#statsDrawer .pregame-football-roster-wrap {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: visible !important;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+}
+
+#statsDrawer .pregame-football-roster-table {
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  border-spacing: 0 !important;
+  margin: 0 !important;
+}
+
+#statsDrawer .pregame-football-roster-table col:nth-child(1) { width: 62% !important; }
+#statsDrawer .pregame-football-roster-table col:nth-child(2) { width: 20% !important; }
+#statsDrawer .pregame-football-roster-table col:nth-child(3) { width: 18% !important; }
+
+#statsDrawer .pregame-football-roster-table thead th {
+  height: 30px !important;
+  padding: 7px 10px !important;
+  background: var(--glass-solid) !important;
+  color: var(--muted) !important;
+  border-bottom: 1px solid var(--card-border) !important;
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  letter-spacing: .04em;
+  text-align: left !important;
+  white-space: nowrap !important;
+}
+
+#statsDrawer .pregame-football-roster-table thead th:nth-child(2),
+#statsDrawer .pregame-football-roster-table thead th:nth-child(3) {
+  text-align: center !important;
+}
+
+#statsDrawer .pregame-football-roster-row {
+  height: 54px !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--card-border) !important;
+}
+
+#statsDrawer .pregame-football-roster-row:last-child {
+  border-bottom: 0 !important;
+}
+
+#statsDrawer .pregame-football-roster-row:nth-child(even) {
+  background: rgba(255,255,255,.025) !important;
+}
+
+#statsDrawer .pregame-football-roster-row:hover {
+  background: var(--hover) !important;
+}
+
+#statsDrawer .pregame-football-roster-table td {
+  height: 54px !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 7px 10px !important;
+  border: 0 !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: 10px !important;
+}
+
+#statsDrawer .pregame-football-player-cell {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  padding-right: 8px !important;
+  overflow: hidden !important;
+  white-space: normal !important;
+}
+
+#statsDrawer .pregame-football-headshot {
+  display: block !important;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  flex: 0 0 38px !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  object-position: center top !important;
+  background: rgba(255,255,255,.07);
+  border: 1px solid var(--card-border);
+}
+
+#statsDrawer .pregame-football-headshot-placeholder {
+  display: block !important;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  flex: 0 0 38px !important;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+#statsDrawer .pregame-football-player-identity {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+
+#statsDrawer .pregame-football-player-name {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+  font-weight: 850 !important;
+  color: var(--text) !important;
+}
+
+#statsDrawer .pregame-football-player-meta {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font-size: 8px !important;
+  line-height: 1.2 !important;
+  font-weight: 650 !important;
+  color: var(--muted) !important;
+}
+
+#statsDrawer .pregame-football-position,
+#statsDrawer .pregame-football-gp {
+  text-align: center !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  color: var(--text) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+  #statsDrawer .pregame-football-roster > .stat-group-title { font-size: 15px !important; }
+  #statsDrawer .pregame-football-roster-subtitle { font-size: 11px; }
+  #statsDrawer .pregame-football-roster-table thead th { font-size: 10px !important; padding: 8px 12px !important; }
+  #statsDrawer .pregame-football-roster-table td { padding: 8px 12px !important; }
+  #statsDrawer .pregame-football-roster-row,
+  #statsDrawer .pregame-football-roster-table td { height: 62px !important; }
+  #statsDrawer .pregame-football-headshot,
+  #statsDrawer .pregame-football-headshot-placeholder { width: 44px !important; height: 44px !important; min-width: 44px !important; flex-basis: 44px !important; }
+  #statsDrawer .pregame-football-player-name { font-size: 13px !important; }
+  #statsDrawer .pregame-football-player-meta { font-size: 9.5px !important; }
+  #statsDrawer .pregame-football-position,
+  #statsDrawer .pregame-football-gp { font-size: 12px !important; }
+}
+
+@media (max-width: 520px) {
+  #statsDrawer .pregame-football-roster > .stat-group-title { font-size: 10px !important; }
+  #statsDrawer .pregame-football-roster-subtitle { font-size: 8px; }
+  #statsDrawer .pregame-football-roster-table col:nth-child(1) { width: 60% !important; }
+  #statsDrawer .pregame-football-roster-table col:nth-child(2) { width: 23% !important; }
+  #statsDrawer .pregame-football-roster-table col:nth-child(3) { width: 17% !important; }
+  #statsDrawer .pregame-football-roster-table thead th { height: 25px !important; padding: 5px 6px !important; font-size: 7px !important; }
+  #statsDrawer .pregame-football-roster-row,
+  #statsDrawer .pregame-football-roster-table td { height: 46px !important; }
+  #statsDrawer .pregame-football-roster-table td { padding: 5px 6px !important; font-size: 8px !important; }
+  #statsDrawer .pregame-football-player-cell { gap: 6px !important; }
+  #statsDrawer .pregame-football-headshot,
+  #statsDrawer .pregame-football-headshot-placeholder { width: 30px !important; height: 30px !important; min-width: 30px !important; flex-basis: 30px !important; }
+  #statsDrawer .pregame-football-player-name { font-size: 9px !important; }
+  #statsDrawer .pregame-football-player-meta { font-size: 6.5px !important; }
+  #statsDrawer .pregame-football-position,
+  #statsDrawer .pregame-football-gp { font-size: 8px !important; }
+}
