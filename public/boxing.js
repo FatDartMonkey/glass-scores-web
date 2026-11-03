@@ -240,7 +240,19 @@
     count.className = 'boxing-count';
     count.textContent = `${fights.length} ${fights.length === 1 ? 'FIGHT' : 'FIGHTS'}`;
     header.append(heading, count);
+    if (state.activeView === 'rankings') count.textContent = (state.rankings?.divisions || []).length + ' DIVISIONS';
+    header.append(heading, count);
     r.append(header);
+    const tabs = document.createElement('div'); tabs.className = 'boxing-view-tabs';
+    [['schedule', 'Fight Schedule'], ['rankings', 'Divisional Rankings']].forEach(([view, label]) => {
+      const button = document.createElement('button'); button.type = 'button';
+      button.className = 'boxing-view-tab' + (state.activeView === view ? ' active' : '');
+      button.textContent = label; button.setAttribute('aria-pressed', String(state.activeView === view));
+      button.addEventListener('click', () => { state.activeView = view; render(); if (view === 'rankings') loadRankings(); });
+      tabs.append(button);
+    });
+    r.append(tabs);
+    if (state.activeView === 'rankings') { renderRankingsView(r); return; }
     if (!fights.length) {
       const empty = document.createElement('div');
       empty.className = 'boxing-empty boxing-empty-day';
