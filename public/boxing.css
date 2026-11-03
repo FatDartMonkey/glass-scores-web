@@ -21,3 +21,19 @@ body.boxing-active #boxingDatabasePanel.sport-match-panel{display:flex!important
 #boxingDatabasePanel .boxing-source-credit a{color:inherit}
 body.theme-light #boxingDatabasePanel .boxing-view-tab,body.theme-light #boxingDatabasePanel .boxing-rank-controls select{background:rgba(0,0,0,.045);border-color:rgba(0,0,0,.12)}
 @media(max-width:650px){#boxingDatabasePanel .boxing-ranking-row{grid-template-columns:32px minmax(0,1fr) auto;gap:7px;padding:10px 8px}#boxingDatabasePanel .boxing-ranking-status{display:none}#boxingDatabasePanel .boxing-rank-controls label{width:100%;justify-content:space-between}#boxingDatabasePanel .boxing-rank-controls select{flex:1;max-width:65%}}
+
+/* Boxing-specific layout and visibility corrections. */
+#boxingDatabasePanel .boxing-rank-controls[hidden],#boxingDatabasePanel .boxing-rankings-list[hidden],#boxingDatabasePanel .list[hidden],#boxingDatabasePanel .featured-game[hidden]{display:none!important}
+#boxingDatabasePanel .sport-match-shell{width:100%;min-width:0;overflow-x:hidden}
+#boxingDatabasePanel .list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;min-width:0}
+#boxingDatabasePanel .card{min-width:0;max-width:100%;overflow:hidden}
+#boxingDatabasePanel .card .team{display:grid;grid-template-columns:20px 30px minmax(0,1fr) auto;gap:6px;min-width:0;align-items:center}
+#boxingDatabasePanel .card .team .abbr{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;font-size:12px}
+#boxingDatabasePanel .card .team .record{white-space:nowrap;font-size:10px}
+#boxingDatabasePanel .card .team .score{display:none}
+#boxingDatabasePanel .card-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#boxingDatabasePanel .featured-game{min-width:0;overflow:hidden}
+#boxingDatabasePanel .featured-matchup{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center}
+#boxingDatabasePanel .featured-side{min-width:0}
+#boxingDatabasePanel .featured-name{overflow-wrap:anywhere;text-align:center}
+body.boxing-active #dateBar{display:none!important}

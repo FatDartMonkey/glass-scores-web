@@ -70,12 +70,12 @@ async function getUpcoming(days=30){
  const scheduled=extractArray(payload,['schedule','upcoming']);
  const flattened=scheduled.flatMap(entry=>{const nested=arr(entry?.bouts||entry?.fights||entry?.matchups||entry?.contests);if(!nested.length)return[entry];return nested.map(bout=>({...bout,event:bout.event||entry,event_id:bout.event_id||entry.id,event_name:bout.event_name||entry.name||entry.title,venue:bout.venue||entry.venue,location:bout.location||entry.location,broadcasters:bout.broadcasters||entry.broadcasters,start_time_utc:bout.start_time_utc||bout.startTimeUtc||bout.start_time||entry.start_time_utc||entry.startTimeUtc||entry.start_time,date:bout.date||bout.scheduled_date||entry.date||entry.scheduled_date}));});
  const data=flattened.map(x=>normalizeFight(x,'upcoming')).filter(Boolean);
- const unique=[...new Map(data.map(f=>[f.id,f])).values()].sort((a,b)=>timestamp(a.startTimeUtc)-timestamp(b.startTimeUtc));
- return{ok:true,provider:'Boxerbook',...metadata(payload),updatedAt:Date.now(),data:unique};
+ const today=new Date().toISOString().slice(0,10);const cutoff=new Date(Date.now()-6*60*60*1000).toISOString().slice(0,10);const unique=[...new Map(data.filter(f=>f.date>=cutoff&&f.date>=today).map(f=>[f.id,f])).values()].sort((a,b)=>timestamp(a.startTimeUtc)-timestamp(b.startTimeUtc));
+ return{ok:true,provider:'Boxerbook',...metadata(payload),updatedAt:Date.now(),count:unique.length,rawCount:data.length,data:unique};
 }
 async function getResults(days=14){
  const horizon=Math.min(14,Math.max(1,Number(days)||14));
- const payload=await providerFetch('/results',{days:horizon,limit:50,offset:0});
+ const payload=await providerFetch('/results',{days:horizon,limit:100,offset:0});
  const data=extractArray(payload,['results','bouts']).map(x=>normalizeFight(x,'results')).filter(f=>f&&f.finished);
  const unique=[...new Map(data.map(f=>[f.id,f])).values()].sort((a,b)=>timestamp(b.startTimeUtc)-timestamp(a.startTimeUtc));
  return{ok:true,provider:'Boxerbook',...metadata(payload),updatedAt:Date.now(),count:unique.length,rawCount:extractArray(payload,['results','bouts']).length,data:unique};
