@@ -525,48 +525,40 @@ async function resolveCoreApiLink(value) {
 }
 
 async function resolveUfcEventReferences(entry) {
-  let item = await resolveCoreApiLink(entry);
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-
-  item = { ...item };
-  const objectKeys = [
-    'event', 'competition', 'opponent', 'opponentAthlete',
-    'athlete', 'competitor', 'winner', 'homeCompetitor', 'awayCompetitor'
-  ];
-
-  for (const key of objectKeys) {
-    if (item[key] && typeof item[key] === 'object' && (item[key].$ref || item[key].href)) {
-      item[key] = await resolveCoreApiLink(item[key]);
+  async function expandContainer(value, depth = 0) {
+    let resolved = await resolveCoreApiLink(value);
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved) || depth > 2) {
+      return resolved;
     }
-  }
 
-  for (const key of ['competitions', 'competitors', 'opponents', 'events']) {
-    if (!Array.isArray(item[key])) continue;
-    const resolved = [];
-    for (let index = 0; index < item[key].length; index += 6) {
-      const batch = await Promise.all(item[key].slice(index, index + 6).map(resolveCoreApiLink));
-      resolved.push(...batch);
-    }
-    item[key] = resolved;
+    resolved = { ...resolved };
+    const objectKeys = [
+      'event', 'competition', 'opponent', 'opponentAthlete',
+      'athlete', 'competitor', 'winner', 'homeCompetitor', 'awayCompetitor'
+    ];
 
-    if (key === 'competitions') {
-      for (const competition of item[key]) {
-        if (!competition || typeof competition !== 'object') continue;
-        if (Array.isArray(competition.competitors)) {
-          const competitors = [];
-          for (let index = 0; index < competition.competitors.length; index += 6) {
-            const batch = await Promise.all(
-              competition.competitors.slice(index, index + 6).map(resolveCoreApiLink)
-            );
-            competitors.push(...batch);
-          }
-          competition.competitors = competitors;
-        }
+    for (const key of objectKeys) {
+      if (resolved[key] && typeof resolved[key] === 'object') {
+        resolved[key] = await resolveCoreApiLink(resolved[key]);
       }
     }
+
+    for (const key of ['competitions', 'competitors', 'opponents', 'events']) {
+      if (!Array.isArray(resolved[key])) continue;
+      const expanded = [];
+      for (let index = 0; index < resolved[key].length; index += 6) {
+        const batch = await Promise.all(
+          resolved[key].slice(index, index + 6).map((item) => expandContainer(item, depth + 1))
+        );
+        expanded.push(...batch);
+      }
+      resolved[key] = expanded;
+    }
+
+    return resolved;
   }
 
-  return item;
+  return expandContainer(entry);
 }
 
 async function fetchCoreAthleteCollection(url, maxItems = 80) {
@@ -644,7 +636,7 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
     seenObjects.add(value);
 
     const fightKeys = [
-      'eventId', 'event', 'competition', 'opponent', 'opponentAthlete',
+      'eventId', 'event', 'competition', 'competitions', 'opponent', 'opponentAthlete',
       'gameResult', 'winLoss', 'fightResult', 'method', 'finish',
       'competitors', 'eventName', 'fightDate'
     ];
@@ -656,7 +648,14 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
       'items', 'events', 'eventLog', 'fightHistory', 'fights',
       'entries', 'results', 'seasonTypes', 'categories', 'gamelog'
     ]) {
-      if (value[key] !== undefined) collect(value[key], depth + 1);
+      if (value[key] !== undefined) {
+        const child = value[key];
+        if (key === 'events' && child && typeof child === 'object' && !Array.isArray(child)) {
+          Object.values(child).slice(0, 120).forEach((item) => collect(item, depth + 1));
+        } else {
+          collect(child, depth + 1);
+        }
+      }
     }
   }
 
