@@ -1,15 +1,15 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v25';
+const CACHE_NAME = 'scores-and-streams-shell-v26';
 const SHELL_ASSETS = [
   '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css',
-  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png',
+  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/f1-stream-card-consistency.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png',
   '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/web-stream-player.js', '/vendor/hls.min.js'
 ];
 
 const NETWORK_FIRST_ASSETS = new Set([
   '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css',
-  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html',
+  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/f1-stream-card-consistency.js', '/manifest.webmanifest', '/stream-player.html',
   '/stream-player.js', '/web-stream-player.js'
 ]);
 
@@ -31,47 +31,4 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
-});
-
-self.addEventListener('fetch', (event) => {
-  const request = event.request;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
-
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put('/', response.clone())).catch(() => {});
-          return response;
-        })
-        .catch(async () => (await caches.match(request)) || (await caches.match('/')) || Response.error())
-    );
-    return;
-  }
-
-  if (!SHELL_ASSETS.includes(url.pathname)) return;
-
-  if (NETWORK_FIRST_ASSETS.has(url.pathname)) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, response.clone())).catch(() => {});
-          return response;
-        })
-        .catch(async () => (await caches.match(request)) || (await caches.match(url.pathname)) || Response.error())
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())).catch(() => {});
-        return response;
-      });
-    })
-  );
 });
