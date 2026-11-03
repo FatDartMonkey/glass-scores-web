@@ -2112,7 +2112,24 @@ function normalizeF1Event(event) {
 const openF1SeasonCache = new Map();
 const OPENF1_SEASON_TTL_MS = 90 * 1000;
 
+let openF1RequestQueue = Promise.resolve();
+let openF1LastRequestAt = 0;
+const OPENF1_MIN_REQUEST_GAP_MS = 400;
+
+function waitForOpenF1RequestSlot() {
+  const next = openF1RequestQueue.then(async () => {
+    const waitMs = OPENF1_MIN_REQUEST_GAP_MS - (Date.now() - openF1LastRequestAt);
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    openF1LastRequestAt = Date.now();
+  });
+  openF1RequestQueue = next.catch(() => {});
+  return next;
+}
+
 async function fetchOpenF1Rows(resource, params = {}) {
+  await waitForOpenF1RequestSlot();
   const url = new URL('https://api.openf1.org/v1/' + resource);
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
