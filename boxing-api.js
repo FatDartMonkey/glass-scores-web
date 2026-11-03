@@ -15,19 +15,19 @@ function stripHtml(html) {
   return String(html || '')
     // Keep article structure before removing markup. ESPN uses a mix of headings,
     // paragraphs, list items and nested divs for its schedule article.
-    .replace(/<script(?![^>]*application\\/(?:ld\\+)?json)[\\s\\S]*?<\\/script>/gi, '\\n')
-    .replace(/<style[\\s\\S]*?<\\/style>/gi, '\\n')
-    .replace(/<noscript[\\s\\S]*?<\\/noscript>/gi, '\\n')
-    .replace(/<(?:br|hr)\\b[^>]*\\/?>/gi, '\\n')
-    .replace(/<\\/(?:p|li|h[1-6]|article|section|div|tr)\\s*>/gi, '\\n')
-    .replace(/<(?:p|li|h[1-6])\\b[^>]*>/gi, '\\n')
+    .replace(/<script(?![^>]*application\/(?:ld\+)?json)[\s\S]*?<\/script>/gi, '\n')
+    .replace(/<style[\s\S]*?<\/style>/gi, '\n')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '\n')
+    .replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n')
+    .replace(/<\/(?:p|li|h[1-6]|article|section|div|tr)\s*>/gi, '\n')
+    .replace(/<(?:p|li|h[1-6])\b[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;|&#34;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&ndash;|&#8211;/gi, '–').replace(/&mdash;|&#8212;/gi, '—')
     .replace(/&ldquo;|&#8220;/gi, '“').replace(/&rdquo;|&#8221;/gi, '”').replace(/&rsquo;|&#8217;/gi, '’')
-    .replace(/&#(\\d+);/g, (_, n) => { const code = Number(n); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
-    .replace(/&#x([\\da-f]+);/gi, (_, n) => { const code = parseInt(n, 16); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
-    .replace(/\\r/g, '').split('\\n').map((line) => line.replace(/\\s+/g, ' ').trim()).filter(Boolean).join('\\n');
+    .replace(/&#(\d+);/g, (_, n) => { const code = Number(n); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
+    .replace(/&#x([\da-f]+);/gi, (_, n) => { const code = parseInt(n, 16); return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '; })
+    .replace(/\r/g, '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
 const MONTHS = {
@@ -83,7 +83,7 @@ function parseFightLine(line, event) {
 }
 
 function parseSchedule(html) {
-  const lines = stripHtml(html).split('\\n').map((line) => line.trim()).filter(Boolean);
+  const lines = stripHtml(html).split('\n').map((line) => line.trim()).filter(Boolean);
   const start = lines.findIndex((line) => /^Full schedule:?$/i.test(line));
   const source = start >= 0 ? lines.slice(start + 1) : lines;
   const currentYear = new Date().getFullYear();
@@ -94,13 +94,13 @@ function parseSchedule(html) {
   const makeEvent = (month, day, descriptor) => {
     const date = dateIso(month, day, currentYear);
     if (!date) return null;
-    let detail = String(descriptor || '').trim().replace(/^[:–—-]+\\s*/, '');
-    const split = detail.split(/\\s+--\\s+|\\s+—\\s+/);
+    let detail = String(descriptor || '').trim().replace(/^[:–—-]+\s*/, '');
+    const split = detail.split(/\s+--\s+|\s+—\s+/);
     const inlineFight = split.length > 1 ? split.slice(1).join(' -- ').trim() : '';
     if (split.length > 1) detail = split[0].trim();
-    const broadcastMatch = detail.match(/\\(([^)]+)\\)/);
+    const broadcastMatch = detail.match(/\(([^)]+)\)/);
     const broadcast = broadcastMatch ? broadcastMatch[1].trim() : '';
-    const location = detail.replace(/\\s*\\([^)]*\\)\\s*/g, '').replace(/\\s+-\\s+Watch here.*$/i, '').trim();
+    const location = detail.replace(/\s*\([^)]*\)\s*/g, '').replace(/\s+-\s+Watch here.*$/i, '').trim();
     const event = {
       id: `espn-${slug(date)}-${slug(location)}`, date,
       eventName: location || 'Boxing Card', venue: location, location, broadcast, fights: []
@@ -114,21 +114,21 @@ function parseSchedule(html) {
   };
 
   for (const rawLine of source) {
-    const line = rawLine.replace(/^[*•\\-]\s*/, '').trim();
+    const line = rawLine.replace(/^[*•\-]\s*/, '').trim();
     if (!line) continue;
 
     // ESPN has used both "Nov. 7: London ..." and a month heading followed
     // by "7: London ..." for the same schedule article.
-    const fullDate = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\\.?|Feb\\.?|Mar\\.?|Apr\\.?|Jun\\.?|Jul\\.?|Aug\\.?|Sep\\.?|Sept\\.?|Oct\\.?|Nov\\.?|Dec\\.?)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*:\\s*(.*)$/i);
+    const fullDate = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)\s+(\d{1,2})(?:st|nd|rd|th)?\s*:\s*(.*)$/i);
     if (fullDate) {
       current = makeEvent(fullDate[1], fullDate[2], fullDate[3]);
       continue;
     }
 
-    const monthOnly = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December)\\s*:?$/i);
+    const monthOnly = line.match(/^(January|February|March|April|May|June|July|August|September|October|November|December)\s*:?$/i);
     if (monthOnly) { monthContext = monthOnly[1]; current = null; continue; }
 
-    const dayOnly = line.match(/^(\\d{1,2})(?:st|nd|rd|th)?\\s*:\\s*(.+)$/i);
+    const dayOnly = line.match(/^(\d{1,2})(?:st|nd|rd|th)?\s*:\s*(.+)$/i);
     if (dayOnly && monthContext) { current = makeEvent(monthContext, dayOnly[1], dayOnly[2]); continue; }
 
     if (!current) continue;
