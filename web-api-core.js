@@ -1438,16 +1438,26 @@ function normalizeUfcRankingsFromBoards(officialBoard, metaBoard) {
           ? `https://www.ufc.com/athlete/${fighterSlug}`
           : '';
 
+        const rawHeadshot =
+          entry.headshot ||
+          entry.photo ||
+          entry.image ||
+          (entry.fighter && (entry.fighter.headshot || entry.fighter.photo || entry.fighter.image)) ||
+          '';
+        const rankingHeadshot = typeof rawHeadshot === 'string'
+          ? rawHeadshot
+          : String(rawHeadshot.href || rawHeadshot.url || rawHeadshot.src || '');
+
         rows.push({
-          id: null,
+          id: entry.espn_athlete_id || entry.espnAthleteId || null,
           ufcalendarId: entry.fighter_id || (entry.fighter && entry.fighter.id) || null,
           fighterSlug,
           profileUrl,
           name,
-          nickname: '',
+          nickname: entry.nickname || (entry.fighter && entry.fighter.nickname) || '',
           abbr: name,
-          logo: '',
-          headshot: '',
+          logo: rankingHeadshot,
+          headshot: rankingHeadshot,
           rank,
           rankLabel: isChampion ? 'C' : String(rank),
           isChampion,
