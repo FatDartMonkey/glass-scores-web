@@ -324,7 +324,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === '/api/stream/resolve' && req.method === 'POST') {
-    if (!allowRequest(req, 'stream', 12)) {
+    if (!allowRequest(req, 'stream', 60)) {
       json(res, 429, {
         ok: false,
         reason: 'RATE_LIMITED',
