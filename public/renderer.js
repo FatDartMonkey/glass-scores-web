@@ -13,6 +13,7 @@
 
   const MIN_SPIN_MS = 400;
   const TABS = ['NBA', 'NFL', 'MLB', 'UFC', 'SOCCER', 'CBB', 'CFB', 'LIVE'];
+  const FAVORITE_LEAGUE_OPTIONS = [['NBA','NBA'],['NFL','NFL'],['MLB','MLB'],['UFC','MMA / UFC'],['SOCCER','Soccer'],['CBB','College Basketball'],['CFB','College Football']];
 
   const LEAGUES = ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB'];
   const SCORE_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'];
@@ -238,6 +239,7 @@
       pinnedGameKey: '',
       compactCards: false,
       favorites: [],
+      favoriteLeagues: [],
       favoriteSetupComplete: false
     }
   };
@@ -487,16 +489,15 @@
   async function updateSettings(patch) {
     Object.assign(state.settings, patch);
     applyVisualSettings();
+    if (patch.favoriteLeagues || patch.favorites) renderFavoriteLeaguePills();
     renderList();
     renderFeaturedGame();
     schedule();
     try {
       await window.widget.saveSettings(patch);
     } catch (_) {}
-    if (patch.favorites) {
-      favoriteNextGameCache.clear();
-      if (state.tab === 'FAV') loadFavoriteNextGames();
-    }
+    if (patch.favorites) { favoriteNextGameCache.clear(); if (state.tab === 'FAV') loadFavoriteNextGames(); }
+    if (patch.favorites || patch.favoriteLeagues) { cards.clear(); if (state.tab === 'LIVE') void refresh(); }
   }
 
   function isTeamFav(league, abbr) {
@@ -2000,6 +2001,13 @@
     return [...combined.values()];
   }
 
+  function getHomeFavoriteLeagues() {
+    const leagues = new Set((state.settings.favoriteLeagues || []).map(v => String(v).toUpperCase()).filter(v => SCORE_LEAGUES.includes(v)));
+    for (const key of state.settings.favorites || []) { const league = String(key).split(':')[0].toUpperCase(); if (SCORE_LEAGUES.includes(league)) leagues.add(league); }
+    return [...leagues];
+  }
+  function isFavoriteSetupEmpty() { return !(state.settings.favorites || []).length && !(state.settings.favoriteLeagues || []).length; }
+
   function gamesForTab() {
     const favorites = state.settings.favorites || [];
     const pinFavorites = state.settings.pinFavoritesFirst;
@@ -2015,12 +2023,11 @@
       );
     }
 
-    // Home contains all sports, all scheduled games, live games,
-    // and completed games returned for the selected date.
+    // Home shows all games from selected leagues plus games featuring starred teams.
     if (state.tab === 'LIVE') {
-      return prioritizePinnedGame(
-        orderGames(allGamesCombined(), favorites, true)
-      );
+      const leagues = getHomeFavoriteLeagues();
+      const games = allGamesCombined().filter(game => leagues.includes(game.league) || isGameFavorite(game, favorites));
+      return prioritizePinnedGame(orderGames(games, favorites, true));
     }
 
     return prioritizePinnedGame(
@@ -2040,9 +2047,10 @@
       return ['No favorite team games', `None of your starred teams play on ${dateText}. Use the previous/next date buttons to check past or upcoming games.`];
     }
     if (state.tab === 'LIVE') {
-      const loaded = SCORE_LEAGUES.some((league) => state.data[league].loaded);
-      if (!loaded) return ['Loading scores…', ''];
-      return ['No live events right now', 'Check NBA, NFL, MLB, MMA, Soccer, college basketball, or college football for live and upcoming events.'];
+      if (isFavoriteSetupEmpty()) return ['Your Home screen is ready to personalize', 'Choose favorite leagues or star individual teams in Settings. Only those games will appear here.'];
+      const loaded = getHomeFavoriteLeagues().some(league => state.data[league].loaded);
+      if (!loaded) return ['Loading your favorites…', ''];
+      return ['No favorite games today', 'No games from your selected leagues or favorite teams are scheduled for this date. Update your favorites in Settings or choose another date.'];
     }
     if (state.tab === 'UFC') {
       const mma = state.data.UFC;
@@ -6979,6 +6987,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.setShowRecords = makeToggleRow(scoreboard, 'Show team records', 'setShowRecords', 'Display each team’s current record beside its name.');
     els.setShowLeaders = makeToggleRow(scoreboard, 'Show quick player leaders', 'setShowLeaders', 'Show the leading player stats beneath game cards.');
 
+    const favoriteSports = makeGroup('Favorite sports & leagues', 'Choose leagues to show every matchup from them on your Home screen. You can also follow individual teams below.');
+    const favoriteLeagueGrid = el('div', 'fav-league-filters favorite-sport-grid');
+    favoriteLeagueGrid.id = 'favoriteLeagueGrid';
+    for (const [code, label] of FAVORITE_LEAGUE_OPTIONS) {
+      const button = el('button', 'fav-league-pill', label); button.type = 'button'; button.dataset.favoriteLeague = code;
+      button.addEventListener('click', async () => { const selected = new Set(state.settings.favoriteLeagues || []); if (selected.has(code)) selected.delete(code); else selected.add(code); await updateSettings({ favoriteLeagues: [...selected] }); renderFavoriteLeaguePills(); });
+      favoriteLeagueGrid.append(button);
+    }
+    favoriteSports.append(favoriteLeagueGrid);
     const favorites = makeGroup('Favorite teams', 'Tap a team to add or remove it from your favorites. Search across supported leagues.');
     const searchWrap = el('div', 'favorite-search-wrap settings-favorite-search');
     const searchIcon = el('span', 'favorite-search-icon', '⌕');
@@ -7044,6 +7061,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
     if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
     applyVisualSettings();
+    renderFavoriteLeaguePills();
     renderTeamChips();
     loadTeamDirectories();
   }
@@ -7064,16 +7082,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const body = els.settingsDrawer && els.settingsDrawer.querySelector('.overlay-body');
     const content = body && body.querySelector('.settings-content');
     const favoriteGroup = body && body.querySelector('[aria-label="Favorite teams"]');
-    if (!body || !content || !favoriteGroup) return;
+    const sportsGroup = body && body.querySelector('[aria-label="Favorite sports & leagues"]');
+    if (!body || !content || !favoriteGroup || !sportsGroup) return;
     favoriteOnboardingActive = true;
-    favoriteOnboardingHiddenNodes = Array.from(content.children).filter((node) => node !== favoriteGroup);
+    favoriteOnboardingHiddenNodes = Array.from(content.children).filter(node => node !== favoriteGroup && node !== sportsGroup);
     favoriteOnboardingHiddenNodes.forEach((node) => { node.hidden = true; });
     const banner = el('section', 'favorite-onboarding-banner');
     banner.id = 'favoriteOnboardingBanner';
     banner.append(
       el('span', 'favorite-onboarding-kicker', 'WELCOME TO SCORES & STREAMS'),
-      el('h2', 'favorite-onboarding-title', 'Choose your favorite teams'),
-      el('p', 'favorite-onboarding-copy', 'Pick the teams you follow. We’ll highlight their games and make your scoreboard feel like yours. You can change your favorites anytime in Settings.')
+      el('h2', 'favorite-onboarding-title', 'Build your personalized Home screen'),
+      el('p', 'favorite-onboarding-copy', 'Choose the leagues you follow, then star individual teams. Home will show games from your selected leagues and matchups involving your favorite teams. You can change these choices anytime in Settings.')
     );
     const actions = el('div', 'favorite-onboarding-actions');
     const skip = el('button', 'favorite-onboarding-skip', 'Maybe later');
@@ -7084,7 +7103,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     done.addEventListener('click', () => { void finishFavoriteOnboarding(); });
     actions.append(skip, done);
     content.prepend(banner);
-    favoriteGroup.append(actions);
+    sportsGroup.append(actions);
     els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
@@ -7092,8 +7111,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     renderTeamChips();
     loadTeamDirectories();
     requestAnimationFrame(() => {
-      favoriteGroup.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      els.favTeamSearchInput?.focus({ preventScroll: true });
+      sportsGroup.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   }
 
@@ -7154,6 +7172,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       state.teamDirectoryLoading = false;
       renderTeamChips();
     }
+  }
+
+  function renderFavoriteLeaguePills() {
+    const selected = new Set(state.settings.favoriteLeagues || []);
+    document.querySelectorAll('[data-favorite-league]').forEach(button => { const active = selected.has(button.dataset.favoriteLeague); button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
   }
 
   function renderTeamChips() {
@@ -9645,7 +9668,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     const requiredLeagues = state.tab === 'LIVE'
-      ? SCORE_LEAGUES
+      ? getHomeFavoriteLeagues()
       : SCORE_LEAGUES.includes(state.tab) ? [state.tab] : [];
     const missingActiveData = requiredLeagues.some((league) => !state.data[league].loaded);
     if (resetHomeDate || missingActiveData) {
@@ -9876,7 +9899,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const dateParam = toEspnDateLocal(state.selectedDate);
     const tabAtStart = state.tab;
     const leaguesToLoad = tabAtStart === 'LIVE'
-      ? SCORE_LEAGUES.slice()
+      ? getHomeFavoriteLeagues()
       : tabAtStart === 'FAV'
         ? [...new Set((state.settings.favorites || [])
             .map((value) => String(value).split(':')[0].toUpperCase())
@@ -9884,6 +9907,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         : SCORE_LEAGUES.includes(tabAtStart) ? [tabAtStart] : SCORE_LEAGUES.slice();
     state.loading = true;
     clearTimeout(state.timer);
+    if (tabAtStart === 'LIVE' && !leaguesToLoad.length) {
+      for (const league of SCORE_LEAGUES) state.data[league] = { games: [], loaded: true, error: null };
+      state.fetchedAt = Date.now(); state.loading = false;
+      renderHeader(); renderList(); renderFeaturedGame(); renderRightRail(); schedule(); return;
+    }
 
     try {
       const settledEntries = await Promise.allSettled(leaguesToLoad.map(async (league) => ({
@@ -10552,18 +10580,17 @@ document.addEventListener(
     if (state.settings.favorites.length) loadFavoriteNextGames();
     // Existing installs that already have favorites should not be interrupted
     // by the new first-run flow. New installs (or users with no picks yet) see it.
-    if (state.settings.favoriteSetupComplete !== true && state.settings.favorites.length > 0) {
+    if (state.settings.favoriteSetupComplete !== true && !isFavoriteSetupEmpty()) {
       state.settings.favoriteSetupComplete = true;
       void window.widget.saveSettings({ favoriteSetupComplete: true });
     }
-    if (state.settings.favoriteSetupComplete !== true) {
-      openFavoriteOnboarding();
-    }
+    renderFavoriteLeaguePills();
+    if (state.settings.favoriteSetupComplete !== true) openFavoriteOnboarding();
     refresh();
     // Warm shared server schedules without delaying the first visible scoreboard.
     const warmLeagues = state.tab === 'FAV'
       ? [...new Set((state.settings.favorites || []).map((value) => String(value).split(':')[0].toUpperCase()).filter((league) => SCORE_LEAGUES.includes(league)))]
-      : state.tab === 'LIVE' ? SCORE_LEAGUES.slice()
+      : state.tab === 'LIVE' ? getHomeFavoriteLeagues()
       : SCORE_LEAGUES.includes(state.tab) ? [state.tab] : SCORE_LEAGUES.slice();
     if (typeof window.widget.warmScoreboardRange === 'function') {
       window.widget.warmScoreboardRange(warmLeagues, state.soccerCompetition, 2, 14)
