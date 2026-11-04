@@ -155,6 +155,213 @@ function parseSchedule(html) {
 }
 
 
+const FIGHTNEWS_SCHEDULE_URL = 'https://schedule.fightnews.com/index.html';
+const FIGHTNEWS_CACHE_TTL_MS = 15 * 60 * 1000;
+const fightNewsCache = { value: null, expiresAt: 0, promise: null };
+
+function normalizeFighterName(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function fightNewsNamesMatch(left, right) {
+  const a = normalizeFighterName(left).split(' ').filter(Boolean);
+  const b = normalizeFighterName(right).split(' ').filter(Boolean);
+  if (!a.length || !b.length || a[0] !== b[0]) return false;
+  if (a.join(' ') === b.join(' ')) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  return shorter.filter(token => longer.includes(token)).length >= Math.max(1, shorter.length - 1);
+}
+
+function parseScheduleDateLine(line) {
+  if (/^updated\b/i.test(line)) return '';
+  const match = String(line || '').match(/\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(\d{4})\b/i);
+  return match ? dateIso(match[1], match[2], Number(match[3])) : '';
+}
+
+function parseClockToIso(dateValue, label) {
+  const dateMatch = String(dateValue || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const raw = String(label || '').trim();
+  const clock = raw.match(/(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i);
+  if (!dateMatch || !clock) return '';
+  let hour = Number(clock[1]) % 12;
+  if (/p/i.test(clock[3])) hour += 12;
+  const minute = Number(clock[2] || 0);
+  let offsetMinutes = null;
+  const gmt = raw.match(/\b(?:GMT|UTC)\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?/i);
+  if (gmt) {
+    offsetMinutes = (Number(gmt[2]) * 60 + Number(gmt[3] || 0)) * (gmt[1] === '-' ? -1 : 1);
+  } else {
+    const zone = raw.match(/\b(EST|EDT|CST|CDT|MST|MDT|PST|PDT|ET|CT|MT|PT)\b/i);
+    if (zone) {
+      const key = zone[1].toUpperCase();
+      const offsets = { EST: -300, EDT: -240, CST: -360, CDT: -300, MST: -420, MDT: -360, PST: -480, PDT: -420 };
+      if (Object.prototype.hasOwnProperty.call(offsets, key)) {
+        offsetMinutes = offsets[key];
+      } else {
+        const year = Number(dateMatch[1]), month = Number(dateMatch[2]), day = Number(dateMatch[3]);
+        const nthSunday = (m, n) => 1 + ((7 - new Date(Date.UTC(year, m - 1, 1)).getUTCDay()) % 7) + (n - 1) * 7;
+        const dstStart = nthSunday(3, 2), dstEnd = nthSunday(11, 1);
+        const isDst = (month > 3 && month < 11) || (month === 3 && day >= dstStart) || (month === 11 && day < dstEnd);
+        offsetMinutes = ({ ET: -300, CT: -360, MT: -420, PT: -480 })[key] + (isDst ? 60 : 0);
+      }
+    }
+  }
+  if (offsetMinutes === null) return '';
+  const utc = Date.UTC(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]), hour, minute) - offsetMinutes * 60000;
+  return new Date(utc).toISOString();
+}
+
+function cleanFightNewsName(value) {
+  return String(value || '')
+    .replace(/\s*\(\s*\d{1,3}\s*[-–]\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*\([^)]*\))?\s*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ').replace(/^[,.:;\s]+|[,.:;\s]+$/g, '').trim();
+}
+
+function parseFightNewsSchedule(html) {
+  const lines = stripHtml(html).split('\n').map(line => line.replace(/^#+\s*/, '').trim()).filter(Boolean);
+  const bouts = [];
+  const byKey = new Map();
+  let activeDate = '';
+  let current = null;
+
+  for (const line of lines) {
+    const parsedDate = parseScheduleDateLine(line);
+    if (parsedDate) { activeDate = parsedDate; current = null; continue; }
+
+    if (!/^fight card\b/i.test(line)) {
+      const matchup = line.match(/^(.{2,100}?)\s*vs\.?\s*(.{2,130})$/i);
+      if (matchup) {
+        const fighterA = cleanFightNewsName(matchup[1]);
+        const fighterB = cleanFightNewsName(matchup[2]);
+        if (fighterA && fighterB && fighterA.length < 90 && fighterB.length < 90) {
+          const key = [activeDate, normalizeFighterName(fighterA), normalizeFighterName(fighterB)].join('|');
+          current = byKey.get(key);
+          if (!current) {
+            current = {
+              date: activeDate, fighterA, fighterB, cardRole: '', cardRoleLabel: '',
+              titleFight: false, title: '', cardStartTimeUtc: '', eventStartTimeUtc: '',
+              broadcastStartTimeUtc: '', mainEventTimeUtc: '', ringWalkTimeUtc: '',
+              cardStartTimeLabel: '', eventStartTimeLabel: '', broadcastStartTimeLabel: '',
+              mainEventTimeLabel: '', ringWalkTimeLabel: '', source: 'FightNews Boxing Schedule'
+            };
+            byKey.set(key, current);
+            bouts.push(current);
+          }
+          continue;
+        }
+      }
+    }
+
+    if (!current) continue;
+    const role = line.match(/\b(co[- ]?main event|main event|undercard|prelims?|preliminary card)\b/i);
+    if (role) {
+      const roleText = role[0].replace(/\s+/g, ' ').trim();
+      current.cardRoleLabel = roleText;
+      current.cardRole = /co[- ]?main/i.test(roleText) ? 'co_main_event'
+        : /main event/i.test(roleText) ? 'main_event'
+        : /prelim/i.test(roleText) ? 'prelims' : 'undercard';
+      const detail = line.slice(role.index + role[0].length).replace(/^[:\s–—-]+/, '').trim();
+      if (/\b(title|champion|championship|WBA|WBC|IBF|WBO|IBO|interim|world)\b/i.test(detail)) {
+        current.titleFight = true;
+        current.title = detail || current.title;
+      }
+    }
+
+    const timeLine = line.match(/\b(estimated\s+ring\s+walks?|ring\s+walks?|estimated\s+event\s+start|event\s+start|broadcast\s+start|card\s+start|first\s+bell|main\s+event)\s*:?\s*(.*)$/i);
+    if (timeLine) {
+      const label = timeLine[1].toLowerCase().replace(/\s+/g, ' ');
+      const timeText = timeLine[2].trim();
+      const clock = timeText.match(/\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?:\s*(?:GMT|UTC)\s*[+-]\s*\d{1,2}(?::?\d{2})?|\s*(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|ET|CT|MT|PT))?/i);
+      if (clock) {
+        const timeLabel = clock[0].trim();
+        const iso = parseClockToIso(activeDate || current.date, timeLabel);
+        if (/ring walk/.test(label)) {
+          current.ringWalkTimeLabel = timeLabel; current.ringWalkTimeUtc = iso;
+        } else if (/main event/.test(label)) {
+          current.mainEventTimeLabel = timeLabel; current.mainEventTimeUtc = iso;
+        } else if (/first bell|card start/.test(label)) {
+          current.cardStartTimeLabel = timeLabel; current.cardStartTimeUtc = iso;
+        } else if (/broadcast/.test(label)) {
+          current.broadcastStartTimeLabel = timeLabel; current.broadcastStartTimeUtc = iso;
+        } else {
+          current.eventStartTimeLabel = timeLabel; current.eventStartTimeUtc = iso;
+        }
+      }
+    }
+  }
+  return { source: 'FightNews Boxing Schedule', sourceUrl: FIGHTNEWS_SCHEDULE_URL, bouts };
+}
+
+async function fetchFightNewsSchedule(forceRefresh = false) {
+  if (!forceRefresh && fightNewsCache.value && fightNewsCache.expiresAt > Date.now()) return fightNewsCache.value;
+  if (fightNewsCache.promise) return fightNewsCache.promise;
+  fightNewsCache.promise = (async () => {
+    const response = await fetch(FIGHTNEWS_SCHEDULE_URL, {
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
+      },
+      signal: AbortSignal.timeout(9000)
+    });
+    if (!response.ok) throw new BoxingApiError('FightNews boxing schedule returned HTTP ' + response.status + '.', response.status, 'fightnews_http_error');
+    const html = await response.text();
+    if (!html || /enable JavaScript|verify that you're not a robot|access denied/i.test(html)) {
+      throw new BoxingApiError('FightNews returned a verification page instead of the boxing schedule.', 503, 'fightnews_blocked');
+    }
+    const result = parseFightNewsSchedule(html);
+    if (!result.bouts.length) throw new BoxingApiError('FightNews schedule did not contain any parseable bouts.', 502, 'fightnews_empty_schedule');
+    fightNewsCache.value = result;
+    fightNewsCache.expiresAt = Date.now() + FIGHTNEWS_CACHE_TTL_MS;
+    return result;
+  })();
+  try { return await fightNewsCache.promise; }
+  finally { fightNewsCache.promise = null; }
+}
+
+function mergeFightNewsSchedule(schedule, supplemental) {
+  if (!schedule || !Array.isArray(schedule.fights) || !supplemental || !Array.isArray(supplemental.bouts)) return schedule;
+  const enrichedFights = schedule.fights.map(fight => {
+    const match = supplemental.bouts.find(candidate => {
+      if (candidate.date && fight.date && candidate.date !== fight.date) return false;
+      const a = fight.fighterA || fight.away?.name;
+      const b = fight.fighterB || fight.home?.name;
+      return (fightNewsNamesMatch(a, candidate.fighterA) && fightNewsNamesMatch(b, candidate.fighterB)) ||
+        (fightNewsNamesMatch(a, candidate.fighterB) && fightNewsNamesMatch(b, candidate.fighterA));
+    });
+    if (!match) return fight;
+    const mainEventTime = match.mainEventTimeUtc || match.eventStartTimeUtc || '';
+    const startTime = match.ringWalkTimeUtc || (match.cardRole === 'main_event' ? mainEventTime : '') ||
+      match.eventStartTimeUtc || match.cardStartTimeUtc || match.broadcastStartTimeUtc || fight.startTime || '';
+    const startTimeLabel = match.ringWalkTimeLabel ||
+      (match.cardRole === 'main_event' ? (match.mainEventTimeLabel || match.eventStartTimeLabel) : '') ||
+      match.eventStartTimeLabel || match.cardStartTimeLabel || match.broadcastStartTimeLabel || fight.startTimeLabel || '';
+    return {
+      ...fight,
+      cardRole: match.cardRole || fight.cardRole || '',
+      cardRoleLabel: match.cardRoleLabel || fight.cardRoleLabel || '',
+      titleFight: !!(fight.titleFight || fight.title || match.titleFight),
+      title: fight.title || match.title || '',
+      startTime, startTimeLabel,
+      startTimeType: match.ringWalkTimeUtc ? 'ring_walks' :
+        (match.cardRole === 'main_event' && match.mainEventTimeUtc ? 'main_event' :
+          (match.eventStartTimeUtc ? 'event_start' : (match.cardStartTimeUtc ? 'card_start' : 'broadcast_start'))),
+      cardStartTime: match.cardStartTimeUtc || '',
+      cardStartTimeLabel: match.cardStartTimeLabel || '',
+      mainEventTime: match.mainEventTimeUtc || '',
+      mainEventTimeLabel: match.mainEventTimeLabel || '',
+      ringWalkTime: match.ringWalkTimeUtc || '',
+      ringWalkTimeLabel: match.ringWalkTimeLabel || '',
+      scheduleTimeSource: 'FightNews Boxing Schedule',
+      scheduleSourceUrl: FIGHTNEWS_SCHEDULE_URL
+    };
+  });
+  return { ...schedule, fights: enrichedFights, timeSource: 'FightNews Boxing Schedule' };
+}
+
+
 const ESPN_BOXING_RANKINGS_URL = 'https://www.espn.com/boxing/story/_/id/21675272/divisional-rankings-best-top-10-fighters-per-division';
 const rankingsCache = { value: null, expiresAt: 0, promise: null };
 
@@ -589,8 +796,21 @@ async function getSchedule(forceRefresh = false) {
     let lastError = null;
     for (const url of [ESPN_BOXING_SCHEDULE_URL, ESPN_BOXING_SCHEDULE_FALLBACK_URL]) {
       try {
-        const value = await fetchSchedulePage(url);
-        if (value.fights.length >= 1) { cache.value = value; cache.expiresAt = Date.now() + CACHE_TTL_MS; return value; }
+        let value = await fetchSchedulePage(url);
+        if (value.fights.length >= 1) {
+          // ESPN remains the primary source for bouts and fighter data. Add
+          // FightNews time/card-role metadata when it is reachable; failure of
+          // the supplemental source must never take the ESPN schedule offline.
+          try {
+            const fightNews = await fetchFightNewsSchedule(forceRefresh);
+            value = mergeFightNewsSchedule(value, fightNews);
+          } catch (supplementalError) {
+            console.warn('[boxing] FightNews timing enrichment unavailable:', supplementalError.message);
+          }
+          cache.value = value;
+          cache.expiresAt = Date.now() + CACHE_TTL_MS;
+          return value;
+        }
         lastError = new BoxingApiError('ESPN returned no upcoming boxing fights.', 502, 'empty_schedule');
       } catch (error) { lastError = error; }
     }
@@ -616,4 +836,4 @@ async function getStatus() {
 }
 function clearCache() { cache.value = null; cache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
