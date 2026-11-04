@@ -273,7 +273,7 @@
     const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record not listed'; copy.append(name, record); wrap.append(copy); return wrap; };
     const center = document.createElement('div'); center.className = 'boxing-featured-center';
     const vs = document.createElement('div'); vs.className = 'boxing-featured-vs'; vs.textContent = 'VS';
-    const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ' · ' + fightTimeCaption(fight) + ' ' + fightTimeLabel(fight);
+    const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ' · ' + (fightTimeCaption(fight) ? fightTimeCaption(fight) + ' ' : '') + fightTimeLabel(fight);
     const actions = document.createElement('div'); actions.className = 'boxing-featured-actions';
     const open = document.createElement('button'); open.type = 'button'; open.textContent = 'OPEN FIGHT ↗'; open.addEventListener('click', () => openFightDetail(fight));
     const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'watch'; watch.textContent = '▶ WATCH LIVE'; watch.addEventListener('click', () => { if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else openFightDetail(fight); });
@@ -300,7 +300,8 @@
     if (type === 'card_start') return 'CARD START';
     if (type === 'broadcast_start') return 'BROADCAST';
     if (type === 'event_start') return 'EVENT START';
-    return 'START TIME';
+    if (!fight.startTime && !fight.startTimeLabel && !fight.ringWalkTime) return '';
+    return 'SCHEDULED START';
   }
 
   function isChampionshipFight(fight) {
@@ -322,7 +323,13 @@
     if (role === 'main_event') return 'MAIN EVENT';
     if (role === 'co_main_event') return 'CO-MAIN';
     if (role === 'prelims') return 'PRELIMS';
-    return 'UNDERCARD';
+    if (role === 'undercard' || role === 'prelims') return 'UNDERCARD';
+    return 'SCHEDULED BOUT';
+  }
+
+  function isUndercardFight(fight) {
+    const role = String(fight?.cardRole || '').toLowerCase();
+    return role === 'undercard' || role === 'prelims';
   }
 
   function renderFightCardSection(container, headingText, fights, className) {
@@ -503,7 +510,7 @@
     body.append(matchup);
     const meta = document.createElement('div'); meta.className = 'boxing-detail-meta';
     const profileSource = [...new Set([fight.away?.profile?.source, fight.home?.profile?.source].filter(Boolean))].join(' + ');
-    [['DATE', fmtDate(fight.date)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['PROFILE DATA', profileSource || 'Scheduled bout information']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
+    [['DATE', fmtDate(fight.date)], ['SCHEDULED TIME', fightTimeCaption(fight) ? fightTimeCaption(fight) + ' · ' + fightTimeLabel(fight) : fightTimeLabel(fight)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['TIME SOURCE', fight.scheduleTimeSource || 'ESPN schedule data'], ['PROFILE DATA', profileSource || 'Scheduled bout information']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
     body.append(meta); overlay.hidden = false;
   }
   function closeFightDetail() { const overlay = document.getElementById('boxingFightDetail'); if (overlay) overlay.hidden = true; state.selectedFight = null; }
@@ -585,9 +592,15 @@
     const featured = fights[0];
     r.append(featuredMatchup(featured));
     const additionalFeatured = fights.filter(fight => fight !== featured && fightPriority(fight) <= 3);
-    const undercards = fights.filter(fight => fight !== featured && fightPriority(fight) > 3);
+    const undercards = fights.filter(fight => fight !== featured && isUndercardFight(fight));
+    const otherBouts = fights.filter(fight => fight !== featured && fightPriority(fight) > 3 && !isUndercardFight(fight));
     renderFightCardSection(r, 'OTHER TITLE & FEATURED BOUTS', additionalFeatured, 'boxing-featured-bouts');
     renderFightCardSection(r, 'UNDERCARD', undercards, 'boxing-undercard');
+    renderFightCardSection(r, 'OTHER SCHEDULED BOUTS', otherBouts, 'boxing-other-bouts');
+    const timingNote = document.createElement('p');
+    timingNote.className = 'boxing-schedule-note';
+    timingNote.textContent = 'Times are shown in your device’s local timezone when the source supplies a timezone. Card and broadcast starts are not guaranteed individual ring-walk times.';
+    r.append(timingNote);
   }
 
   // The shared score-date arrows request Boxing's next/previous scheduled fight date.
