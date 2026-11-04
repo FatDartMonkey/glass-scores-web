@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node --require=./boxing-hook.js web-server.js",
-    "check": "node --check web-server.js && node --check web-api-core.js && node --check boxing-api.js && node --check boxing-hook.js && node --check public/web-api.js && node --check public/renderer.js && node --check public/boxing.js && node --check public/stream-player.js"
+    "check": "node --check web-server.js && node --check cast-relay.js && node --check web-api-core.js && node --check boxing-api.js && node --check boxing-hook.js && node --check public/web-api.js && node --check public/renderer.js && node --check public/boxing.js && node --check public/stream-player.js"
   },
   "dependencies": {
     "hls.js": "^1.7.4"
