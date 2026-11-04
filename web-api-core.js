@@ -1599,9 +1599,10 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   if (cached && cached.promise) return cached.promise;
 
-  const start = `${y}${String(m).padStart(2, '0')}01`;
-  const lastDay = new Date(y, m, 0).getDate();
-  const end = `${y}${String(m).padStart(2, '0')}${String(lastDay).padStart(2, '0')}`;
+  // Include a one-day UTC buffer so events near midnight still appear
+  // on the correct local calendar day for users in any timezone.
+  const start = new Date(Date.UTC(y, m - 1, 1) - 86400000).toISOString().slice(0, 10).replace(/-/g, '');
+  const end = new Date(Date.UTC(y, m, 1) + 86400000).toISOString().slice(0, 10).replace(/-/g, '');
   const promise = Promise.allSettled(leagues.map((league) =>
     loadLeague(league, `${start}-${end}`, league === 'SOCCER' ? competition : undefined)
   )).then((results) => {
