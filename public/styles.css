@@ -13325,3 +13325,70 @@ html.pwa-installed body {
   .favorite-selection-actions { align-items: stretch; flex-direction: column; }
   .favorite-selection-confirm { width: 100%; }
 }
+
+
+/* Favorite sports: expand individual leagues directly beneath the chosen sport */
+#favoriteSportGrid.favorite-sport-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.favorite-sport-option {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 7px;
+}
+.favorite-sport-option.expanded {
+  grid-column: 1 / -1;
+  padding: 9px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: rgba(255,255,255,.025);
+}
+.favorite-sport-option > .favorite-sport-pill {
+  width: 100%;
+  min-height: 39px;
+  text-align: center;
+}
+.favorite-sport-option > .favorite-sport-pill.expanded {
+  border-color: rgba(160,180,220,.4);
+}
+.favorite-sport-leagues {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.favorite-sport-all-pill {
+  width: 100%;
+  min-height: 35px;
+  border-style: dashed;
+}
+.favorite-sport-league-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.favorite-sport-league-pill {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 7px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.favorite-inline-league-hint {
+  margin-top: 2px;
+}
+@media (max-width: 420px) {
+  #favoriteSportGrid.favorite-sport-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .favorite-sport-option.expanded {
+    grid-column: 1;
+  }
+  .favorite-sport-league-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
