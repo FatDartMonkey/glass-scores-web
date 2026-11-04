@@ -183,8 +183,8 @@
     timer: null,
     pinned: true,
     favLeagueFilter: 'ALL',
-    teamDirectories: { NBA: [], NFL: [], CBB: [], CFB: [] },
-    teamDirectoryLoaded: { NBA: false, NFL: false, CBB: false, CFB: false },
+    teamDirectories: { NBA: [], NFL: [], CBB: [], CFB: [], MLB: [], SOCCER: [] },
+    teamDirectoryLoaded: { NBA: false, NFL: false, CBB: false, CFB: false, MLB: false, SOCCER: false },
     teamDirectoryLoading: false,
     liveLevelFilter: 'all',
     liveSportFilter: 'all',
@@ -6984,6 +6984,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
+  const SOCCER_FAVORITE_COMPETITIONS = [
+    ['eng.1', 'Premier League'], ['eng.2', 'Championship'], ['esp.1', 'La Liga'],
+    ['ger.1', 'Bundesliga'], ['ita.1', 'Serie A'], ['fra.1', 'Ligue 1'],
+    ['usa.1', 'MLS'], ['mex.1', 'Liga MX'], ['uefa.champions', 'Champions League'],
+    ['uefa.europa', 'Europa League'], ['ned.1', 'Eredivisie'], ['por.1', 'Primeira Liga'],
+    ['sco.1', 'Scottish Premiership'], ['bra.1', 'Brasileirão'],
+    ['conmebol.libertadores', 'Copa Libertadores'], ['usa.nwsl', 'NWSL']
+  ];
+
   async function loadTeamDirectories() {
     if (state.teamDirectoryLoading) return;
     const pending = LEAGUES.filter((league) => !state.teamDirectoryLoaded[league]);
@@ -6992,13 +7001,26 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.favoriteDirectoryCount) els.favoriteDirectoryCount.textContent = 'Loading full team directories…';
     try {
       await Promise.all(pending.map(async (league) => {
-        try {
-          const result = await window.widget.fetchTeamDirectory(league);
-          if (result && result.ok && Array.isArray(result.teams)) {
-            state.teamDirectories[league] = result.teams;
-            state.teamDirectoryLoaded[league] = true;
-          }
-        } catch (_) {}
+        if (league !== 'SOCCER') {
+          try {
+            const result = await window.widget.fetchTeamDirectory(league);
+            if (result && result.ok && Array.isArray(result.teams)) {
+              state.teamDirectories[league] = result.teams;
+              state.teamDirectoryLoaded[league] = true;
+            }
+          } catch (_) {}
+          return;
+        }
+        const results = await Promise.allSettled(SOCCER_FAVORITE_COMPETITIONS.map(async ([competitionId, competitionName]) => {
+          const result = await window.widget.fetchTeamDirectory('SOCCER', competitionId);
+          if (!result || !result.ok || !Array.isArray(result.teams)) throw new Error(result?.error || 'Team directory unavailable');
+          return result.teams.map((team) => ({ ...team, league: 'SOCCER', competitionId, competitionName }));
+        }));
+        const teams = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+        if (teams.length) {
+          state.teamDirectories.SOCCER = teams;
+          state.teamDirectoryLoaded.SOCCER = true;
+        }
       }));
     } finally {
       state.teamDirectoryLoading = false;
@@ -7036,14 +7058,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const deduped = new Map();
     for (const team of teams) {
-      const key = `${team.league}:${team.id || team.abbr}`;
+      const key = `${team.league}:${team.competitionId || ''}:${team.id || team.abbr}`;
       if (!deduped.has(key)) deduped.set(key, team);
     }
     const filtered = [...deduped.values()].filter((team) => {
       if (!query) return true;
       const haystack = normalizePickerText([
         team.name, team.fullName, team.shortName, team.location,
-        team.nickname, team.abbr, team.abbreviation, team.league
+        team.nickname, team.abbr, team.abbreviation, team.league, team.competitionName
       ].filter(Boolean).join(' '));
       return query.split(/\s+/).every((token) => haystack.includes(token));
     }).sort((a, b) => a.league.localeCompare(b.league) || String(a.name).localeCompare(String(b.name)));
@@ -7070,7 +7092,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       chip.append(createTeamLogoFrame(team, team.league, 'team-picker-logo', 'team-picker-logo-frame'));
       const meta = el('span', 'team-picker-meta');
       meta.append(el('span', 'team-picker-name', team.fullName || team.name || team.shortName || abbr));
-      meta.append(el('span', 'team-picker-sub', `${team.league} · ${abbr}${team.location && team.location !== team.name ? ' · ' + team.location : ''}`));
+      meta.append(el('span', 'team-picker-sub', team.league === 'SOCCER' ? `${team.competitionName || 'Soccer'} · ${abbr}` : `${team.league} · ${abbr}${team.location && team.location !== team.name ? ' · ' + team.location : ''}`));
       chip.append(meta, el('span', 'team-picker-star', fav ? '\u2605' : '☆'));
       chip.onclick = () => toggleFavoriteTeam(team.league, abbr);
       els.teamChipGrid.append(chip);
