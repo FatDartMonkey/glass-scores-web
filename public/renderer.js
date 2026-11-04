@@ -10028,6 +10028,51 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
+  const soccerCompetitionGameDateCache = new Map();
+  let soccerCompetitionIndicatorRequest = 0;
+
+  async function updateSoccerCompetitionGameIndicators() {
+    if (!els.soccerCompetitionMenu || els.soccerCompetitionMenu.hidden ||
+        !window.widget?.fetchCalendarMonth) return;
+    const requestId = ++soccerCompetitionIndicatorRequest;
+    const selectedDateKey = toEspnDateLocal(state.selectedDate);
+    const year = state.selectedDate.getFullYear();
+    const month = state.selectedDate.getMonth() + 1;
+    const monthKey = year + '-' + String(month).padStart(2, '0');
+    const options = Array.from(els.soccerCompetitionSelect?.options || []);
+    const competitionIds = options.map(option => option.value).filter(Boolean);
+    const results = await Promise.allSettled(competitionIds.map(async competitionId => {
+      const cacheKey = monthKey + ':' + competitionId;
+      let dates = soccerCompetitionGameDateCache.get(cacheKey);
+      if (!dates) {
+        const result = await window.widget.fetchCalendarMonth(year, month, ['SOCCER'], competitionId);
+        if (!result || !Array.isArray(result.leagues) || !result.leagues.includes('SOCCER')) {
+          throw new Error('Soccer competition calendar unavailable');
+        }
+        dates = new Set((result.eventTimes || []).map(value => {
+          const date = new Date(value);
+          return Number.isFinite(date.getTime()) ? toEspnDateLocal(date) : '';
+        }).filter(Boolean));
+        soccerCompetitionGameDateCache.set(cacheKey, dates);
+      }
+      return { competitionId, hasGames: dates.has(selectedDateKey) };
+    }));
+    if (requestId !== soccerCompetitionIndicatorRequest || !els.soccerCompetitionMenu || els.soccerCompetitionMenu.hidden) return;
+    const availability = new Map(results.filter(result => result.status === 'fulfilled')
+      .map(result => [result.value.competitionId, result.value.hasGames]));
+    els.soccerCompetitionMenu.querySelectorAll('[data-soccer-competition]').forEach(item => {
+      const hasGames = availability.get(item.dataset.soccerCompetition);
+      item.classList.toggle('has-games', hasGames === true);
+      item.classList.toggle('no-games', hasGames === false);
+      item.querySelector('.soccer-competition-game-dot')?.remove();
+      if (hasGames === true) {
+        const dot = el('span', 'soccer-competition-game-dot');
+        dot.setAttribute('aria-label', 'Games scheduled on selected date');
+        item.insertBefore(dot, item.querySelector('.soccer-competition-option-check'));
+      }
+    });
+  }
+
   function updateSoccerCompetitionPicker() {
     if (!els.soccerCompetitionSelect || !els.soccerCompetitionMenu) return;
     const selected = els.soccerCompetitionSelect.selectedOptions[0];
@@ -10038,6 +10083,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       item.type = 'button';
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', String(option.value === state.soccerCompetition));
+      item.dataset.soccerCompetition = option.value;
       const name = el('span', 'soccer-competition-option-name', option.textContent);
       const check = el('span', 'soccer-competition-option-check', option.value === state.soccerCompetition ? '✓' : '');
       item.append(name, check);
@@ -10047,6 +10093,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         els.soccerCompetitionSelect.value = option.value;
         state.soccerCompetition = option.value;
         updateSoccerCompetitionPicker();
+        void updateSoccerCompetitionGameIndicators();
         state.data.SOCCER = { games: [], loaded: false, error: null };
         for (const key of Array.from(state.summaryCache.keys())) {
           if (key.startsWith('SOCCER:')) state.summaryCache.delete(key);
@@ -10078,6 +10125,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         els.soccerCompetitionMenu.hidden = false;
         els.soccerCompetitionTrigger.setAttribute('aria-expanded', 'true');
         els.soccerCompetitionPicker.classList.add('open');
+        void updateSoccerCompetitionGameIndicators();
       } else closeSoccerCompetitionPicker();
     });
     document.addEventListener('pointerdown', (event) => {
