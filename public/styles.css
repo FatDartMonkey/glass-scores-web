@@ -13694,3 +13694,35 @@ html.pwa-installed body {
   padding-top: 4px;
 }
 .pbp-row-assist .pbp-assist-label { font-size: 7px; }
+
+
+/* Soccer game detail uses the shared player-card play-by-play feed. */
+#statsDrawer.soccer-game .detail-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+#statsDrawer.soccer-game[data-view="pbp"] .detail-panes > .pane:not(.pane-pbp) {
+  display: none !important;
+}
+#statsDrawer.soccer-game[data-view="pbp"] .detail-panes > .pane-pbp {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+#statsDrawer.soccer-game[data-view="pbp"] #pbpToolbar {
+  flex: 0 0 auto !important;
+  min-height: 0;
+  overflow: visible !important;
+}
+#statsDrawer.soccer-game[data-view="pbp"] #pbpBody {
+  flex: 1 1 auto !important;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+#statsDrawer.soccer-game #pbpBody .pbp-featured-play {
+  border-left: 3px solid rgba(48,209,88,.45);
+}
