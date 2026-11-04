@@ -9150,11 +9150,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       return;
     }
     const pinnedKey = String(state.settings.pinnedGameKey || '');
+    const games = gamesForTab();
+    // A pinned card must still respect Home's favorite-only filter.
     const pinnedGame = pinnedKey
-      ? allGamesCombined().find((item) => gameSettingsKey(item) === pinnedKey)
+      ? games.find((item) => gameSettingsKey(item) === pinnedKey)
       : null;
-    let games = gamesForTab();
-    if (state.tab === 'LIVE' && !games.length) games = allGamesCombined();
     const game = pinnedGame || games.find((item) => item.state === 'in') || games.find((item) => item.state === 'pre') || games[0];
     if (!game) { els.featuredGame.hidden = true; return; }
     const isPinned = gameSettingsKey(game) === pinnedKey && !!pinnedKey;
