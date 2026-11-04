@@ -8240,7 +8240,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function getStandings(league, forceRefresh = false) {
     const cached = state.standingsCache.get(league);
     if (!forceRefresh && cached && cached.expiresAt > Date.now()) return { ok: true, standings: cached.value };
-    const response = await window.widget.fetchStandings(league, forceRefresh);
+    const response = await window.widget.fetchStandings(league, forceRefresh, league === 'SOCCER' ? state.soccerCompetition : undefined);
     if (response && response.ok && response.standings) {
       state.standingsCache.set(league, { value: response.standings, expiresAt: Date.now() + 5 * 60 * 1000 });
     }
