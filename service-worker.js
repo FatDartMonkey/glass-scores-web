@@ -1,10 +1,10 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v63';
+const CACHE_NAME = 'scores-and-streams-shell-v64';
 const SHELL_ASSETS = [
   '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css',
   '/sport-match-layout.css', '/pwa-install.css', '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest',
-  '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/web-stream-player.js', '/vendor/hls.min.js'
+  '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/web-stream-player.js', '/cast-bootstrap.js', '/cast-receiver.html', '/cast-receiver.js', '/vendor/hls.min.js'
 ];
 const NETWORK_FIRST_ASSETS = new Set(SHELL_ASSETS.filter((asset) => !asset.includes('/icons/') && !asset.includes('/vendor/')));
 self.addEventListener('install',(event)=>{event.waitUntil(caches.open(CACHE_NAME).then((cache)=>Promise.allSettled(SHELL_ASSETS.map((asset)=>cache.add(asset)))).then(()=>self.skipWaiting()));});
