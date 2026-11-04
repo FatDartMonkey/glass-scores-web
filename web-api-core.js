@@ -2667,86 +2667,57 @@ async function getEspnTeamDirectory(league, competitionId) {
 
   const promise = (async () => {
     if (league === 'SOCCER') {
-      // Prefer the selected competition's standings: ESPN's /teams directory
-      // can return a broad cross-competition list for some soccer slugs.
-      // Some competitions expose standings in a slightly different JSON shape,
-      // so retain a recursive extraction fallback instead of silently returning
-      // an empty directory (which previously made Favorites look EPL-only).
+      // The /teams endpoint is the authoritative roster for a competition.
+      // Standings are incomplete for cups, group-based tournaments, and
+      // competitions whose table has not populated yet. Build Favorites from
+      // the actual team directory first; only use standings as a fallback.
       const competition = SOCCER_COMPETITIONS[config.leagueSlug];
-      let json = null;
-      let standingsError = null;
+      let teams = [];
+      let directoryError = null;
+
       try {
-        json = await fetchJson(`${config.standings}?_t=${Date.now()}`);
+        const directoryJson = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
+        teams = normalizeTeamDirectory(directoryJson, 'SOCCER');
       } catch (error) {
-        standingsError = error;
+        directoryError = error;
       }
 
-      let rows = json
-        ? normalizeStandings(json, 'SOCCER').groups.flatMap((group) => group.rows || [])
-        : [];
-
-      if (!rows.length && json) {
-        const seen = new Set();
-        const visit = (node) => {
-          if (!node || typeof node !== 'object') return;
-          if (Array.isArray(node.entries)) {
-            for (const entry of node.entries) {
-              const team = entry && entry.team;
-              const id = String(team && team.id || '');
-              const name = team && (team.displayName || team.shortDisplayName || team.name);
-              if (!id || !name || seen.has(id)) continue;
-              seen.add(id);
-              const logo = (team.logos && team.logos[0] && team.logos[0].href) || team.logo || '';
-              rows.push({
-                id, name,
-                abbr: team.abbreviation || team.abbr || id,
-                logo
-              });
-            }
-          }
-          if (Array.isArray(node)) {
-            for (const child of node) visit(child);
-          } else {
-            for (const value of Object.values(node)) {
-              if (value && typeof value === 'object') visit(value);
-            }
-          }
-        };
-        visit(json);
-      }
-
-      // Last-resort fallback for competitions whose standings endpoint is
-      // temporarily unavailable. Keep this scoped to the requested slug.
-      if (!rows.length) {
+      if (!teams.length) {
         try {
-          const directoryJson = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
-          rows = normalizeTeamDirectory(directoryJson, 'SOCCER');
-        } catch (directoryError) {
-          const reason = directoryError && directoryError.message || (standingsError && standingsError.message);
+          const standingsJson = await fetchJson(`${config.standings}?_t=${Date.now()}`);
+          const rows = normalizeStandings(standingsJson, 'SOCCER').groups
+            .flatMap((group) => group.rows || []);
+          teams = rows
+            .filter((team) => team && team.id && team.name)
+            .map((team) => ({
+              id: String(team.id),
+              league: 'SOCCER',
+              name: team.name,
+              fullName: team.name,
+              shortName: team.name,
+              abbr: team.abbr || team.id,
+              logo: team.logo || '',
+              logoCandidates: team.logo ? [team.logo] : [],
+              color: '#3b82f6'
+            }));
+        } catch (standingsError) {
+          const reason = standingsError && standingsError.message ||
+            (directoryError && directoryError.message);
           throw new Error(`Unable to load ${competition ? competition.name : 'soccer'} teams${reason ? ': ' + reason : '.'}`);
         }
       }
 
-      const teams = rows
+      return [...new Map(teams
         .filter((team) => team && team.id && (team.name || team.fullName))
-        .map((team) => ({
+        .map((team) => [String(team.id), {
+          ...team,
           id: String(team.id),
           league: 'SOCCER',
-          name: team.name || team.fullName,
-          fullName: team.fullName || team.name,
-          shortName: team.shortName || team.name || team.fullName,
-          location: team.location || '',
-          nickname: team.nickname || '',
-          abbr: team.abbr || team.abbreviation || team.id,
-          logo: team.logo || '',
-          logoCandidates: team.logo ? [team.logo] : (team.logoCandidates || []),
-          color: team.color || '#3b82f6',
           competitionId: config.leagueSlug,
           competitionName: competition ? competition.name : 'Soccer'
-        }));
-      return [...new Map(teams.map((team) => [team.id, team])).values()];
+        }])
+      ).values()];
     }
-
     const json = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
     return normalizeTeamDirectory(json, league);
   })();
