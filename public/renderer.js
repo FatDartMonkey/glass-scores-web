@@ -6797,6 +6797,98 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
+  function providerLiveTitleTokens(item) {
+    const normalize = (value) => String(value || '').normalize('NFD')
+      .replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+    return normalize(item && (item.title || item.name || item.description))
+      .split(' ').filter((token) => token.length >= 2 &&
+        !['vs', 'versus', 'at', 'live', 'now', 'game', 'match', 'basketball', 'football', 'ncaa', 'ncaam', 'ncaaf'].includes(token));
+  }
+
+  function providerLiveTitleMatchesGame(item, game) {
+    const tokens = providerLiveTitleTokens(item);
+    if (tokens.length < 2 || !game) return false;
+    const names = [game.away && game.away.abbr, game.away && game.away.name, game.away && game.away.fullName,
+      game.home && game.home.abbr, game.home && game.home.name, game.home && game.home.fullName].filter(Boolean).join(' ');
+    const haystack = String(names).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+    return tokens.every((token) => haystack.includes(token));
+  }
+
+  function isNearProviderLiveStart(game, now) {
+    const start = Date.parse(game && game.date || '');
+    return Number.isFinite(start) && Math.abs(now - start) <= 18 * 60 * 60 * 1000;
+  }
+
+  async function syncProviderLiveGames(forceRefresh = false) {
+    const hub = state.streamsHub;
+    if (hub.forcedLiveSyncPromise) return hub.forcedLiveSyncPromise;
+    if (!forceRefresh && hub.forcedLiveSyncAt && Date.now() - hub.forcedLiveSyncAt < 20000) return hub.forcedLiveGames;
+    if (!window.widget || typeof window.widget.fetchStreamCatalogs !== 'function' ||
+        typeof window.widget.fetchStreamCatalog !== 'function') return hub.forcedLiveGames;
+
+    hub.forcedLiveSyncPromise = (async () => {
+      try {
+        if (!hub.liveCatalog || !hub.liveCatalog.id) {
+          const catalogs = await window.widget.fetchStreamCatalogs(false);
+          if (!catalogs || !catalogs.ok || !catalogs.liveCatalog || !catalogs.liveCatalog.id) return hub.forcedLiveGames;
+          hub.liveCatalog = catalogs.liveCatalog;
+        }
+        await loadLiveNowIndex(forceRefresh);
+        const liveItems = (hub.liveNowItems || []).filter((item) => item && item.id && providerLiveTitleTokens(item).length >= 2).slice(0, 40);
+        const now = Date.now();
+        const scoreboardGames = SCORE_LEAGUES.flatMap((league) => state.data[league].games || []);
+        const forced = new Map();
+        const unresolved = [];
+
+        for (const item of liveItems) {
+          const existing = scoreboardGames.find((game) => game.state !== 'post' &&
+            isNearProviderLiveStart(game, now) && providerLiveTitleMatchesGame(item, game));
+          if (existing) {
+            existing.state = 'in';
+            existing.providerLive = true;
+            if (!existing.statusName || /scheduled|pre.?game/i.test(existing.statusName)) existing.statusName = 'LIVE · STREAM AVAILABLE';
+            forced.set(String(existing.league) + ':' + String(existing.id), existing);
+          } else {
+            unresolved.push(item);
+          }
+        }
+
+        // If ESPN's selected-day scoreboard omitted an event, recover the
+        // actual ESPN game object from team schedules using the provider's
+        // confirmed-live event title, then surface it in the Live feed.
+        const lookups = unresolved.slice(0, 12).map(async (item) => {
+          if (typeof window.widget.searchGames !== 'function') return null;
+          const response = await window.widget.searchGames(String(item.title || item.name || ''));
+          const results = Array.isArray(response && response.results) ? response.results : [];
+          const match = results.filter((game) => game && game.state !== 'post' &&
+            isNearProviderLiveStart(game, now) && providerLiveTitleMatchesGame(item, game))
+            .sort((a, b) => Math.abs(Date.parse(a.date) - now) - Math.abs(Date.parse(b.date) - now))[0];
+          if (!match) return null;
+          match.state = 'in';
+          match.providerLive = true;
+          if (!match.statusName || /scheduled|pre.?game/i.test(match.statusName)) match.statusName = 'LIVE · STREAM AVAILABLE';
+          return match;
+        });
+        const recovered = await Promise.allSettled(lookups);
+        for (const result of recovered) {
+          if (result.status !== 'fulfilled' || !result.value) continue;
+          const game = result.value;
+          forced.set(String(game.league) + ':' + String(game.id), game);
+        }
+
+        hub.forcedLiveGames = [...forced.values()];
+        hub.forcedLiveSyncAt = Date.now();
+        return hub.forcedLiveGames;
+      } catch (error) {
+        console.warn('Could not reconcile Sports Streams Live Now events with ESPN games:', error);
+        return hub.forcedLiveGames;
+      }
+    })();
+    try { return await hub.forcedLiveSyncPromise; }
+    finally { hub.forcedLiveSyncPromise = null; }
+  }
   function streamHubCategory() {
     return state.streamsHub.categories.find((category) =>
       category.key === state.streamsHub.categoryKey
@@ -9029,6 +9121,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         }
       }
       if (SCORE_LEAGUES.some((lg) => state.data[lg].loaded)) state.fetchedAt = res.fetchedAt;
+
+      // Provider Live Now is authoritative for stream availability. Reconcile
+      // it against ESPN schedules so streamed games omitted from the scoreboard
+      // still appear in the Live category.
+      await syncProviderLiveGames();
 
       await primeStartedGamePlayByPlay();
 
