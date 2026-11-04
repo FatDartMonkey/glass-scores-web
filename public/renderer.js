@@ -4861,78 +4861,76 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const body = els.statsBody;
     body.replaceChildren();
 
-    const scoreCard = el('section', 'soccer-overview-scorecard');
+    const status = game.state === 'post'
+      ? 'FULL TIME'
+      : game.state === 'in'
+        ? (game.clock ? 'LIVE · ' + game.clock : 'LIVE')
+        : 'UPCOMING';
+    const scoreCard = el('section', 'soccer-overview-scorecard ' + (game.state === 'in' ? 'is-live' : game.state === 'post' ? 'is-finished' : 'is-upcoming'));
 
     [
-      { team: game.away },
-      { team: game.home }
+      { team: game.away, side: 'away' },
+      { team: game.home, side: 'home' }
     ].forEach(function(entry) {
-      const team = entry.team;
-      const panel = el('div', 'soccer-overview-team');
+      const team = entry.team || {};
+      const panel = el('div', 'soccer-overview-team soccer-overview-team-' + entry.side);
 
       if (team.logo) {
         const logo = el('img', 'soccer-overview-logo');
         logo.src = team.logo;
         logo.alt = '';
         logo.loading = 'lazy';
+        logo.decoding = 'async';
         logo.referrerPolicy = 'no-referrer';
-        logo.addEventListener('error', function() {
-          logo.remove();
-        });
+        logo.addEventListener('error', function() { logo.remove(); });
         panel.append(logo);
+      } else {
+        panel.append(el('span', 'soccer-overview-logo-fallback', String(team.abbr || '—').slice(0, 3)));
       }
 
       panel.append(
-        el('strong', 'soccer-overview-team-name', team.name || team.abbr),
-        el('span', 'soccer-overview-abbr', team.abbr || '')
+        el('strong', 'soccer-overview-team-name', team.name || team.abbr || 'Team'),
+        el('span', 'soccer-overview-abbr', team.abbr || (entry.side === 'away' ? 'AWAY' : 'HOME'))
       );
 
       const score = game.state === 'pre'
-        ? '?'
-        : String(team.score === undefined ? '?' : team.score);
-
+        ? '—'
+        : String(team.score === undefined || team.score === null ? '0' : team.score);
       panel.append(el('strong', 'soccer-overview-score', score));
       scoreCard.append(panel);
     });
 
-    let status = 'UPCOMING';
-
-    if (game.state === 'post') {
-      status = 'FULL TIME';
-    } else if (game.state === 'in') {
-      status = game.clock ? 'LIVE · ' + game.clock : 'LIVE';
-    }
-
-    scoreCard.append(el('div', 'soccer-overview-status', status));
+    const statusWrap = el('div', 'soccer-overview-status-wrap');
+    const statusBadge = el('span', 'soccer-overview-status');
+    if (game.state === 'in') statusBadge.append(el('span', 'soccer-overview-status-dot'));
+    statusBadge.append(document.createTextNode(status));
+    statusWrap.append(statusBadge);
+    statusWrap.append(el('span', 'soccer-overview-status-caption',
+      game.state === 'in' ? 'MATCH IN PROGRESS' : game.state === 'post' ? 'FINAL RESULT' : 'FIXTURE DETAILS'
+    ));
+    scoreCard.append(statusWrap);
     body.append(scoreCard);
 
     const details = el('section', 'soccer-overview-details');
-
-    const kickoff = game.date &&
-      !Number.isNaN(new Date(game.date).getTime())
-        ? new Date(game.date).toLocaleString()
-        : 'Not provided by ESPN';
+    const kickoff = game.date && !Number.isNaN(new Date(game.date).getTime())
+      ? new Date(game.date).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : 'Not provided by ESPN';
 
     [
-      ['MATCH', formatSoccerStatusLabel(game, status)],
-      ['VENUE', game.venue || 'Not provided by ESPN'],
-      ['BROADCAST', game.broadcast || 'Not provided by ESPN'],
-      ['KICKOFF', kickoff]
+      ['MATCH STATUS', formatSoccerStatusLabel(game, status), '◷'],
+      ['VENUE', game.venue || 'Not provided by ESPN', '⌖'],
+      ['BROADCAST', game.broadcast || 'Not provided by ESPN', '▣'],
+      ['KICKOFF', kickoff, '◴']
     ].forEach(function(pair) {
       const item = el('div', 'soccer-overview-detail');
-
-      item.append(
-        el('span', 'soccer-overview-detail-label', pair[0]),
-        el('strong', 'soccer-overview-detail-value', pair[1])
-      );
-
+      const label = el('span', 'soccer-overview-detail-label');
+      label.append(el('span', 'soccer-overview-detail-icon', pair[2]), document.createTextNode(pair[0]));
+      item.append(label, el('strong', 'soccer-overview-detail-value', pair[1]));
       details.append(item);
     });
-
     body.append(details);
 
     const rows = getSoccerMatchStatRows(game, summary);
-
     const highlights = rows.filter(function(stat) {
       return /possession|total.*shots|^shots$|shots.*target|shots.*goal|corner/i.test(stat.label);
     }).slice(0, 4);
@@ -4940,22 +4938,37 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (highlights.length) {
       const section = el('section', 'soccer-overview-highlights');
       section.append(el('div', 'stat-group-title', 'MATCH SNAPSHOT'));
-
       const grid = el('div', 'soccer-highlight-grid');
 
       highlights.forEach(function(stat) {
         const item = el('div', 'soccer-highlight-card');
-
+        const valueRow = el('div', 'soccer-highlight-value-row');
+        valueRow.append(
+          el('strong', 'soccer-highlight-away', stat.away),
+          el('span', 'soccer-highlight-separator', '—'),
+          el('strong', 'soccer-highlight-home', stat.home)
+        );
         item.append(
           el('span', 'soccer-highlight-label', stat.label),
-          el('strong', 'soccer-highlight-value', stat.away + ' – ' + stat.home),
-          el(
-            'span',
-            'soccer-highlight-teams',
-            (game.away.abbr || 'Away') + ' vs ' + (game.home.abbr || 'Home')
-          )
+          valueRow
         );
 
+        const awayValue = Number.parseFloat(String(stat.away).replace(/,/g, ''));
+        const homeValue = Number.parseFloat(String(stat.home).replace(/,/g, ''));
+        if (Number.isFinite(awayValue) && Number.isFinite(homeValue) && awayValue >= 0 && homeValue >= 0 && awayValue + homeValue > 0) {
+          const total = awayValue + homeValue;
+          const meter = el('div', 'soccer-highlight-meter');
+          const awayMeter = el('span', 'soccer-highlight-meter-away');
+          const homeMeter = el('span', 'soccer-highlight-meter-home');
+          awayMeter.style.width = (awayValue / total * 100).toFixed(1) + '%';
+          homeMeter.style.width = (homeValue / total * 100).toFixed(1) + '%';
+          meter.append(awayMeter, homeMeter);
+          item.append(meter);
+        }
+
+        item.append(el('span', 'soccer-highlight-teams',
+          (game.away.abbr || 'Away') + ' <-> ' + (game.home.abbr || 'Home')
+        ));
         grid.append(item);
       });
 
@@ -4963,26 +4976,83 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       body.append(section);
     }
 
-    const events = summary.soccer && summary.soccer.keyEvents || [];
+    const events = summary && summary.soccer && Array.isArray(summary.soccer.keyEvents)
+      ? summary.soccer.keyEvents.slice(-4).reverse()
+      : [];
+    const eventSection = el('section', 'soccer-overview-events');
+    eventSection.append(el('div', 'stat-group-title', 'RECENT MATCH EVENTS'));
 
     if (events.length) {
-      const section = el('section', 'soccer-overview-events');
-      section.append(el('div', 'stat-group-title', 'RECENT MATCH EVENTS'));
+      const list = el('div', 'soccer-overview-event-grid');
+      const eventIcons = {
+        goal: '⚽',
+        'penalty-goal': '⚽',
+        'own-goal': '⚽',
+        'yellow-card': '🟨',
+        'red-card': '🟥',
+        sub: '↔',
+        var: '▣',
+        offside: '⚑',
+        corner: '◈',
+        save: '✋',
+        shot: '◉',
+        foul: '⚑'
+      };
+      const eventLabels = {
+        goal: 'GOAL',
+        'penalty-goal': 'PENALTY GOAL',
+        'own-goal': 'OWN GOAL',
+        'yellow-card': 'YELLOW CARD',
+        'red-card': 'RED CARD',
+        sub: 'SUBSTITUTION',
+        var: 'VAR REVIEW',
+        offside: 'OFFSIDE',
+        corner: 'CORNER',
+        save: 'SAVE',
+        shot: 'SHOT',
+        foul: 'FOUL'
+      };
 
-      events.slice(-3).reverse().forEach(function(event) {
-        const row = el('div', 'soccer-overview-event');
-
-        row.append(
-          el('span', 'soccer-overview-event-time', event.clock || '?'),
-          el('strong', '', event.player || event.text || 'Match event'),
-          el('span', 'soccer-overview-event-team', event.teamAbbr || '')
+      events.forEach(function(event) {
+        const kind = event.soccerKind || event.kind || 'event';
+        const row = el('article', 'soccer-overview-event soccer-overview-event-' + kind);
+        const top = el('div', 'soccer-overview-event-top');
+        top.append(
+          el('span', 'soccer-overview-event-time', event.clock || '—'),
+          el('span', 'soccer-overview-event-type', eventLabels[kind] || 'MATCH EVENT')
         );
+        row.append(top);
 
-        section.append(row);
+        const player = (event.players && event.players[0]) || null;
+        const copy = el('div', 'soccer-overview-event-copy');
+        if (player && player.headshot) {
+          const image = el('img', 'soccer-overview-event-headshot');
+          image.src = player.headshot;
+          image.alt = '';
+          image.loading = 'lazy';
+          image.decoding = 'async';
+          image.referrerPolicy = 'no-referrer';
+          image.addEventListener('error', function() { image.remove(); });
+          copy.append(image);
+        }
+        const textCopy = el('div', 'soccer-overview-event-text');
+        const mainText = event.player || (player && (player.fullName || player.name)) || event.text || 'Match event';
+        textCopy.append(el('strong', 'soccer-overview-event-player', mainText));
+        const detailText = event.secondaryPlayer
+          ? (kind === 'sub' ? 'OFF: ' : 'ASSIST: ') + event.secondaryPlayer
+          : (event.text && event.text !== mainText ? event.text : eventLabels[kind] || 'Match event');
+        if (detailText) textCopy.append(el('span', 'soccer-overview-event-detail', detailText));
+        copy.append(textCopy);
+        row.append(copy);
+
+        if (event.teamAbbr) row.append(el('span', 'soccer-overview-event-team', event.teamAbbr));
+        list.append(row);
       });
-
-      body.append(section);
+      eventSection.append(list);
+    } else {
+      eventSection.append(el('div', 'soccer-overview-events-empty', 'No match events have been published for this fixture yet.'));
     }
+    body.append(eventSection);
   }
 
   function renderSoccerStatsPane(game, summary) {
@@ -6409,13 +6479,42 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const pbp = (summary && summary.pbp) || { kind: 'none', plays: [], drives: [] };
     const allDrives = Array.isArray(pbp.drives) ? pbp.drives : [];
-    const allPlays = Array.isArray(pbp.plays) ? pbp.plays : [];
+    const normalizedPlays = Array.isArray(pbp.plays) ? pbp.plays : [];
+    const soccerEvents = game.league === 'SOCCER' && summary && summary.soccer && Array.isArray(summary.soccer.keyEvents)
+      ? summary.soccer.keyEvents
+      : [];
+    // The Overview can receive Soccer key events even when ESPN's standalone
+    // play list is empty or omitted. Reuse those records so the two views never
+    // disagree about whether the match has published events.
+    const soccerFallbackPlays = soccerEvents.map((event, index) => {
+      const kind = event.soccerKind || event.kind || 'event';
+      const players = Array.isArray(event.players) ? event.players : [];
+      return {
+        id: String(event.id || 'soccer-event-' + index),
+        period: 0,
+        clock: event.clock || '',
+        text: event.text || event.player || 'Match event',
+        type: kind,
+        kind,
+        soccerKind: kind,
+        teamAbbr: event.teamAbbr || '',
+        teamLogo: event.teamLogo || '',
+        scoring: event.scoring !== undefined ? !!event.scoring : ['goal', 'penalty-goal', 'own-goal'].includes(kind),
+        shooting: false,
+        players,
+        assistedBy: Array.isArray(event.assistedBy) ? event.assistedBy : [],
+        assistStatus: event.assistStatus || 'unknown'
+      };
+    });
+    const allPlays = normalizedPlays.length ? normalizedPlays : soccerFallbackPlays;
     const hasDrivePlays = allDrives.some((drive) => Array.isArray(drive.plays) && drive.plays.length);
-    if (pbp.kind === 'none' && !hasDrivePlays && !allPlays.length) {
+    if (!hasDrivePlays && !allPlays.length) {
       const empty = el('div', 'empty');
       empty.append(
-        el('strong', '', 'No play-by-play yet'),
-        document.createTextNode('Live play-by-play updates automatically once the game begins.')
+        el('strong', '', 'No play-by-play events supplied yet'),
+        document.createTextNode(game.state === 'in'
+          ? 'ESPN has not published a detailed event log for this match yet.'
+          : 'The event log will appear here when ESPN makes it available.')
       );
       els.pbpBody.append(empty);
       return;
