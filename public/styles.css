@@ -12511,3 +12511,38 @@ html.pwa-installed body {
     font-size: 17px !important;
   }
 }
+
+/* If a team has no usable logo, use its readable school name as a wordmark. */
+.team-logo-frame.team-logo-text-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto !important;
+  min-width: 0;
+  max-width: 104px;
+  height: auto !important;
+  min-height: 18px;
+  overflow: visible;
+  flex: 0 1 auto;
+}
+.team-logo-frame.team-logo-text-fallback .team-logo-fallback {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 104px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: 8px;
+  line-height: 1.15;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.team-logo-frame.team-logo-text-fallback .team-logo-fallback[hidden] { display: none !important; }
+
