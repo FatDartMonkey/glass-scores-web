@@ -499,7 +499,7 @@ function normalizePlay(p, teamsById, athletesById, league) {
   // explicitly names the player. Match full names against the game box score
   // index so the player card can still be shown without guessing identities.
   const normalizedPlayText = String(text || typeText).toLowerCase()
-    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim();
   if (normalizedPlayText) {
     for (const indexedPlayer of Object.values(athletesById || {})) {
@@ -507,7 +507,7 @@ function normalizePlay(p, teamsById, athletesById, league) {
         .filter((value) => typeof value === 'string' && value.trim().length >= 5);
       const mentioned = candidateNames.some((value) => {
         const normalizedName = value.toLowerCase().normalize('NFD')
-          .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+          .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
         return normalizedName && (' ' + normalizedPlayText + ' ').includes(' ' + normalizedName + ' ');
       });
       if (!mentioned || seenPlayers.has(String(indexedPlayer.id || ''))) continue;
