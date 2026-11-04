@@ -113,6 +113,44 @@ const ENDPOINTS = {
   }
 };
 
+const SOCCER_COMPETITIONS = {
+  'eng.1': { name: 'Premier League', country: 'England' },
+  'eng.2': { name: 'Championship', country: 'England' },
+  'esp.1': { name: 'La Liga', country: 'Spain' },
+  'ger.1': { name: 'Bundesliga', country: 'Germany' },
+  'ita.1': { name: 'Serie A', country: 'Italy' },
+  'fra.1': { name: 'Ligue 1', country: 'France' },
+  'usa.1': { name: 'MLS', country: 'United States' },
+  'mex.1': { name: 'Liga MX', country: 'Mexico' },
+  'uefa.champions': { name: 'Champions League', country: 'Europe' },
+  'uefa.europa': { name: 'Europa League', country: 'Europe' },
+  'uefa.europa.conf': { name: 'Conference League', country: 'Europe' },
+  'ned.1': { name: 'Eredivisie', country: 'Netherlands' },
+  'por.1': { name: 'Primeira Liga', country: 'Portugal' },
+  'sco.1': { name: 'Scottish Premiership', country: 'Scotland' },
+  'bra.1': { name: 'Brasileirão', country: 'Brazil' },
+  'conmebol.libertadores': { name: 'Copa Libertadores', country: 'South America' },
+  'usa.nwsl': { name: 'NWSL', country: 'United States' }
+};
+const DEFAULT_SOCCER_COMPETITION = 'eng.1';
+
+function getLeagueConfig(league, competitionId) {
+  if (league !== 'SOCCER') return ENDPOINTS[league];
+  const id = Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, competitionId)
+    ? competitionId : DEFAULT_SOCCER_COMPETITION;
+  const base = 'https://site.api.espn.com/apis/site/v2/sports/soccer/' + id;
+  return {
+    ...ENDPOINTS.SOCCER,
+    leagueSlug: id,
+    base,
+    scoreboard: base + '/scoreboard',
+    summary: base + '/summary',
+    teams: base + '/teams',
+    standings: 'https://site.api.espn.com/apis/v2/sports/soccer/' + id + '/standings',
+    coreStats: 'https://sports.core.api.espn.com/v2/sports/soccer/leagues/' + id + '/athletes'
+  };
+}
+
 const SCORE_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'];
 const TEAM_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER'];
 
@@ -832,7 +870,7 @@ async function loadSummary(league, eventId) {
   const summary = normalizeSummary(json, league);
 
   // If ESPN's event summary omits injuries (common pregame), backfill from team/league injury feeds
-  if (!Array.isArray(summary.injuries) || !summary.injuries.length) {
+  if (league !== 'SOCCER' && (!Array.isArray(summary.injuries) || !summary.injuries.length)) {
     const comp = json && json.header && json.header.competitions && json.header.competitions[0];
     const competitors = (comp && comp.competitors) || [];
     const teamBlocks = await Promise.all(
@@ -1506,7 +1544,7 @@ ipcMain.handle('scores:fetch', async (_event, dateStr) => {
   return payload;
 });
 
-ipcMain.handle('scores:fetch-league', async (_event, league, dateStr) => {
+ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitionId) => {
   const key = String(league || '').toUpperCase();
   const date = String(dateStr || '');
 
@@ -1519,7 +1557,7 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr) => {
   }
 
   try {
-    const games = await loadLeague(key, date);
+    const games = await loadLeague(key, date, key === 'SOCCER' ? competitionId : undefined);
     return { ok: true, games };
   } catch (error) {
     return {
