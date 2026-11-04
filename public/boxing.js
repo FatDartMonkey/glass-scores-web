@@ -307,6 +307,7 @@
     if (type === 'card_start') return 'CARD START';
     if (type === 'broadcast_start') return 'BROADCAST';
     if (type === 'event_start') return 'EVENT START';
+    if (type === 'the_odds_api_match') return 'MATCH START';
     if (!fight.startTime && !fight.startTimeLabel && !fight.ringWalkTime) return '';
     return 'SCHEDULED START';
   }
