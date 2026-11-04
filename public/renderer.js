@@ -10356,6 +10356,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   if (document.getElementById('railSettings')) document.getElementById('railSettings').addEventListener('click', openSettingsDrawer);
   if (els.standingsLeagueSelect) els.standingsLeagueSelect.addEventListener('change', () => {
     state.standingsPick = els.standingsLeagueSelect.value;
+    paintTabs();
     void renderStandingsPage(els.standingsLeagueSelect.value, true);
   });
   // Boxing and Formula 1 have their own pages; opening Standings from them should land on their standings.
