@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 const apiCore = require('./boxing-hook');
+const { createCastRelay } = require('./cast-relay');
 const {
   ensureStreamConfig,
   resolveStream,
@@ -129,6 +130,8 @@ function allowRequest(req, bucket, limit, windowMs = 60_000) {
   return state.count <= limit;
 }
 
+const castRelay = createCastRelay({ allowRequest });
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -155,6 +158,10 @@ function readJson(req) {
 }
 
 async function handleApi(req, res, url) {
+  if (url.pathname.startsWith('/api/cast/relay/')) {
+    return castRelay.handleRequest(req, res, url);
+  }
+
   if (url.pathname === '/api/health' && req.method === 'GET') {
     let configExists = false;
     try { configExists = fs.existsSync(CONFIG_PATH); } catch (_) {}
@@ -228,6 +235,12 @@ async function handleApi(req, res, url) {
     json(res, 401, { ok: false, error: 'Sign in to use Glass Scores.' });
     return true;
   }
+  if (url.pathname === '/api/cast/session' && req.method === 'POST') {
+    const body = await readJson(req);
+    castRelay.createSession(req, res, body);
+    return true;
+  }
+
   if (url.pathname === '/api/call' && req.method === 'POST') {
     if (!allowRequest(req, 'api', 180)) {
       json(res, 429, { ok: false, error: 'Too many requests. Please wait a moment and try again.' });
@@ -316,7 +329,7 @@ async function handleApi(req, res, url) {
         body.metaId,
         streamOptions
       );
-      json(res, 200, result);
+      json(res, 200, castRelay.registerSources(result));
     } catch (error) {
       json(res, 200, { ok: false, reason: 'STREAM_LOOKUP_FAILED', message: String(error?.message || 'Could not resolve this event.') });
     }
@@ -347,8 +360,9 @@ async function handleApi(req, res, url) {
         allowAnyLiveFallback: false,
         fetchImpl: (target, init) => fetch(target, init)
       });
+      const registered = castRelay.registerSources(result);
       // Do not disclose server file paths or the configured manifest URL to the browser.
-      const safe = { ...result };
+      const safe = { ...registered };
       delete safe.configPath;
       if (!safe.ok && !process.env.SPORTS_ADDON_MANIFEST_URL && !fs.existsSync(CONFIG_PATH)) {
         safe.reason = 'CONFIG_REQUIRED';
