@@ -846,7 +846,7 @@ function scoreboardFreshTtl(dateStr) {
   const now = new Date();
   const today = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
   if (value < today) return 24 * 60 * 60 * 1000;
-  if (value > today) return 30 * 60 * 1000;
+  if (value > today) return SCOREBOARD_CACHE_TTL_MS;
   return SCOREBOARD_CACHE_TTL_MS;
 }
 
