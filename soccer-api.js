@@ -41,11 +41,11 @@ async function getMatchCenter(game,force){
   if(!game||!game.date||!game.away||!game.home)throw new Error('A complete soccer fixture is required.');
   const date=new Date(game.date);if(!Number.isFinite(date.getTime()))throw new Error('Invalid soccer fixture date.');
   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(date),key=day+':'+norm(game.away.name||game.away.abbr)+':'+norm(game.home.name||game.home.abbr);
-  if(force)cache.delete('match:'+key);
+  if(force){cache.delete('match:'+key);cache.delete('date:'+day);}
   return cached('match:'+key,game.state==='in'?18000:21600000,async()=>{
     const fixtures=await cached('date:'+day,60000,()=>get('/fixtures',{date:day,timezone:'America/Los_Angeles'}));
     const fixture=findFixture(fixtures,game);if(!fixture||!fixture.fixture||!fixture.fixture.id)throw new Error('Could not match this game to an API-Football fixture.');
-    const id=fixture.fixture.id,live=['1H','HT','2H','ET','BT','P','LIVE'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase());
+    const id=fixture.fixture.id;if(force){['events:','stats:','lineups:','players:'].forEach(prefix=>cache.delete(prefix+id));}const live=['1H','HT','2H','ET','BT','P','LIVE'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase());
     const ttl=live?60000:86400000;
     const kickoff=Date.parse(fixture.fixture.date||'');const minsToKickoff=Number.isFinite(kickoff)?(kickoff-Date.now())/60000:9999;
     const shouldLoadLineups=live||['FT','AET','PEN'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase())||minsToKickoff<=90;
