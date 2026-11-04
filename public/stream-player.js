@@ -86,7 +86,7 @@
     const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) ||
       /mpegurl|x-mpegurl/i.test(source.mimeType || '');
     let contentType = source.mimeType || '';
-    if (isHls) contentType = 'application/x-mpegURL';
+    if (isHls) contentType = 'application/x-mpegurl';
     else if (isDash) contentType = 'application/dash+xml';
     else if (!contentType) contentType = 'video/mp4';
 
@@ -131,15 +131,20 @@
 
       const request = new chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
-      await castContext.getCurrentSession().loadMedia(request);
+      const castResult = await castContext.getCurrentSession().loadMedia(request);
       stopPlayback();
-      showStatus('Casting through the secure stream relay. Use the controls here or your TV/Google Home controls.');
+      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…');
       updateCastControls();
+      console.info('Scores and Streams Cast load accepted:', {
+        mediaSessionId: castResult && castResult.mediaSessionId,
+        playerState: castResult && castResult.playerState,
+        mediaUrlIsRelay: mediaUrl.includes('/api/cast/relay/')
+      });
     } catch (error) {
       console.error('Cast media load failed:', error);
-      showStatus('Could not start this stream on your TV: ' +
-        String(error && error.message || error || 'Unknown Cast error') +
-        '. Phone playback remains available.');
+      showStatus('Chromecast could not load this stream: ' +
+        String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error') +
+        '. The TV may stay on its ambient screen. Phone playback remains available.');
     }
   }
 
