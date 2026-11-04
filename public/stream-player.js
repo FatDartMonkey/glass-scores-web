@@ -21,6 +21,7 @@
   let playbackRetryTimer = null;
   let playbackStableTimer = null;
   let playbackSourceTimer = null;
+  let sourceAdvanceTimer = null;
   let activeSourceIndex = -1;
   const attemptedSourceIndexes = new Set();
   const MAX_PLAYBACK_RECOVERIES = 2;
@@ -43,11 +44,13 @@
     window.clearTimeout(playbackRetryTimer);
     window.clearTimeout(playbackStableTimer);
     window.clearTimeout(playbackSourceTimer);
+    window.clearTimeout(sourceAdvanceTimer);
     playbackStartupTimer = null;
     playbackStallTimer = null;
     playbackRetryTimer = null;
     playbackStableTimer = null;
     playbackSourceTimer = null;
+    sourceAdvanceTimer = null;
   }
 
   function armSourceStartupWatchdog(index, generation) {
@@ -73,6 +76,7 @@
   }
 
   function advanceToNextSource(reason) {
+    if (sourceAdvanceTimer) return true;
     if (!streams.length || activeSourceIndex < 0) {
       showStatus(String(reason || 'This stream could not be played.') + '.');
       return false;
@@ -101,7 +105,8 @@
     showStatus((reason || 'The stream did not start') + '. Switching to ' + (nextSource.name || ('Stream ' + (nextIndex + 1))) + '…');
     sourceSelect.value = String(nextIndex);
     console.warn('[stream-player] Advancing to next source.', { from: activeSourceIndex, to: nextIndex, reason });
-    window.setTimeout(() => {
+    sourceAdvanceTimer = window.setTimeout(() => {
+      sourceAdvanceTimer = null;
       if (sourceSelect.value !== String(nextIndex) || activeSourceIndex === nextIndex) return;
       playSource(nextIndex, { automatic: true });
     }, 900);
@@ -538,8 +543,8 @@
         if (events.ERROR) {
           instance.on(events.ERROR, () => {
             if (dash !== instance) return;
-            console.warn('[stream-player] DASH error; trying the next source.');
-            advanceToNextSource('The DASH stream returned a playback error');
+            console.warn('[stream-player] DASH reported a playback error; allowing its buffer window to recover.');
+            showStatus('DASH reported a playback issue. Holding this source while it buffers…');
           });
         }
         if (events.STREAM_INITIALIZED) {
@@ -769,13 +774,6 @@
 
     title.textContent = payload.title || 'Live game';
     streams = sortStreamsByQuality(payload.streams);
-    sourceSelect.replaceChildren();
-    streams.forEach((stream, index) => {
-      const option = document.createElement('option');
-      option.value = String(index);
-      option.textContent = `${stream.resolution || 'Unknown'} · ${stream.name || `Stream ${index + 1}`}`;
-      sourceSelect.append(option);
-    });
     const uniqueStreams = [];
     const seenUrls = new Set();
     for (const stream of streams) {
