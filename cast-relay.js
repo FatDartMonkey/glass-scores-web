@@ -195,15 +195,20 @@ function createCastRelay(options = {}) {
     return session.publicOrigin + '/api/cast/relay/' + session.id + '/' + resourceId;
   }
 
-  async function requestUpstream(rawUrl, baseHeaders, clientRequest, redirects = 0) {
+  async function requestUpstream(rawUrl, baseHeaders, clientRequest, redirects = 0, trustedOrigin = '') {
     const checked = await validatePublicTarget(rawUrl);
     const target = checked.target;
     const headers = { ...baseHeaders };
+    if (trustedOrigin && target.origin !== trustedOrigin) {
+      for (const key of Object.keys(headers)) {
+        if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete headers[key];
+      }
+    }
 
     for (const key of Object.keys(headers)) {
       if (/^(host|content-length|connection|accept-encoding|transfer-encoding|sec-|access-control-|proxy-)/i.test(key)) delete headers[key];
     }
-    headers.accept = String(clientRequest.headers.accept || '*/*');
+    if (!headers.accept) headers.accept = String(clientRequest.headers.accept || '*/*');
     headers['accept-encoding'] = 'identity';
     if (clientRequest.headers.range) headers.range = clientRequest.headers.range;
     if (clientRequest.headers['if-range']) headers['if-range'] = clientRequest.headers['if-range'];
@@ -239,7 +244,7 @@ function createCastRelay(options = {}) {
               if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete nextHeaders[key];
             }
           }
-          requestUpstream(next.toString(), nextHeaders, clientRequest, redirects + 1).then(resolve, reject);
+          requestUpstream(next.toString(), nextHeaders, clientRequest, redirects + 1, trustedOrigin).then(resolve, reject);
           return;
         }
         resolve({ response, finalUrl: target.toString() });
@@ -325,6 +330,7 @@ function createCastRelay(options = {}) {
       id,
       publicOrigin: origin.origin,
       headers: source.headers,
+      sourceOrigin: new URL(source.url).origin,
       resources: new Map(),
       urlIds: new Map(),
       expiresAt: Date.now() + SESSION_TTL_MS
@@ -373,7 +379,7 @@ function createCastRelay(options = {}) {
 
     let upstream;
     try {
-      upstream = await requestUpstream(resource.url, session.headers, req);
+      upstream = await requestUpstream(resource.url, session.headers, req, 0, session.sourceOrigin);
       const response = upstream.response;
       const contentType = String(response.headers['content-type'] || '').toLowerCase();
       const finalTarget = new URL(upstream.finalUrl);
