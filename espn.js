@@ -412,8 +412,10 @@ function buildAthleteIndex(json, league) {
     }
   };
   for (const play of (json && json.plays) || []) addPlayParticipants(play);
-  for (const drive of ((json && json.drives && json.drives.previous) || [])) {
-    for (const play of drive.plays || []) addPlayParticipants(play);
+  const drives = json && json.drives || {};
+  const allDrives = [].concat(drives.previous || [], drives.current || []);
+  for (const drive of allDrives) {
+    for (const play of (drive && drive.plays) || []) addPlayParticipants(play);
   }
   return map;
 }
@@ -421,35 +423,81 @@ function buildAthleteIndex(json, league) {
 const MARKER_TYPE_RE = /^(end|start)\s+(of\s+)?(the\s+)?(period|game|quarter|half|overtime)/i;
 const MARKER_TEXT_RE = /^(end|start) of (the )?(\d|game|half|overtime|ot)/i;
 
+function participantDisplayText(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  if (typeof value !== 'object') return '';
+  return String(value.displayName || value.shortDisplayName || value.abbreviation || value.name || value.text || value.description || value.value || '').trim();
+}
+
+function normalizePlayParticipant(participant, playTeamAbbr, athletesById, league) {
+  if (!participant || typeof participant !== 'object') return null;
+  const athlete = participant.athlete || participant.player || participant;
+  if (!athlete || typeof athlete !== 'object') return null;
+  const id = String(athlete.id || athlete.athleteId || participant.athleteId || '').trim();
+  const indexed = id && athletesById ? athletesById[id] : null;
+  const name = String(athlete.shortName || athlete.displayName || athlete.fullName || athlete.name ||
+    participant.shortName || participant.displayName || participant.name || (indexed && indexed.name) || '').trim();
+  if (!id && !name) return null;
+
+  const candidates = [];
+  const addCandidate = (value) => {
+    const normalized = normalizeHeadshotUrl(value);
+    if (normalized && !candidates.includes(normalized)) candidates.push(normalized);
+  };
+  for (const value of (indexed && indexed.headshotCandidates) || []) addCandidate(value);
+  for (const value of athleteHeadshotCandidates(athlete, league, id)) addCandidate(value);
+  addCandidate(indexed && indexed.headshot);
+
+  const role = participantDisplayText(participant.role) ||
+    participantDisplayText(participant.type) ||
+    participantDisplayText(participant.participantType) ||
+    participantDisplayText(participant.description);
+  const position = participantDisplayText(athlete.position) || participantDisplayText(participant.position);
+  const playerTeam = athlete.team || participant.team || {};
+  return {
+    id,
+    name: name || 'Player',
+    fullName: athlete.fullName || athlete.displayName || name || 'Player',
+    shortName: athlete.shortName || '',
+    role,
+    position,
+    jersey: String(athlete.jersey || participant.jersey || ''),
+    teamAbbr: playerTeam.abbreviation || playerTeam.abbr || (indexed && indexed.teamAbbr) || playTeamAbbr || '',
+    headshot: candidates[0] || '',
+    headshotCandidates: candidates
+  };
+}
+
 function normalizePlay(p, teamsById, athletesById, league) {
   if (!p) return null;
-  const typeText = (p.type && p.type.text) || '';
+  const typeText = (p.type && p.type.text) || participantDisplayText(p.type) || '';
   const text = p.text || p.shortText || '';
   if (!text && !typeText) return null;
 
   const start = p.start || {};
   const teamId = String((p.team && p.team.id) || (start.team && start.team.id) || '');
   const team = teamsById[teamId] || null;
+  const teamAbbr = (p.team && p.team.abbreviation) || (start.team && start.team.abbreviation) || (team && team.abbr) || '';
 
-  const participants = Array.isArray(p.participants) ? p.participants : [];
-  const shooterParticipant = participants.find((participant) => {
-    const athlete = participant && (participant.athlete || participant.player || participant);
-    return athlete && (athlete.id || athlete.athleteId);
-  }) || participants[0] || null;
-  const part0 = shooterParticipant && (shooterParticipant.athlete || shooterParticipant.player || shooterParticipant);
-  const shooterId = part0 && (part0.id || part0.athleteId) ? String(part0.id || part0.athleteId) : '';
-  const shooterObj = (athletesById && athletesById[shooterId]) || null;
-  const shooterName = (part0 && (part0.shortName || part0.displayName || part0.fullName || part0.name)) || (shooterObj && shooterObj.name) || '';
-  const shooterHeadshotCandidates = [];
-  // The box-score athlete record usually has ESPN's canonical image URL; prefer
-  // it over an ID-derived URL in case the participant payload is abbreviated.
-  for (const candidate of (shooterObj && shooterObj.headshotCandidates) || []) {
-    if (!shooterHeadshotCandidates.includes(candidate)) shooterHeadshotCandidates.push(candidate);
-  }
-  for (const candidate of athleteHeadshotCandidates(part0, league, shooterId)) {
-    if (!shooterHeadshotCandidates.includes(candidate)) shooterHeadshotCandidates.push(candidate);
-  }
-  const shooterHeadshot = shooterHeadshotCandidates[0] || (shooterObj && shooterObj.headshot) || '';
+  const rawParticipants = Array.isArray(p.participants) ? p.participants : [];
+  const players = rawParticipants
+    .map((participant) => normalizePlayParticipant(participant, teamAbbr, athletesById, league))
+    .filter(Boolean);
+  const seenPlayers = new Set();
+  const uniquePlayers = players.filter((player) => {
+    const key = player.id || player.name.toLowerCase();
+    if (seenPlayers.has(key)) return false;
+    seenPlayers.add(key);
+    return true;
+  });
+
+  // Preserve the legacy shooter fields used by the NBA shot chart.
+  const primaryPlayer = uniquePlayers[0] || null;
+  const shooterId = primaryPlayer ? primaryPlayer.id : '';
+  const shooterName = primaryPlayer ? primaryPlayer.name : '';
+  const shooterHeadshotCandidates = primaryPlayer ? primaryPlayer.headshotCandidates.slice() : [];
+  const shooterHeadshot = primaryPlayer ? primaryPlayer.headshot : '';
 
   const coord = p.coordinate || null;
   const hasCoord = coord && Number.isFinite(Number(coord.x)) && Number.isFinite(Number(coord.y)) &&
@@ -457,6 +505,8 @@ function normalizePlay(p, teamsById, athletesById, league) {
   const isFreeThrow = /free throw/i.test(typeText) || /free throw/i.test(text);
   const shooting = !!p.shootingPlay && !isFreeThrow;
   const pointsAttempted = (p.pointsAttempted === 3 || /three point|3-pt|3pt/i.test(text) || /three point/i.test(typeText)) ? 3 : 2;
+  const lowerText = String(text || typeText).toLowerCase();
+  const end = p.end || {};
 
   return {
     id: String(p.id || p.sequenceNumber || ''),
@@ -464,13 +514,14 @@ function normalizePlay(p, teamsById, athletesById, league) {
     clock: (p.clock && p.clock.displayValue) || '',
     text: text || typeText,
     type: typeText,
-    teamAbbr: team ? team.abbr : '',
+    teamAbbr,
     teamLogo: team ? team.logo : '',
     teamColor: team ? team.color : '#3b82f6',
     scoring: !!p.scoringPlay,
     shooting,
     made: shooting && !!p.scoringPlay,
     pointsAttempted,
+    players: uniquePlayers,
     shooterId,
     shooterName,
     shooterHeadshot,
@@ -481,7 +532,15 @@ function normalizePlay(p, teamsById, athletesById, league) {
     homeScore: num(p.homeScore),
     marker: MARKER_TYPE_RE.test(typeText) || MARKER_TEXT_RE.test(text),
     situation: start.downDistanceText || start.shortDownDistanceText || '',
-    yardLine: num(start.yardLine)
+    down: num(start.down),
+    distance: num(start.distance),
+    yardsToGo: num(start.yardsToGo),
+    yardLine: num(start.yardLine),
+    endYardLine: num(end.yardLine),
+    turnover: /intercept|fumble|turnover|lost fumble/i.test(lowerText),
+    touchdown: /touchdown/i.test(lowerText),
+    penalty: /penalty|penalized/i.test(lowerText),
+    playType: typeText || ''
   };
 }
 
@@ -499,6 +558,8 @@ function normalizeDrives(json, teamsById, athletesById, league) {
     const team = dr.team || {};
     const idx = teamsById[String(team.id || '')] || {};
     const isCurrent = !!current && String(current.id) === String(dr.id);
+    const start = dr.start || {};
+    const end = dr.end || {};
     out.push({
       id: String(dr.id || out.length),
       teamAbbr: team.abbreviation || idx.abbr || '',
@@ -507,8 +568,14 @@ function normalizeDrives(json, teamsById, athletesById, league) {
       description: dr.description || '',
       isScore: !!dr.isScore,
       live: isCurrent && !dr.result && !dr.displayResult,
-      period: num(dr.start && dr.start.period && dr.start.period.number) || plays[0].period,
-      clock: (dr.start && dr.start.clock && dr.start.clock.displayValue) || plays[0].clock,
+      period: num(start.period && start.period.number) || plays[0].period,
+      clock: (start.clock && start.clock.displayValue) || plays[0].clock,
+      startSituation: start.downDistanceText || start.shortDownDistanceText || '',
+      startYardLine: num(start.yardLine),
+      endYardLine: num(end.yardLine),
+      yards: num(dr.yards ?? dr.netYards ?? dr.driveYards),
+      numberOfPlays: num(dr.offensivePlays ?? dr.playsCount) || plays.length,
+      timeElapsed: participantDisplayText(dr.timeElapsed),
       plays
     });
   }
