@@ -20,7 +20,12 @@
   let playbackStallTimer = null;
   let playbackRetryTimer = null;
   let playbackStableTimer = null;
+  let playbackSourceTimer = null;
+  let activeSourceIndex = -1;
+  const attemptedSourceIndexes = new Set();
   const MAX_PLAYBACK_RECOVERIES = 2;
+  const SOURCE_STARTUP_TIMEOUT_MS = 45000;
+  const SOURCE_STALL_TIMEOUT_MS = 32000;
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
   function showStatus(message) {
@@ -37,10 +42,70 @@
     window.clearTimeout(playbackStallTimer);
     window.clearTimeout(playbackRetryTimer);
     window.clearTimeout(playbackStableTimer);
+    window.clearTimeout(playbackSourceTimer);
     playbackStartupTimer = null;
     playbackStallTimer = null;
     playbackRetryTimer = null;
     playbackStableTimer = null;
+    playbackSourceTimer = null;
+  }
+
+  function armSourceStartupWatchdog(index, generation) {
+    window.clearTimeout(playbackSourceTimer);
+    playbackSourceTimer = window.setTimeout(() => {
+      playbackSourceTimer = null;
+      if (generation !== playbackGeneration || index !== activeSourceIndex || playbackStarted) return;
+      if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && video.currentTime > 0) return;
+      advanceToNextSource('The stream did not start within the buffer window');
+    }, SOURCE_STARTUP_TIMEOUT_MS);
+  }
+
+  function armSourceStallWatchdog(index, generation, delay = SOURCE_STALL_TIMEOUT_MS) {
+    window.clearTimeout(playbackSourceTimer);
+    const startTime = Number(video.currentTime) || 0;
+    playbackSourceTimer = window.setTimeout(() => {
+      playbackSourceTimer = null;
+      if (generation !== playbackGeneration || index !== activeSourceIndex || video.paused || video.ended) return;
+      const progressed = (Number(video.currentTime) || 0) > startTime + 0.25;
+      if (progressed && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
+      advanceToNextSource('The stream remained stalled after buffering and recovery attempts');
+    }, delay);
+  }
+
+  function advanceToNextSource(reason) {
+    if (!streams.length || activeSourceIndex < 0) {
+      showStatus(String(reason || 'This stream could not be played.') + '.');
+      return false;
+    }
+    attemptedSourceIndexes.add(activeSourceIndex);
+    const currentSource = streams[activeSourceIndex];
+    const currentUrl = String(currentSource && currentSource.url || '');
+    let nextIndex = -1;
+    for (let offset = 1; offset <= streams.length; offset += 1) {
+      const candidateIndex = (activeSourceIndex + offset) % streams.length;
+      const candidate = streams[candidateIndex];
+      if (!candidate || !candidate.url || attemptedSourceIndexes.has(candidateIndex)) continue;
+      if (String(candidate.url) === currentUrl) {
+        attemptedSourceIndexes.add(candidateIndex);
+        continue;
+      }
+      nextIndex = candidateIndex;
+      break;
+    }
+    if (nextIndex < 0) {
+      showStatus('This stream did not start. All available sources have been tried. Choose another source from the list.');
+      console.warn('[stream-player] All unique sources were tried.', { attempted: Array.from(attemptedSourceIndexes), reason });
+      return false;
+    }
+    const nextSource = streams[nextIndex];
+    showStatus((reason || 'The stream did not start') + '. Switching to ' + (nextSource.name || ('Stream ' + (nextIndex + 1))) + '…');
+    sourceSelect.value = String(nextIndex);
+    console.warn('[stream-player] Advancing to next source.', { from: activeSourceIndex, to: nextIndex, reason });
+    window.setTimeout(() => {
+      if (sourceSelect.value !== String(nextIndex) || activeSourceIndex === nextIndex) return;
+      playSource(nextIndex, { automatic: true });
+    }, 900);
+    return true;
   }
 
   function stopPlayback() {
@@ -64,8 +129,8 @@
   function scheduleHlsRecovery(instance, reason, errorDetails = '') {
     if (!instance || hls !== instance || playbackRetryTimer) return;
     if (playbackRetryAttempts >= MAX_PLAYBACK_RECOVERIES) {
-      showStatus('This stream keeps losing its video segments. Try another source or a lower resolution.');
-      console.warn('[stream-player] Playback recovery limit reached.', { reason, attempts: playbackRetryAttempts });
+      console.warn('[stream-player] Playback recovery limit reached; trying another source.', { reason, attempts: playbackRetryAttempts });
+      advanceToNextSource('This source failed after two recovery attempts');
       return;
     }
 
@@ -85,7 +150,12 @@
         } else if (reason === 'network' && /manifest/i.test(String(errorDetails))) {
           // A fatal manifest request needs a new playlist request; startLoad()
           // alone only resumes segment loading after a playlist is available.
-          instance.loadSource(source.url);
+          const activeSource = streams[activeSourceIndex];
+          if (!activeSource || !activeSource.url) {
+            advanceToNextSource('The playlist could not be loaded');
+            return;
+          }
+          instance.loadSource(activeSource.url);
         } else {
           instance.startLoad(-1);
         }
@@ -122,6 +192,8 @@
 
   function markPlaybackStarted() {
     playbackStarted = true;
+    window.clearTimeout(playbackSourceTimer);
+    playbackSourceTimer = null;
     window.clearTimeout(playbackStartupTimer);
     window.clearTimeout(playbackStallTimer);
     window.clearTimeout(playbackRetryTimer);
@@ -418,16 +490,22 @@
   }
 
   /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
-  function playSource(index) {
+  function playSource(index, options = {}) {
     const source = streams[index];
     if (!source || !source.url) return;
 
+    if (!options.automatic) attemptedSourceIndexes.clear();
     stopPlayback();
+    activeSourceIndex = index;
+    attemptedSourceIndexes.add(index);
+    const generation = playbackGeneration;
+    armSourceStartupWatchdog(index, generation);
 
     // Clear any pending native-video handlers from the previous source.
     video.onloadedmetadata = null;
+    video.onerror = null;
 
-    showStatus(`Connecting to ${source.name || 'selected stream'}…`);
+    showStatus(`Connecting to ${source.name || 'selected stream'}… Buffering before fallback…`);
 
     const headers = source.headers && typeof source.headers === 'object'
       ? source.headers
@@ -444,11 +522,13 @@
     ) {
       const DashLib = window.dashjs;
       if (!DashLib || typeof DashLib.MediaPlayer !== 'function') {
-        showStatus('DASH playback library is unavailable. Refresh the app after the dash.js dependency installs.');
+        showStatus('DASH playback is unavailable in this player. Trying the next source…');
+        advanceToNextSource('DASH playback library is unavailable');
         return;
       }
       if (hasHeaders) {
-        showStatus('This DASH source requires custom request headers that the current DASH player cannot attach.');
+        showStatus('This DASH source requires headers the player cannot attach. Trying the next source…');
+        advanceToNextSource('DASH source requires unsupported request headers');
         return;
       }
       try {
@@ -457,7 +537,9 @@
         const events = DashLib.MediaPlayer.events || {};
         if (events.ERROR) {
           instance.on(events.ERROR, () => {
-            if (dash === instance) showStatus('This DASH stream could not be played. It may be offline, expired, or blocked by its provider.');
+            if (dash !== instance) return;
+            console.warn('[stream-player] DASH error; trying the next source.');
+            advanceToNextSource('The DASH stream returned a playback error');
           });
         }
         if (events.STREAM_INITIALIZED) {
@@ -470,7 +552,8 @@
         instance.initialize(video, source.url, true);
       } catch (error) {
         dash = null;
-        showStatus('Could not start this DASH stream: ' + String(error && error.message || error));
+        showStatus('Could not start this DASH stream. Trying the next source…');
+        advanceToNextSource('DASH initialization failed');
       }
       return;
     }
@@ -511,7 +594,7 @@
       }).catch((error) => {
         if (streams[index] !== source) return;
         console.warn('Native AirPlay HLS setup failed:', error);
-        showStatus('Could not prepare native HLS playback: ' + String(error && error.message || error));
+        advanceToNextSource('Native HLS setup failed');
       });
       return;
     }
@@ -600,9 +683,9 @@
           } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
             scheduleHlsRecovery(instance, 'media');
           } else {
-            showStatus('This HLS source could not be decoded. Try another source.');
             try { instance.destroy(); } catch (_) {}
             if (hls === instance) hls = null;
+            advanceToNextSource('This HLS source could not be decoded');
           }
         });
 
@@ -647,21 +730,18 @@
         return;
       }
 
-      showStatus(
-        hasHeaders
-          ? 'This HLS source requires request headers unavailable to the native player.'
-          : 'HLS playback is not supported by this Chromium build.'
-      );
-
+      showStatus('This HLS source is not supported by the current player. Trying the next source…');
+      advanceToNextSource(hasHeaders
+        ? 'The native HLS player cannot attach this source request headers'
+        : 'HLS playback is not supported by this browser');
       return;
     }
 
     // Direct MP4, WebM, OGG and unknown HTTP/HTTPS media URLs.
     // Chromium will inspect the actual response content type.
     if (hasHeaders) {
-      showStatus(
-        'This source requires custom request headers. Native browser video cannot attach those headers.'
-      );
+      showStatus('This source requires request headers the native player cannot attach. Trying the next source…');
+      advanceToNextSource('The browser cannot attach this source request headers');
       return;
     }
 
@@ -696,9 +776,27 @@
       option.textContent = `${stream.resolution || 'Unknown'} · ${stream.name || `Stream ${index + 1}`}`;
       sourceSelect.append(option);
     });
+    const uniqueStreams = [];
+    const seenUrls = new Set();
+    for (const stream of streams) {
+      const url = String(stream && stream.url || '').trim();
+      if (!url || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      uniqueStreams.push(stream);
+    }
+    streams = uniqueStreams;
+    sourceSelect.replaceChildren();
+    streams.forEach((stream, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = `${stream.resolution || 'Unknown'} · ${stream.name || `Stream ${index + 1}`}`;
+      sourceSelect.append(option);
+    });
     sourceSelect.disabled = streams.length < 2;
+    attemptedSourceIndexes.clear();
 
-    // Sorted list puts the highest available quality first.
+    // Sorted list puts the highest available quality first; each unique URL
+    // is attempted only once during an automatic fallback cycle.
     const initial = 0;
     sourceSelect.value = String(initial);
 
@@ -714,22 +812,32 @@
   sourceSelect.addEventListener('change', () => {
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
+    attemptedSourceIndexes.clear();
     if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
   video.addEventListener('playing', markPlaybackStarted);
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
-    showStatus(playbackStarted ? 'Buffering live stream…' : 'Waiting for the first video segments…');
-    if (hls && !playbackRetryTimer) armPlaybackStallWatchdog(hls, playbackStarted ? 10000 : 25000);
+    showStatus(playbackStarted
+      ? 'Buffering live stream… Holding this source while it recovers.'
+      : 'Waiting for the first video segments… Buffering before trying another source.');
+    const generation = playbackGeneration;
+    if (playbackStarted) armSourceStallWatchdog(activeSourceIndex, generation, SOURCE_STALL_TIMEOUT_MS);
+    if (hls && !playbackRetryTimer) {
+      armPlaybackStallWatchdog(hls, playbackStarted ? 10000 : 25000);
+    }
   });
   video.addEventListener('stalled', () => {
-    if (video.paused || video.ended || !hls) return;
-    if (!status.hidden) return;
-    showStatus('The stream connection paused. Checking the video feed…');
-    armPlaybackStallWatchdog(hls, 10000);
+    if (video.paused || video.ended) return;
+    showStatus('The stream connection paused. Holding the screen while the feed recovers…');
+    const generation = playbackGeneration;
+    if (playbackStarted) armSourceStallWatchdog(activeSourceIndex, generation, SOURCE_STALL_TIMEOUT_MS);
+    if (hls) armPlaybackStallWatchdog(hls, 10000);
   });
   video.addEventListener('error', () => {
-    if (!hls) showStatus(video.error?.message || 'The video element reported a playback error. Try another source.');
+    if (hls || dash || !streams[activeSourceIndex] || !video.error) return;
+    console.warn('[stream-player] Native video error:', video.error);
+    advanceToNextSource('The browser could not decode this source');
   });
 
   // Do not intercept the video's native fullscreen button. Chromium owns that
