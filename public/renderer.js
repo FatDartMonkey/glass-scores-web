@@ -6506,7 +6506,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const pbp = (summary && summary.pbp) || { kind: 'none', plays: [], drives: [] };
     const allDrives = Array.isArray(pbp.drives) ? pbp.drives : [];
     const normalizedPlays = Array.isArray(pbp.plays) ? pbp.plays : [];
-    const soccerEvents = game.league === 'SOCCER' && summary && summary.soccer && Array.isArray(summary.soccer.keyEvents)
+    // Some soccer competitions use provider-specific league codes instead of
+    // the generic SOCCER label. The API source / soccer payload is authoritative.
+    const isSoccerMatch = game.league === 'SOCCER' || summary?.source === 'api-football' ||
+      !!(summary?.soccer && Array.isArray(summary.soccer.keyEvents));
+    const soccerEvents = isSoccerMatch && summary && summary.soccer && Array.isArray(summary.soccer.keyEvents)
       ? summary.soccer.keyEvents
       : [];
     // The Overview can receive Soccer key events even when ESPN's standalone
@@ -6520,6 +6524,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         period: 0,
         clock: event.clock || '',
         text: event.text || event.player || 'Match event',
+        shooterName: event.shooterName || event.player || '',
+        playerOn: event.playerOn || '',
+        playerOff: event.playerOff || '',
+        substitution: event.substitution || (kind === 'sub' ? { on: event.playerOn || event.player || '', off: event.playerOff || event.secondaryPlayer || '' } : null),
         type: kind,
         kind,
         soccerKind: kind,
@@ -6542,6 +6550,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       empty.append(
         el('strong', '', 'No play-by-play events supplied yet'),
         document.createTextNode(game.league === 'SOCCER'
+          ? (game.state === 'in' ? 'API-Football has not published match events for this fixture yet.' : 'API-Football has no event log available for this fixture.')
+          : (isSoccerMatch
           ? (game.state === 'in' ? 'API-Football has not published match events for this fixture yet.' : 'API-Football has no event log available for this fixture.')
           : (game.state === 'in' ? 'ESPN has not published a detailed event log for this match yet.' : 'The event log will appear here when ESPN makes it available.'))
       );
