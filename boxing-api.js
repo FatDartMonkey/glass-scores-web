@@ -281,13 +281,21 @@ function parseBoxLiveFightPage(html, fallbackDate = '') {
   const ringTime = makeTime(ringMatch);
   const eventTime = makeTime(eventMatch);
   const heading = lines.slice(0, 8).find(line => /\bvs\.?\b/i.test(line)) || '';
-  const titleText = /(?:world|interim|unified|ibf|wbc|wba|wbo|ibo)\s+(?:title|championship)|title\s+(?:fight|contest)|championship\s+(?:fight|contest)/i.test(fullText);
+  const contest = fullText.match(/\b(\d{1,2})\s*[- ]?round\s+contest\s*@\s*([a-z][a-z -]{2,45})/i);
+  const titleLine = lines.find(line => /\b(?:WBA|WBC|IBF|WBO|IBO|WBF|interim|unified|world)\b.{0,90}\b(?:title|championship)\b/i.test(line)) || '';
+  const titleText = !!titleLine || /(?:world|interim|unified|ibf|wbc|wba|wbo|ibo)\s+(?:title|championship)|title\s+(?:fight|contest)|championship\s+(?:fight|contest)/i.test(fullText);
+  const inferredVenue = lines.slice(0, 35).find(line =>
+    /\b(?:arena|stadium|centre|center|theatre|theater|hall|casino|auditorium)\b/i.test(line) &&
+    !/fight menu|the tape|full card|champions|rankings/i.test(line)
+  ) || '';
   return {
     date: pageDate, heading,
     ringWalkTimeUtc: ringTime.iso, ringWalkTimeLabel: ringTime.label,
     eventStartTimeUtc: eventTime.iso, eventStartTimeLabel: eventTime.label,
-    broadcastStartTimeLabel: broadcastText, venue: venueText,
-    titleFight: titleText, source: 'Box.Live', sourceUrl: ''
+    broadcastStartTimeLabel: broadcastText, venue: venueText || inferredVenue,
+    rounds: contest ? Number(contest[1]) : null,
+    weightClass: contest ? contest[2].trim() : '',
+    title: titleLine, titleFight: titleText, source: 'Box.Live', sourceUrl: ''
   };
 }
 
@@ -378,6 +386,9 @@ function mergeBoxLiveSchedule(schedule, details) {
     return {
       ...fight,
       titleFight: !!(fight.titleFight || fight.title || match.titleFight),
+      title: fight.title || match.title || '',
+      rounds: fight.rounds || match.rounds || null,
+      weightClass: fight.weightClass || match.weightClass || '',
       ringWalkTime: match.ringWalkTimeUtc || fight.ringWalkTime || '',
       ringWalkTimeLabel: match.ringWalkTimeLabel || fight.ringWalkTimeLabel || '',
       mainEventTime: match.eventStartTimeUtc || fight.mainEventTime || '',
