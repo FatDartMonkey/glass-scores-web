@@ -6387,6 +6387,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     top.append(headingCopy, el('span', 'pbp-featured-time', time || 'PLAY LOG'));
     container.append(top);
     container.append(el('div', 'pbp-featured-description', play.text || play.type || 'Play description unavailable.'));
+    if (play.substitution) {
+      const on = play.substitution.on;
+      const off = play.substitution.off;
+      const playerName = (value) => value && typeof value === 'object' ? (value.fullName || value.name || 'Player') : String(value || '');
+      const details = [on ? 'IN: ' + playerName(on) : '', off ? 'OUT: ' + playerName(off) : ''].filter(Boolean).join(' · ');
+      if (details) container.append(el('div', 'pbp-featured-context substitution-detail', details));
+    }
 
     if (participants.length) {
       const playerGrid = el('div', 'pbp-featured-players');
