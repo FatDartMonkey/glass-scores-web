@@ -13659,3 +13659,38 @@ html.pwa-installed body {
   .pbp-featured-action { font-size: 12px; }
   .pbp-player-chip.compact { max-width: 100%; }
 }
+
+
+/* Explicit NBA scoring-assist attribution in the play spotlight. */
+.pbp-assist-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--card-border);
+}
+.pbp-assist-label {
+  flex: none;
+  color: var(--green);
+  font-size: 8px;
+  line-height: 1.2;
+  font-weight: 950;
+  letter-spacing: .08em;
+}
+.pbp-assist-label.muted { color: var(--muted); }
+.pbp-assist-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.pbp-row-assist {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 4px;
+}
+.pbp-row-assist .pbp-assist-label { font-size: 7px; }
