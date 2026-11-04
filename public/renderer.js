@@ -6303,6 +6303,25 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       container.append(el('div', 'pbp-featured-no-players', 'ESPN did not identify a player for this action.'));
     }
 
+    // NBA made field goals get an explicit assist line only when ESPN confirms
+    // an assister. "Unknown" is kept distinct from a verified unassisted shot.
+    if (game.league === 'NBA' && play.shooting && play.made) {
+      const assistLine = el('div', 'pbp-assist-line ' + (play.assistStatus || 'unknown'));
+      if (Array.isArray(play.assistedBy) && play.assistedBy.length) {
+        assistLine.append(el('span', 'pbp-assist-label', 'ASSISTED BY'));
+        const assistPlayers = el('div', 'pbp-assist-players');
+        play.assistedBy.slice(0, 2).forEach((player) => {
+          assistPlayers.append(createPbpPlayerCard(player, game, true));
+        });
+        assistLine.append(assistPlayers);
+      } else if (play.assistStatus === 'unassisted') {
+        assistLine.append(el('span', 'pbp-assist-label', 'UNASSISTED'));
+      } else {
+        assistLine.append(el('span', 'pbp-assist-label muted', 'ASSIST NOT LISTED BY ESPN'));
+      }
+      container.append(assistLine);
+    }
+
     const context = [];
     if (play.situation) context.push(play.situation);
     if (play.yardLine !== null && play.yardLine !== undefined && Number.isFinite(Number(play.yardLine)) &&
@@ -6333,6 +6352,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       participants.slice(0, 3).forEach((player) => playerStrip.append(createPbpPlayerCard(player, game, true)));
       if (participants.length > 3) playerStrip.append(el('span', 'pbp-more-players', '+' + (participants.length - 3)));
       row.append(playerStrip);
+    }
+    if (game.league === 'NBA' && play.shooting && play.made &&
+        Array.isArray(play.assistedBy) && play.assistedBy.length) {
+      const assistTag = el('div', 'pbp-row-assist');
+      assistTag.append(el('span', 'pbp-assist-label', 'AST'));
+      play.assistedBy.slice(0, 1).forEach((player) => assistTag.append(createPbpPlayerCard(player, game, true)));
+      row.append(assistTag);
     }
 
     if (play.awayScore !== null && play.awayScore !== undefined && play.homeScore !== null && play.homeScore !== undefined && (play.scoring || play.touchdown)) {
