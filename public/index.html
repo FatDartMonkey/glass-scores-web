@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; img-src 'self' https://a.espncdn.com https://*.espncdn.com data: blob:; media-src 'self' https: blob:; connect-src 'self' https: blob:; worker-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'">
+        content="default-src 'none'; img-src 'self' https://a.espncdn.com https://*.espncdn.com data: blob:; media-src 'self' https: blob:; connect-src 'self' https: blob:; worker-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'none'; manifest-src 'self'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#11151d">
   <meta name="mobile-web-app-capable" content="yes">
@@ -242,7 +242,7 @@
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
   <script src="/vendor/hls.min.js"></script>
   <script src="/web-api.js?v=pwa-installability-fix-20261103-4"></script>
-  <script src="/pwa.js?v=fullname-cards-20261104-1"></script>
+  <script src="/pwa.js?v=install-csp-fix-20261104-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
   <script src="/renderer.js?v=live-check-before-reconcile-20261103-1"></script>
   <script src="/install-prompt.js?v=1" defer></script>

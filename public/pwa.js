@@ -3,7 +3,7 @@
 (() => {
   const appRoot=document.documentElement;
   appRoot.classList.add('pwa-web');
-  const installStyles=document.createElement('link');installStyles.rel='stylesheet';installStyles.href='/pwa-install.css?v=install-modal-v3';document.head.appendChild(installStyles);
+  const installStyles=document.createElement('link');installStyles.rel='stylesheet';installStyles.href='/pwa-install.css?v=install-modal-v4';document.head.appendChild(installStyles);
   const rosterStyles=document.createElement('link');rosterStyles.rel='stylesheet';rosterStyles.href='/roster-fix.css?v=20261104-fullname-1';document.head.appendChild(rosterStyles);
   const matchLayoutStyles=document.createElement('link');matchLayoutStyles.rel='stylesheet';matchLayoutStyles.href='/sport-match-layout.css?v=strict-match-layout-v5';document.head.appendChild(matchLayoutStyles);
   const mojibakeReplacements=[['\u00e2\u2020\u0090','←'],['\u00e2\u2020\u2019','→'],['\u00e2\u2014\u20ac','◀'],['\u00e2\u02dc\u2020','☆'],['\u00e2\u0161\u2122','⚙'],['\u00c3\u2014','×'],['\u00e2\u2020\u0091','↑'],['\u00e2\u2020\u0093','↓'],['\u00e2\u2020\u201d','↔'],['\u00e2\u20ac\u201d','—'],['\u00e2\u20ac\u2013','–'],['\u00e2\u20ac\u00a6','…'],['\u00c2\u00b7','·'],['\u00c2\u00a0',' '],['\u00e2\u0098\u2020','†'],['\u00e2\u0098\u2021','‡']];
