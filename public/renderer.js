@@ -275,7 +275,7 @@
     return values;
   }
 
-  function applyTeamLogo(img, fallback, team, league) {
+  function applyTeamLogo(img, fallback, team, league, onFallback) {
     const candidates = teamLogoUrls(team, league);
     const signature = candidates.join('|');
     if (img.dataset.logoSignature === signature) return;
@@ -285,10 +285,17 @@
     let index = -1;
     const showFallback = () => {
       img.style.display = 'none';
+      const frame = img.parentElement;
+      if (frame) frame.classList.add('team-logo-text-fallback');
       if (fallback) {
         fallback.hidden = false;
-        fallback.textContent = String(team && (team.abbr || team.abbreviation) || '•').slice(0, 4);
+        fallback.textContent = String(team && (
+          team.shortName || team.name || team.fullName ||
+          team.abbr || team.abbreviation
+        ) || 'Team');
+        fallback.title = fallback.textContent;
       }
+      if (typeof onFallback === 'function') onFallback(true);
     };
     img.onerror = () => {
       index += 1;
@@ -301,13 +308,18 @@
     };
     img.onload = () => {
       img.style.display = '';
+      const frame = img.parentElement;
+      if (frame) frame.classList.remove('team-logo-text-fallback');
       if (fallback) fallback.hidden = true;
+      if (typeof onFallback === 'function') onFallback(false);
     };
     if (!candidates.length) {
       showFallback();
       return;
     }
     if (fallback) fallback.hidden = true;
+    if (img.parentElement) img.parentElement.classList.remove('team-logo-text-fallback');
+    if (typeof onFallback === 'function') onFallback(false);
     img.style.display = '';
     index = 0;
     img.src = candidates[index];
@@ -1293,7 +1305,9 @@
       toggleFavoriteTeam(league, team.abbr);
     };
 
-    applyTeamLogo(row.logo, row.logoFallback, team, league);
+    applyTeamLogo(row.logo, row.logoFallback, team, league, (usingTextFallback) => {
+      row.abbr.hidden = usingTextFallback;
+    });
     row.abbr.textContent = team.abbr;
     row.record.textContent = team.record ? '(' + team.record + ')' : '';
     row.score.textContent = league === 'UFC'
