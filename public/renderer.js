@@ -7482,7 +7482,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         'button',
         'stream-catalog-open-btn',
         item.sourcesLoading ? 'Checking…' : item.sourcesLoaded
-          ? ((state.streamsHub.expandedKey === item.key ? 'Hide Sources' : (item.streams.length + ' Sources')))
+          ? ((state.streamsHub.expandedKey === item.key ? 'Hide Sources' : (item.streams.length + (item.streams.length === 1 ? ' Source' : ' Sources'))))
           : 'Find Streams'
       );
       expand.type = 'button';
@@ -7677,9 +7677,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (!isAlwaysOn) {
         try {
           liveIds = await loadLiveNowIndex();
+          if (hub.categoryKey === 'test-streams') return;
           liveKeys = hub.liveNowKeys;
         } catch (error) {
-          hub.error = String(error && error.message || error || 'The addon Live Now feed is unavailable.');
+          if (hub.categoryKey !== 'test-streams') {
+            hub.error = String(error && error.message || error || 'The addon Live Now feed is unavailable.');
+          }
           hub.items = [];
           return;
         }
