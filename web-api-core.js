@@ -2659,19 +2659,46 @@ ipcMain.handle('player:fetch', async (_event, league, athleteId) => {
 async function getEspnTeamDirectory(league, competitionId) {
   const config = getLeagueConfig(league, competitionId);
   if (!config || !config.teams) return [];
-  const cacheKey = league === 'SOCCER' ? 'SOCCER:' + (competitionId || DEFAULT_SOCCER_COMPETITION) : league;
+  const cacheKey = league === 'SOCCER'
+    ? 'SOCCER:' + (competitionId || DEFAULT_SOCCER_COMPETITION)
+    : league;
   const cached = teamDirectoryCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
-  const promise = fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`)
-    .then((json) => {
-      const teams = normalizeTeamDirectory(json, league);
-      if (league === 'SOCCER') {
-        const competition = SOCCER_COMPETITIONS[config.leagueSlug];
-        return teams.map((team) => ({ ...team, competitionId: config.leagueSlug, competitionName: competition ? competition.name : 'Soccer' }));
-      }
-      return teams;
-    });
+  const promise = (async () => {
+    if (league === 'SOCCER') {
+      // ESPN's soccer /teams directory can return the same broad team set for
+      // multiple competition slugs. Use that competition's standings table as
+      // the authoritative roster so clubs aren't mislabeled/repeated across
+      // every league in the favorite picker.
+      const standingsUrl = `${config.standings}?_t=${Date.now()}`;
+      const json = await fetchJson(standingsUrl);
+      const normalized = normalizeStandings(json, 'SOCCER');
+      const competition = SOCCER_COMPETITIONS[config.leagueSlug];
+      const teams = normalized.groups.flatMap((group) => group.rows || [])
+        .filter((team) => team && team.id && team.name)
+        .map((team) => ({
+          id: String(team.id),
+          league: 'SOCCER',
+          name: team.name,
+          fullName: team.name,
+          shortName: team.name,
+          location: '',
+          nickname: '',
+          abbr: team.abbr || team.id,
+          logo: team.logo || '',
+          logoCandidates: team.logo ? [team.logo] : [],
+          color: '#3b82f6',
+          competitionId: config.leagueSlug,
+          competitionName: competition ? competition.name : 'Soccer'
+        }));
+      return [...new Map(teams.map((team) => [team.id, team])).values()];
+    }
+
+    const json = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
+    return normalizeTeamDirectory(json, league);
+  })();
+
   teamDirectoryCache.set(cacheKey, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
   try {
     return await promise;
