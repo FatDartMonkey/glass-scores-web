@@ -2656,19 +2656,27 @@ ipcMain.handle('player:fetch', async (_event, league, athleteId) => {
   }
 });
 
-async function getEspnTeamDirectory(league) {
-  const config = ENDPOINTS[league];
+async function getEspnTeamDirectory(league, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
   if (!config || !config.teams) return [];
-  const cached = teamDirectoryCache.get(league);
+  const cacheKey = league === 'SOCCER' ? 'SOCCER:' + (competitionId || DEFAULT_SOCCER_COMPETITION) : league;
+  const cached = teamDirectoryCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
   const promise = fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`)
-    .then((json) => normalizeTeamDirectory(json, league));
-  teamDirectoryCache.set(league, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
+    .then((json) => {
+      const teams = normalizeTeamDirectory(json, league);
+      if (league === 'SOCCER') {
+        const competition = SOCCER_COMPETITIONS[config.leagueSlug];
+        return teams.map((team) => ({ ...team, competitionId: config.leagueSlug, competitionName: competition ? competition.name : 'Soccer' }));
+      }
+      return teams;
+    });
+  teamDirectoryCache.set(cacheKey, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
   try {
     return await promise;
   } catch (error) {
-    teamDirectoryCache.delete(league);
+    teamDirectoryCache.delete(cacheKey);
     throw error;
   }
 }
@@ -2911,11 +2919,11 @@ ipcMain.handle('team:search', async (_event, query) => {
   }
 });
 
-ipcMain.handle('teams:directory', async (_event, league) => {
+ipcMain.handle('teams:directory', async (_event, league, competitionId) => {
   try {
     const safeLeague = String(league || '').toUpperCase();
     if (!ENDPOINTS[safeLeague]) return { ok: false, error: 'Unknown league.', teams: [] };
-    const teams = await getEspnTeamDirectory(safeLeague);
+    const teams = await getEspnTeamDirectory(safeLeague, safeLeague === 'SOCCER' ? competitionId : undefined);
     return { ok: true, league: safeLeague, teams };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err || 'Team directory error'), teams: [] };
