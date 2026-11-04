@@ -13392,3 +13392,270 @@ html.pwa-installed body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Interactive player-centered play-by-play feed — NFL and NBA. */
+#statsDrawer #pbpBody {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-x: hidden;
+}
+#pbpBody .pbp-featured-play {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px;
+  border: 1px solid var(--glass-border);
+  border-radius: 13px;
+  background: linear-gradient(140deg, var(--glass-solid), var(--card));
+  box-shadow: 0 8px 24px rgba(0,0,0,.16);
+  backdrop-filter: blur(16px);
+}
+.pbp-featured-heading,
+.pbp-row-heading,
+.pbp-drive-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.pbp-featured-heading-copy { display: grid; gap: 2px; min-width: 0; }
+.pbp-featured-eyebrow {
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.1;
+  font-weight: 850;
+  letter-spacing: .11em;
+}
+.pbp-featured-action {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 900;
+  letter-spacing: .02em;
+}
+.pbp-featured-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.2;
+  font-weight: 800;
+  text-align: right;
+}
+.pbp-featured-description {
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.pbp-featured-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 6px;
+}
+.pbp-player-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 7px;
+  color: var(--text);
+  text-align: left;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: rgba(255,255,255,.035);
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.pbp-player-chip:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--glass-border);
+}
+.pbp-player-chip:active:not(:disabled) { transform: scale(.985); }
+.pbp-player-chip:disabled { cursor: default; opacity: .92; }
+.pbp-player-card-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pbp-player-card-name {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 850;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pbp-player-card-meta {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.15;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pbp-player-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  background: var(--pill-track);
+}
+.pbp-player-avatar.small { flex-basis: 25px; width: 25px; height: 25px; }
+.pbp-player-avatar.large { flex-basis: 38px; width: 38px; height: 38px; }
+.pbp-avatar-fallback {
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 900;
+}
+.pbp-player-avatar.small .pbp-avatar-fallback { font-size: 8px; }
+.pbp-avatar-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.pbp-featured-context {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.35;
+  font-weight: 750;
+}
+.pbp-featured-score {
+  color: var(--green);
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 900;
+}
+.pbp-featured-no-players,
+.pbp-featured-empty {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.pbp-feed { display: grid; gap: 8px; min-width: 0; }
+.pbp-drive-group { display: grid; gap: 5px; min-width: 0; }
+.pbp-drive-heading {
+  padding: 7px 2px 3px;
+  border-bottom: 1px solid var(--card-border);
+}
+.pbp-drive-title {
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.25;
+  font-weight: 850;
+}
+.pbp-drive-meta {
+  flex: none;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.2;
+  font-weight: 800;
+  text-align: right;
+}
+#pbpBody .pbp-row {
+  display: grid !important;
+  gap: 5px;
+  width: 100% !important;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  margin: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  cursor: pointer;
+  transition: border-color .14s ease, background .14s ease;
+}
+#pbpBody .pbp-row:hover,
+#pbpBody .pbp-row:focus-visible {
+  border-color: var(--glass-border);
+  background: var(--hover);
+  outline: none;
+}
+#pbpBody .pbp-row.scoring {
+  border-color: rgba(48,209,88,.42);
+  background: rgba(48,209,88,.075);
+}
+#pbpBody .pbp-row.turnover { border-left: 3px solid #ff9f0a; }
+#pbpBody .pbp-meta {
+  min-width: 0;
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.25;
+}
+.pbp-action-tag {
+  flex: none;
+  padding: 3px 6px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--pill-track);
+  font-size: 7px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: .045em;
+}
+.pbp-action-tag.scoring {
+  color: var(--green);
+  border-color: rgba(48,209,88,.3);
+  background: rgba(48,209,88,.09);
+}
+.pbp-action-tag.turnover {
+  color: #ffb454;
+  border-color: rgba(255,159,10,.28);
+  background: rgba(255,159,10,.08);
+}
+#pbpBody .pbp-text {
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pbp-row-players {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 1px;
+}
+.pbp-player-chip.compact {
+  flex: 0 1 auto;
+  max-width: min(48%, 190px);
+  gap: 5px;
+  padding: 3px 6px 3px 3px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.025);
+}
+.pbp-player-chip.compact .pbp-player-card-name { font-size: 8px; }
+.pbp-player-chip.compact .pbp-player-card-meta { font-size: 7px; }
+.pbp-more-players {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 850;
+}
+#pbpBody .pbp-score { margin-top: 0; font-size: 9px; }
+@media (max-width: 480px) {
+  .pbp-featured-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #pbpBody .pbp-featured-play { padding: 9px; }
+  .pbp-featured-action { font-size: 12px; }
+  .pbp-player-chip.compact { max-width: 100%; }
+}
