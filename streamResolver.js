@@ -1389,7 +1389,7 @@ function resolverErrorResult(error, configPath, fallbackMessage) {
   };
 }
 
-async function resolveStream(gameInput, options = {}) {
+async function resolveStreamUncached(gameInput, options = {}) {
   if (
     gameInput &&
     typeof gameInput === 'object' &&
@@ -1584,8 +1584,100 @@ async function resolveStream(gameInput, options = {}) {
   }
 }
 
+
+// Process-wide game resolution cache. All visitors on this server instance
+// share completed results and in-flight promises for the same matchup.
+const gameResolutionCache = new Map();
+const gameResolutionInFlight = new Map();
+const GAME_RESOLUTION_SUCCESS_TTL_MS = 90 * 1000;
+const GAME_RESOLUTION_NEGATIVE_TTL_MS = 12 * 1000;
+const GAME_RESOLUTION_CACHE_MAX = 500;
+
+function gameResolutionKey(game, options = {}) {
+  const manifestIdentity = String(options.defaultManifestUrl || options.configPath || 'configured-addon');
+  return [
+    manifestIdentity,
+    game.league,
+    game.eventId,
+    game.date,
+    game.away.abbr || game.away.fullName,
+    game.home.abbr || game.home.fullName
+  ].map((part) => String(part || '').trim().toLowerCase()).join('|');
+}
+
+function copyResolutionResult(result) {
+  if (!result || typeof result !== 'object') return result;
+  return {
+    ...result,
+    ...(Array.isArray(result.streams)
+      ? { streams: result.streams.map((stream) => ({ ...stream })) }
+      : {})
+  };
+}
+
+function isCacheableGameResolution(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.ok === true && Array.isArray(result.streams) && result.streams.length > 0) return true;
+  // Cache only definitive matchup/source misses briefly. Provider timeouts,
+  // network failures, and rate limits must remain retryable.
+  return ['NO_EVENT_MATCH', 'NO_HLS_STREAM', 'NO_STREAMS', 'GAME_FINISHED'].includes(result.reason);
+}
+
+async function resolveStream(gameInput, options = {}) {
+  if (
+    gameInput &&
+    typeof gameInput === 'object' &&
+    (gameInput.testCatalog === true || String(gameInput.catalogSearch || '') === 'NFL RedZone')
+  ) {
+    return resolveStreamUncached(gameInput, options);
+  }
+
+  let normalized;
+  try {
+    normalized = normalizeGame(gameInput);
+  } catch (_) {
+    return resolveStreamUncached(gameInput, options);
+  }
+
+  const key = gameResolutionKey(normalized, options);
+  const now = Date.now();
+  const cached = gameResolutionCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return copyResolutionResult(cached.result);
+  }
+  if (cached) gameResolutionCache.delete(key);
+
+  const pending = gameResolutionInFlight.get(key);
+  if (pending) return copyResolutionResult(await pending);
+
+  const request = resolveStreamUncached(gameInput, options);
+  gameResolutionInFlight.set(key, request);
+  try {
+    const result = await request;
+    if (isCacheableGameResolution(result)) {
+      const ttl = result.ok
+        ? GAME_RESOLUTION_SUCCESS_TTL_MS
+        : GAME_RESOLUTION_NEGATIVE_TTL_MS;
+      gameResolutionCache.set(key, { result: copyResolutionResult(result), expiresAt: Date.now() + ttl });
+      if (gameResolutionCache.size > GAME_RESOLUTION_CACHE_MAX) {
+        for (const [entry, value] of gameResolutionCache) {
+          if (value.expiresAt <= Date.now() || gameResolutionCache.size > GAME_RESOLUTION_CACHE_MAX) {
+            gameResolutionCache.delete(entry);
+          }
+        }
+      }
+    }
+    return result;
+  } finally {
+    if (gameResolutionInFlight.get(key) === request) {
+      gameResolutionInFlight.delete(key);
+    }
+  }
+}
+
 function clearResolverCache() {
   cache.clear();
+  gameResolutionCache.clear();
 }
 
 module.exports = {
