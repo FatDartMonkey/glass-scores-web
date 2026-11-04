@@ -8596,6 +8596,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const game = pinnedGame || games.find((item) => item.state === 'in') || games.find((item) => item.state === 'pre') || games[0];
     if (!game) { els.featuredGame.hidden = true; return; }
     const isPinned = gameSettingsKey(game) === pinnedKey && !!pinnedKey;
+    els.featuredGame.classList.toggle('is-pinned', isPinned);
     els.featuredGame.hidden = false;
     els.featuredGame.replaceChildren();
     const heading = el('div', 'featured-heading');
