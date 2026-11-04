@@ -3856,7 +3856,9 @@ if (state.shotChartSignature.get(cachedShotKey) !== cachedShotSignature) {
     }
 
     try {
-      const res = await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
+      const res = game.league === 'SOCCER'
+        ? await window.widget.fetchSoccerMatch(game, forceRefresh === true)
+        : await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
       if (res && res.ok && res.summary) {
         state.summaryCache.set(cacheKey, res.summary);
         if (res.summary.headerStatus && res.summary.headerStatus.state) {
