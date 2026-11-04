@@ -244,7 +244,7 @@
 
   const cards = new Map();
   const scoreboardClientCache = new Map();
-  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 90 * 1000;
+  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 5 * 1000;
   let scoreboardRequestSequence = 0;
   let customCalendarRequestSequence = 0;
   let customCalendarDateKeys = new Set();
@@ -9740,24 +9740,88 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return `${league}:${dateParam}:${league === 'SOCCER' ? state.soccerCompetition : ''}`;
   }
 
+  function mergeScoreboardScoreUpdates(existingGames, result) {
+    const updates = new Map(
+      (Array.isArray(result.scoreUpdates) ? result.scoreUpdates : [])
+        .map((item) => [String(item.id), item])
+    );
+    const removed = new Set(
+      (Array.isArray(result.removedGameIds) ? result.removedGameIds : []).map(String)
+    );
+    const merged = (Array.isArray(existingGames) ? existingGames : [])
+      .filter((game) => !removed.has(String(game.id)))
+      .map((game) => {
+        const update = updates.get(String(game.id));
+        if (!update) return game;
+        return {
+          ...game,
+          state: update.state ?? game.state,
+          statusName: update.statusName ?? game.statusName,
+          description: update.description ?? game.description,
+          shortDetail: update.shortDetail ?? game.shortDetail,
+          period: update.period ?? game.period,
+          clock: update.clock ?? game.clock,
+          home: {
+            ...(game.home || {}),
+            score: update.homeScore ?? (game.home && game.home.score),
+            winner: update.homeWinner ?? (game.home && game.home.winner)
+          },
+          away: {
+            ...(game.away || {}),
+            score: update.awayScore ?? (game.away && game.away.score),
+            winner: update.awayWinner ?? (game.away && game.away.winner)
+          }
+        };
+      });
+    const known = new Set(merged.map((game) => String(game.id)));
+    for (const game of Array.isArray(result.newGames) ? result.newGames : []) {
+      if (!known.has(String(game.id))) merged.push(game);
+    }
+    return merged;
+  }
+
   function fetchLeagueScoresCached(league, dateParam) {
     const key = scoreboardClientCacheKey(league, dateParam);
     const cached = scoreboardClientCache.get(key);
+    if (cached && cached.promise) return cached.promise;
     if (cached && cached.expiresAt > Date.now()) {
-      return cached.promise || Promise.resolve(cached.value);
+      return Promise.resolve(cached.value);
     }
 
+    const knownGames = cached && cached.value && cached.value.ok &&
+      Array.isArray(cached.value.games) ? cached.value.games : [];
+    const knownGameIds = knownGames.map((game) => String(game.id)).filter(Boolean);
     const promise = window.widget.fetchLeagueScores(
       league,
       dateParam,
-      league === 'SOCCER' ? state.soccerCompetition : undefined
-    ).then((result) => {
+      league === 'SOCCER' ? state.soccerCompetition : undefined,
+      knownGameIds
+    ).then((response) => {
+      let result = response;
+      if (result && result.ok && result.scoreUpdatesOnly && knownGames.length) {
+        result = {
+          ...result,
+          games: mergeScoreboardScoreUpdates(knownGames, result)
+        };
+      } else if (result && !result.ok && cached && cached.value && cached.value.ok) {
+        // Keep the last good matchup/scores visible through a brief upstream
+        // outage instead of flashing an ESPN connection warning.
+        result = { ...cached.value, stale: true };
+      }
       scoreboardClientCache.set(key, {
         value: result,
-        expiresAt: Date.now() + (result && result.ok ? SCOREBOARD_CLIENT_CACHE_TTL_MS : 10000)
+        expiresAt: Date.now() + (result && result.ok ? SCOREBOARD_CLIENT_CACHE_TTL_MS : 2000)
       });
       return result;
     }).catch((error) => {
+      if (cached && cached.value && cached.value.ok) {
+        const stale = { ...cached.value, stale: true };
+        scoreboardClientCache.set(key, {
+          value: stale,
+          expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS
+        });
+        return stale;
+      }
       scoreboardClientCache.delete(key);
       throw error;
     });
@@ -9769,12 +9833,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (scoreboardClientCache.size > 100) {
       for (const [cacheKey, entry] of scoreboardClientCache) {
-        if (entry.expiresAt <= Date.now()) scoreboardClientCache.delete(cacheKey);
+        if (entry.expiresAt <= Date.now() && !entry.promise) scoreboardClientCache.delete(cacheKey);
       }
     }
     return promise;
   }
-
   function prefetchAdjacentScoreDays(dateParam, league) {
     if (!SCORE_LEAGUES.includes(league)) return;
     const year = Number(dateParam.slice(0, 4));
