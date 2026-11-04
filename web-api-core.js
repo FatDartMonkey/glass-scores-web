@@ -804,7 +804,18 @@ async function loadLeague(league, dateStr) {
   // schedule search can still find those same games.
   const params = new URLSearchParams();
   if (dateStr && /^\d{8}$/.test(dateStr)) params.set('dates', dateStr);
-  if (league === 'CBB' || league === 'CFB') params.set('limit', '500');
+
+  // ESPN's men's college basketball scoreboard defaults to a narrower event
+  // group and can omit Division I matchups such as LSU vs. New Orleans.
+  // Match the broader query path used by game search so the main Live/Home
+  // scoreboard receives the same full Division I event set.
+  if (league === 'CBB') {
+    params.set('groups', '50');
+    params.set('limit', '1000');
+  } else if (league === 'CFB') {
+    params.set('limit', '500');
+  }
+
   params.set('_t', String(Date.now()));
 
   const json = await fetchJson(base + '?' + params.toString());
