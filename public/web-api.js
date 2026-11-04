@@ -168,7 +168,7 @@
     searchTeams: (query) => callApi('team:search', [query]),
     fetchTeamDirectory: (league, competitionId) => callApi('teams:directory', [league, competitionId]),
     searchTeamSchedule: (league, teamId, query) => callApi('team:schedule', [league, teamId, query]),
-    fetchTeamCenter: (league, teamId) => callApi('team:center:fetch', [league, teamId]),
+    fetchTeamCenter: (league, teamId, competitionId) => callApi('team:center:fetch', [league, teamId, competitionId]),
     openExternal: (rawUrl) => {
       try {
         const url = new URL(String(rawUrl || ''), location.href);
