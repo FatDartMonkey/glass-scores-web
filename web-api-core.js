@@ -1487,7 +1487,8 @@ async function loadPlayerOverview(league, athleteId) {
     headshot,
     heightWeight: [bio.displayHeight || coreBio.displayHeight, bio.displayWeight || coreBio.displayWeight, bio.displayReach ? `Reach ${bio.displayReach}` : ''].filter(Boolean).join(' · '),
     age: (bio.age || coreBio.age) ? `Age ${bio.age || coreBio.age}` : '',
-    college: (bio.college && bio.college.name) || (bio.citizenship || bio.birthPlace?.country || ''),
+    college: (bio.college && bio.college.name) || '',
+    nationality: bio.citizenship || bio.nationality || bio.birthPlace?.country || '',
     draft: bio.displayDraft || (bio.stance ? `Stance: ${bio.stance.text || bio.stance}` : ''),
     experience: bio.displayExperience || (bio.record || '')
   };
