@@ -86,7 +86,7 @@
     const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) ||
       /mpegurl|x-mpegurl/i.test(source.mimeType || '');
     let contentType = source.mimeType || '';
-    if (isHls) contentType = 'application/vnd.apple.mpegurl';
+    if (isHls) contentType = 'application/x-mpegURL';
     else if (isDash) contentType = 'application/dash+xml';
     else if (!contentType) contentType = 'video/mp4';
 
