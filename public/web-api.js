@@ -158,6 +158,7 @@
     fetchScores: (dateStr, soccerCompetitionId) => callApi('scores:fetch', [dateStr, soccerCompetitionId]),
     fetchCalendarMonth: (year, month, leagues, soccerCompetitionId) => callApi('calendar:fetch-month', [year, month, leagues, soccerCompetitionId]),
     fetchLeagueScores: (league, dateStr, competitionId, knownGameIds) => callApi('scores:fetch-league', [league, dateStr, competitionId, knownGameIds]),
+    warmScoreboardRange: (leagues, soccerCompetitionId, pastDays = 2, futureDays = 14) => callApi('scores:warm-range', [leagues, soccerCompetitionId, pastDays, futureDays]),
     fetchStandings: (league, forceRefresh, competitionId) => callApi('standings:fetch', [league, forceRefresh === true, competitionId]),
     fetchMotorsportsF1: (forceRefresh) => callApi('motorsports:f1:fetch', [forceRefresh === true]),
     fetchWinProbability: (league, eventId) => callApi('winprobability:fetch', [league, eventId]),
