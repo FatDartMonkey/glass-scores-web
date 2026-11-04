@@ -155,6 +155,239 @@ function parseSchedule(html) {
 }
 
 
+
+const BOXLIVE_SCHEDULE_URL = 'https://box.live/upcoming-fights-schedule/';
+const BOXLIVE_BASE_URL = 'https://box.live';
+const BOXLIVE_CACHE_TTL_MS = 15 * 60 * 1000;
+const boxLiveCache = { value: null, expiresAt: 0, promise: null };
+const boxLivePageCache = new Map();
+
+function boxLiveCanonicalTimeZone(value) {
+  return String(value || '').trim().split('/').map(part =>
+    part.split('_').map(word => word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : '').join('_')
+  ).join('/');
+}
+
+function boxLiveLocalTimeToIso(dateValue, timeValue, zoneValue) {
+  const date = String(dateValue || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const clock = String(timeValue || '').match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i);
+  if (!date || !clock || !zoneValue) return '';
+  const zone = boxLiveCanonicalTimeZone(zoneValue);
+  let hour = Number(clock[1]) % 12;
+  if (/p/i.test(clock[3])) hour += 12;
+  const minute = Number(clock[2] || 0);
+  const target = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]), hour, minute);
+  let guess = target;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map(part => [part.type, part.value]));
+      const represented = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+        Number(parts.hour), Number(parts.minute), Number(parts.second));
+      guess = target - (represented - guess);
+    }
+    return new Date(guess).toISOString();
+  } catch (_) {
+    return '';
+  }
+}
+
+function boxLiveText(html) {
+  return stripHtml(String(html || '')
+    .replace(/<script(?![^>]*application\/(?:ld\+)?json)[\s\S]*?<\/script>/gi, '\n')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<[^>]*class=["'][^"']*(?:icon|social|share)[^"']*["'][^>]*>[\s\S]*?<\/[^>]+>/gi, ' '));
+}
+
+function boxLiveScheduleLinks(html) {
+  const links = [];
+  const seen = new Set();
+  const anchorPattern = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = anchorPattern.exec(String(html || '')))) {
+    const href = match[1].match(/\bhref\s*=\s*(["'])(.*?)\1/i)?.[2] || '';
+    if (!href) continue;
+    let url;
+    try { url = new URL(href.replace(/&amp;/g, '&'), BOXLIVE_BASE_URL); } catch (_) { continue; }
+    if (url.hostname !== 'box.live' || !/^\/fights\/[^/]+\/?$/i.test(url.pathname)) continue;
+    url.search = '';
+    url.hash = '';
+    const normalizedUrl = url.toString();
+    if (seen.has(normalizedUrl)) continue;
+    seen.add(normalizedUrl);
+    links.push({
+      url: normalizedUrl,
+      slug: decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '').toLowerCase(),
+      text: stripHtml(match[2]).toLowerCase()
+    });
+  }
+  return links;
+}
+
+function boxLiveNameMatchesFight(name, text) {
+  const tokens = normalizeFighterName(name).split(' ').filter(token => token.length > 1);
+  if (!tokens.length) return false;
+  const target = normalizeFighterName(text).split(' ');
+  // Box.Live fight URLs commonly use surnames only (for example,
+  // /fights/reda-vs-wyllie/). Match both surnames to avoid loose matches.
+  return target.includes(tokens[tokens.length - 1]);
+}
+
+function boxLiveLinkMatchesFight(link, fight) {
+  const haystack = link.slug + ' ' + link.text;
+  const first = fight.fighterA || fight.away?.name || fight.away?.fullName;
+  const second = fight.fighterB || fight.home?.name || fight.home?.fullName;
+  return boxLiveNameMatchesFight(first, haystack) && boxLiveNameMatchesFight(second, haystack);
+}
+
+function boxLiveSlugForFight(fight) {
+  const lastName = value => {
+    const tokens = normalizeFighterName(value).split(' ').filter(Boolean);
+    return slug(tokens[tokens.length - 1] || '');
+  };
+  const a = lastName(fight.fighterA || fight.away?.name || fight.away?.fullName);
+  const b = lastName(fight.fighterB || fight.home?.name || fight.home?.fullName);
+  if (!a || !b || a === b) return '';
+  return BOXLIVE_BASE_URL + '/fights/' + a + '-vs-' + b + '/';
+}
+
+function boxLiveReadField(lines, pattern, lookAhead = 2) {
+  const index = lines.findIndex(line => pattern.test(line));
+  if (index < 0) return '';
+  const first = lines[index].replace(pattern, '').replace(/^[:\s–—-]+/, '').trim();
+  const next = lines.slice(index + 1, index + 1 + lookAhead).join(' ').trim();
+  return [first, next].filter(Boolean).join(' ').slice(0, 220);
+}
+
+function parseBoxLiveFightPage(html, fallbackDate = '') {
+  const lines = boxLiveText(html).split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const fullText = lines.join('\n');
+  const dateLine = lines.find(line => parseScheduleDateLine(line)) || '';
+  const pageDate = parseScheduleDateLine(dateLine) || fallbackDate;
+  const ringwalkText = boxLiveReadField(lines, /\bestimated\s+ring\s*walks?\s*:?\s*/i, 3);
+  const broadcastText = boxLiveReadField(lines, /\bbroadcast\s+start\s*time\s*:?\s*/i, 3);
+  const eventStartText = boxLiveReadField(lines, /\b(?:estimated\s+)?event\s+start\s*time\s*:?\s*/i, 3);
+  const venueText = boxLiveReadField(lines, /\b(?:venue|location)\s*:?\s*/i, 2);
+  const timePattern = /(?:\b(?:MON|TUE|WED|THU|FRI|SAT|SUN)\b[,.]?\s*)?(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*\(?\s*([A-Z][A-Z_]+\/[A-Z][A-Z_]+)\s*\)?/i;
+  const ringMatch = ringwalkText.match(timePattern);
+  const eventMatch = eventStartText.match(timePattern);
+  const makeTime = match => match
+    ? { label: match[1] + ':' + String(match[2] || '00').padStart(2, '0') + ' ' + match[3].toUpperCase() + ' (' + match[4] + ')',
+        iso: boxLiveLocalTimeToIso(pageDate, match[1] + ':' + (match[2] || '00') + ' ' + match[3], match[4]) }
+    : { label: '', iso: '' };
+  const ringTime = makeTime(ringMatch);
+  const eventTime = makeTime(eventMatch);
+  const heading = lines.slice(0, 8).find(line => /\bvs\.?\b/i.test(line)) || '';
+  const titleText = /(?:world|interim|unified|ibf|wbc|wba|wbo|ibo)\s+(?:title|championship)|title\s+(?:fight|contest)|championship\s+(?:fight|contest)/i.test(fullText);
+  return {
+    date: pageDate, heading,
+    ringWalkTimeUtc: ringTime.iso, ringWalkTimeLabel: ringTime.label,
+    eventStartTimeUtc: eventTime.iso, eventStartTimeLabel: eventTime.label,
+    broadcastStartTimeLabel: broadcastText, venue: venueText,
+    titleFight: titleText, source: 'Box.Live', sourceUrl: ''
+  };
+}
+
+async function fetchBoxLiveHtml(url, timeout = 4500) {
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36',
+      Referer: BOXLIVE_BASE_URL + '/'
+    },
+    signal: AbortSignal.timeout(timeout)
+  });
+  if (!response.ok) throw new BoxingApiError('Box.Live returned HTTP ' + response.status + '.', response.status, 'boxlive_http_error');
+  const html = await response.text();
+  if (!html || /access denied|captcha|verify you are human|cloudflare ray id/i.test(html)) {
+    throw new BoxingApiError('Box.Live did not return a readable fight page.', 503, 'boxlive_blocked');
+  }
+  return html;
+}
+
+async function fetchBoxLivePageDetails(url, fallbackDate = '') {
+  const cached = boxLivePageCache.get(url);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const html = await fetchBoxLiveHtml(url);
+  const detail = parseBoxLiveFightPage(html, fallbackDate);
+  if (!detail.ringWalkTimeUtc && !detail.eventStartTimeUtc && !detail.broadcastStartTimeLabel && !detail.titleFight) return null;
+  detail.sourceUrl = url;
+  boxLivePageCache.set(url, { value: detail, expiresAt: Date.now() + BOXLIVE_CACHE_TTL_MS });
+  while (boxLivePageCache.size > 120) boxLivePageCache.delete(boxLivePageCache.keys().next().value);
+  return detail;
+}
+
+async function fetchBoxLiveSchedule(fights, forceRefresh = false) {
+  if (!forceRefresh && boxLiveCache.value && boxLiveCache.expiresAt > Date.now()) return boxLiveCache.value;
+  if (boxLiveCache.promise) return boxLiveCache.promise;
+  boxLiveCache.promise = (async () => {
+    const scheduleHtml = await fetchBoxLiveHtml(BOXLIVE_SCHEDULE_URL, 5500);
+    const links = boxLiveScheduleLinks(scheduleHtml);
+    const candidates = [];
+    for (const fight of fights.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, 48)) {
+      const link = links.find(item => boxLiveLinkMatchesFight(item, fight));
+      const url = link?.url || boxLiveSlugForFight(fight);
+      if (url) candidates.push({ fight, url });
+    }
+    const unique = [...new Map(candidates.map(item => [item.url, item])).values()].slice(0, 18);
+    const details = [];
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(6, unique.length) }, async () => {
+      while (cursor < unique.length) {
+        const item = unique[cursor++];
+        try {
+          const detail = await fetchBoxLivePageDetails(item.url, item.fight.date);
+          if (detail) details.push({ ...detail, fighterA: item.fight.fighterA || item.fight.away?.name, fighterB: item.fight.fighterB || item.fight.home?.name });
+        } catch (error) {
+          if (!['boxlive_http_error', 'boxlive_blocked'].includes(error.code)) {
+            console.warn('[boxing] Box.Live detail lookup failed:', error.message);
+          }
+        }
+      }
+    });
+    await Promise.all(workers);
+    boxLiveCache.value = details;
+    boxLiveCache.expiresAt = Date.now() + BOXLIVE_CACHE_TTL_MS;
+    return details;
+  })();
+  try { return await boxLiveCache.promise; }
+  finally { boxLiveCache.promise = null; }
+}
+
+function mergeBoxLiveSchedule(schedule, details) {
+  if (!schedule || !Array.isArray(schedule.fights) || !Array.isArray(details) || !details.length) return schedule;
+  const enrichedFights = schedule.fights.map(fight => {
+    const match = details.find(candidate => {
+      if (candidate.date && fight.date && candidate.date !== fight.date) return false;
+      const a = fight.fighterA || fight.away?.name || fight.away?.fullName;
+      const b = fight.fighterB || fight.home?.name || fight.home?.fullName;
+      return (fightNewsNamesMatch(a, candidate.fighterA) && fightNewsNamesMatch(b, candidate.fighterB)) ||
+        (fightNewsNamesMatch(a, candidate.fighterB) && fightNewsNamesMatch(b, candidate.fighterA));
+    });
+    if (!match) return fight;
+    return {
+      ...fight,
+      titleFight: !!(fight.titleFight || fight.title || match.titleFight),
+      ringWalkTime: match.ringWalkTimeUtc || fight.ringWalkTime || '',
+      ringWalkTimeLabel: match.ringWalkTimeLabel || fight.ringWalkTimeLabel || '',
+      mainEventTime: match.eventStartTimeUtc || fight.mainEventTime || '',
+      mainEventTimeLabel: match.eventStartTimeLabel || fight.mainEventTimeLabel || '',
+      startTime: match.ringWalkTimeUtc || match.eventStartTimeUtc || fight.startTime || '',
+      startTimeLabel: match.ringWalkTimeLabel || match.eventStartTimeLabel || fight.startTimeLabel || '',
+      startTimeType: match.ringWalkTimeUtc ? 'ring_walks' :
+        (match.eventStartTimeUtc ? 'event_start' : fight.startTimeType || ''),
+      broadcastStartTimeLabel: match.broadcastStartTimeLabel || fight.broadcastStartTimeLabel || '',
+      venue: match.venue || fight.venue || fight.location || '',
+      scheduleTimeSource: 'Box.Live',
+      scheduleSourceUrl: match.sourceUrl || ''
+    };
+  });
+  return { ...schedule, fights: enrichedFights, timeSource: 'Box.Live' };
+}
+
 const FIGHTNEWS_SCHEDULE_URL = 'https://schedule.fightnews.com/index.html';
 const FIGHTNEWS_CACHE_TTL_MS = 15 * 60 * 1000;
 const fightNewsCache = { value: null, expiresAt: 0, promise: null };
@@ -801,11 +1034,21 @@ async function getSchedule(forceRefresh = false) {
           // ESPN remains the primary source for bouts and fighter data. Add
           // FightNews time/card-role metadata when it is reachable; failure of
           // the supplemental source must never take the ESPN schedule offline.
-          try {
-            const fightNews = await fetchFightNewsSchedule(forceRefresh);
-            value = mergeFightNewsSchedule(value, fightNews);
-          } catch (supplementalError) {
-            console.warn('[boxing] FightNews timing enrichment unavailable:', supplementalError.message);
+          // Query supplemental sources together. FightNews stays as fallback;
+          // Box.Live takes precedence when its individual detail pages provide data.
+          const [fightNewsResult, boxLiveResult] = await Promise.allSettled([
+            fetchFightNewsSchedule(forceRefresh),
+            fetchBoxLiveSchedule(value.fights, forceRefresh)
+          ]);
+          if (fightNewsResult.status === 'fulfilled') {
+            value = mergeFightNewsSchedule(value, fightNewsResult.value);
+          } else {
+            console.warn('[boxing] FightNews timing enrichment unavailable:', fightNewsResult.reason?.message || fightNewsResult.reason);
+          }
+          if (boxLiveResult.status === 'fulfilled') {
+            value = mergeBoxLiveSchedule(value, boxLiveResult.value);
+          } else {
+            console.warn('[boxing] Box.Live timing enrichment unavailable:', boxLiveResult.reason?.message || boxLiveResult.reason);
           }
           cache.value = value;
           cache.expiresAt = Date.now() + CACHE_TTL_MS;
@@ -834,6 +1077,6 @@ async function getUpcoming(days = 30, forceRefresh = false) {
 async function getStatus() {
   return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
+function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; boxLiveCache.value = null; boxLiveCache.expiresAt = 0; boxLivePageCache.clear(); fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, parseBoxLiveFightPage, boxLiveScheduleLinks, mergeBoxLiveSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
