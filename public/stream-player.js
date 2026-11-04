@@ -13,9 +13,6 @@
   let remoteController = null;
   let castLoadInProgress = false;
   let airPlaySupported = typeof video.webkitShowPlaybackTargetPicker === 'function';
-  let airPlayAvailable = false;
-  let airPlaySwitching = false;
-  const airPlayButton = document.getElementById('airPlayButton');
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
   function showStatus(message) {
@@ -50,33 +47,6 @@
 
   function selectedStream() {
     return streams[Number(sourceSelect.value || 0)] || null;
-  }
-
-  function updateAirPlayControls() {
-    if (!airPlayButton) return;
-    const source = selectedStream();
-    const eligible = airPlaySupported && airPlayAvailable &&
-      isHlsSource(source) && !!source.castSourceId;
-    const sessionReady = !!(source && source.airPlayRelayUrl &&
-      source.airPlayRelayExpiresAt > Date.now() + 60000);
-    if (source && source.airPlayRelayUrl && !sessionReady) {
-      delete source.airPlayRelayUrl;
-      delete source.airPlayRelayExpiresAt;
-    }
-    airPlayButton.hidden = !eligible;
-    airPlayButton.disabled = !eligible || !!(source && source._airPlaySessionPromise);
-    airPlayButton.textContent = video.webkitCurrentPlaybackTargetIsWireless ? 'AirPlay Connected' : 'AirPlay';
-    airPlayButton.title = source && source._airPlaySessionPromise
-      ? 'Preparing secure AirPlay stream…'
-      : (source && source.airPlayRelayError
-        ? 'Tap to retry secure AirPlay setup'
-        : 'Play this stream on an AirPlay device');
-    if (eligible && !source.airPlayRelayUrl && !source._airPlaySessionPromise && !source.airPlayRelayError) {
-      prepareAirPlaySession(source).catch((error) => {
-        console.warn('AirPlay relay preparation failed:', error);
-        showStatus('AirPlay could not prepare this stream: ' + String(error && error.message || error));
-      });
-    }
   }
 
   async function prepareAirPlaySession(source) {
@@ -121,114 +91,15 @@
       return await source._airPlaySessionPromise;
     } finally {
       delete source._airPlaySessionPromise;
-      updateAirPlayControls();
     }
-  }
-
-  function activateAirPlayRelay(source) {
-    if (!source || !source.airPlayRelayUrl || airPlaySwitching) return;
-    const relayUrl = source.airPlayRelayUrl;
-    if (video.currentSrc === relayUrl || video.src === relayUrl) return;
-
-    airPlaySwitching = true;
-    showStatus('Preparing native Safari video for AirPlay…');
-
-    // AirPlay must be offered while Safari owns a native HLS media pipeline.
-    // HLS.js uses Media Source Extensions, which can expose an audio-only route.
-    if (hls) {
-      const activeHls = hls;
-      hls = null;
-      try { activeHls.destroy(); } catch (_) {}
-    }
-    if (dash) {
-      try { dash.reset(); } catch (_) {}
-      dash = null;
-    }
-    try { video.pause(); } catch (_) {}
-    video.onloadedmetadata = () => {
-      video.onloadedmetadata = null;
-      airPlaySwitching = false;
-      video.play().then(() => {
-        showStatus('Native HLS is ready. Tap AirPlay again to choose your television.');
-      }).catch((error) => {
-        showStatus('Native HLS is loaded. Press Play, then tap AirPlay to choose your television.');
-        console.warn('Native HLS playback could not start automatically:', error);
-      });
-    };
-    video.onerror = () => {
-      airPlaySwitching = false;
-      showStatus('Safari could not load the secure HLS stream. Try another stream source.');
-    };
-    video.src = relayUrl;
-    video.load();
   }
 
   function initializeAirPlay() {
     airPlaySupported = !!(video && typeof video.webkitShowPlaybackTargetPicker === 'function');
-    if (!airPlaySupported || !airPlayButton) return;
-
+    if (!airPlaySupported) return;
+    // Use iPadOS's native AirPlay control in the video controls.
     video.setAttribute('x-webkit-airplay', 'allow');
     video.setAttribute('airplay', 'allow');
-    video.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
-      airPlayAvailable = event && event.availability === 'available';
-      updateAirPlayControls();
-    });
-    video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
-      const wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
-      if (wireless) {
-        showStatus('AirPlay video connection selected. Waiting for the television to begin playback…');
-      } else if (selectedStream() && selectedStream().airPlayRelayUrl) {
-        showStatus('AirPlay disconnected. Playback is available on this device.');
-      }
-      updateAirPlayControls();
-    });
-    airPlayButton.addEventListener('click', () => {
-      const source = selectedStream();
-      if (!source) {
-        showStatus('Select an HLS stream before using AirPlay.');
-        return;
-      }
-      if (!source.airPlayRelayUrl) {
-        delete source.airPlayRelayError;
-        showStatus('Preparing a secure AirPlay connection…');
-        prepareAirPlaySession(source).then(() => {
-          showStatus('Secure AirPlay stream prepared. Tap AirPlay again to continue.');
-        }).catch((error) => {
-          showStatus('AirPlay setup failed: ' + String(error && error.message || error));
-        });
-        return;
-      }
-
-      const relayUrl = source.airPlayRelayUrl;
-      const nativeHlsReady = video.src === relayUrl &&
-        video.readyState >= HTMLMediaElement.HAVE_METADATA;
-
-      // First tap replaces HLS.js/MSE with Safari's native HLS pipeline.
-      // The next explicit tap opens the AirPlay picker while the native video
-      // is active; calling the picker against the old MSE pipeline can expose
-      // an audio-only route on some iPadOS versions.
-      if (!nativeHlsReady) {
-        if (video.src === relayUrl || video.currentSrc === relayUrl) {
-          showStatus('The secure native HLS video is still loading. Try AirPlay again once playback begins.');
-        } else {
-          activateAirPlayRelay(source);
-        }
-        return;
-      }
-
-      if (airPlaySwitching) {
-        showStatus('Safari is still preparing the native HLS video. Try AirPlay again in a moment.');
-        return;
-      }
-
-      try {
-        // Keep this synchronous inside the second user tap for WebKit gesture policy.
-        video.webkitShowPlaybackTargetPicker();
-      } catch (error) {
-        showStatus('Safari could not open the AirPlay picker: ' + String(error && error.message || error));
-      }
-    });
-    updateAirPlayControls();
   }
 
   function setFullscreen(value) {
@@ -690,7 +561,6 @@
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
     }
     playSource(initial);
-    updateAirPlayControls();
   }
 
 
@@ -700,7 +570,6 @@
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
     if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
-    updateAirPlayControls();
   });
   video.addEventListener('playing', hideStatus);
   video.addEventListener('waiting', () => showStatus('Buffering live stream…'));
