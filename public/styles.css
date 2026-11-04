@@ -12654,3 +12654,84 @@ html.pwa-installed body {
   min-width: 0 !important;
   white-space: nowrap !important;
 }
+
+/* PWA FIX: the compact mobile team-row rule caps every abbreviation at 4.5ch.
+   For teams without a logo, restore the full-name column and reclaim the logo
+   column. This selector intentionally outranks the earlier PWA !important rule. */
+@media (max-width: 900px) {
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) {
+    display: grid !important;
+    grid-template-columns: 18px minmax(0, 1fr) auto minmax(32px, auto) !important;
+    column-gap: 6px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 44px !important;
+    align-items: center !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .star-btn {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .card-team-logo-frame {
+    display: none !important;
+    grid-column: 2 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .abbr {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .record {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: nowrap !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .score {
+    grid-column: 4 !important;
+    grid-row: 1 !important;
+    min-width: 32px !important;
+    justify-self: end !important;
+    white-space: nowrap !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 16px minmax(0, 1fr) auto minmax(29px, auto) !important;
+    column-gap: 4px !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .star-btn {
+    width: 16px !important;
+    min-width: 16px !important;
+    max-width: 16px !important;
+  }
+
+  .pwa-web .card .team.team-no-logo:not(.fighter-row) > .score {
+    min-width: 29px !important;
+  }
+}
