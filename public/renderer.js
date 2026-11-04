@@ -4691,6 +4691,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     });
   }
 
+  function formatSoccerStatusLabel(game, fallback) {
+    const raw = String(
+      game && (game.shortDetail || game.statusName || game.description) || fallback || ''
+    ).trim();
+    const normalized = raw
+      .replace(/^STATUS[_\s-]*/i, '')
+      .replace(/[_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!normalized || /^(FULL TIME|FINAL|MATCH ENDED)$/i.test(normalized)) return 'FULL TIME';
+    if (/^(HALF TIME|HALFTIME)$/i.test(normalized)) return 'HALF TIME';
+    if (/^(IN PROGRESS|IN PROGRESS GAME)$/i.test(normalized)) return 'LIVE';
+    return normalized.toUpperCase();
+  }
+
   function renderSoccerOverview(game, summary) {
     const body = els.statsBody;
     body.replaceChildren();
@@ -4734,7 +4750,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (game.state === 'post') {
       status = 'FULL TIME';
     } else if (game.state === 'in') {
-      status = game.clock ? 'LIVE ? ' + game.clock : 'LIVE';
+      status = game.clock ? 'LIVE · ' + game.clock : 'LIVE';
     }
 
     scoreCard.append(el('div', 'soccer-overview-status', status));
@@ -4748,7 +4764,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         : 'Not provided by ESPN';
 
     [
-      ['MATCH', game.statusName || status],
+      ['MATCH', formatSoccerStatusLabel(game, status)],
       ['VENUE', game.venue || 'Not provided by ESPN'],
       ['BROADCAST', game.broadcast || 'Not provided by ESPN'],
       ['KICKOFF', kickoff]
@@ -4782,11 +4798,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
         item.append(
           el('span', 'soccer-highlight-label', stat.label),
-          el('strong', 'soccer-highlight-value', stat.away + ' ? ' + stat.home),
+          el('strong', 'soccer-highlight-value', stat.away + ' – ' + stat.home),
           el(
             'span',
             'soccer-highlight-teams',
-            (game.away.abbr || 'Away') + ' ? ' + (game.home.abbr || 'Home')
+            (game.away.abbr || 'Away') + ' vs ' + (game.home.abbr || 'Home')
           )
         );
 
