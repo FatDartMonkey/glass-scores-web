@@ -5456,7 +5456,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (pbp) {
       pbp.hidden = false;
-      pbp.textContent = isSoccer ? 'Play-by-Play' : 'Play-by-Play';
+      pbp.textContent = 'Play-by-Play';
     }
     if (prob) prob.hidden = isSoccer || game.league === 'UFC';
     if (watch) watch.hidden = false;
@@ -6205,11 +6205,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const kind = String(play && (play.soccerKind || play.kind) || '');
       if (kind === 'own-goal' || /own goal/.test(text)) return 'OWN GOAL';
       if (kind === 'penalty-goal' || /penalty.{0,20}(goal|scored)|penalty goal/.test(text)) return 'PENALTY GOAL';
-      if (kind === 'goal' || /\\bgoal\\b|scores?\\b/.test(text)) return 'GOAL';
+      if (kind === 'goal' || /\bgoal\b|scores?\b/.test(text)) return 'GOAL';
       if (kind === 'red-card' || /red card|second yellow/.test(text)) return 'RED CARD';
       if (kind === 'yellow-card' || /yellow card/.test(text)) return 'YELLOW CARD';
       if (kind === 'sub' || /substitution|substituted|comes on|replaced by/.test(text)) return 'SUBSTITUTION';
-      if (kind === 'var' || /\\bvar\\b|video assistant/.test(text)) return 'VAR REVIEW';
+      if (kind === 'var' || /\bvar\b|video assistant/.test(text)) return 'VAR REVIEW';
       if (kind === 'offside' || /offside/.test(text)) return 'OFFSIDE';
       if (kind === 'corner' || /corner/.test(text)) return 'CORNER';
       if (kind === 'save' || /save|saved/.test(text)) return 'SAVE';
@@ -6341,7 +6341,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       } else if (isNbaMadeShot && play.assistStatus === 'unassisted') {
         assistLine.append(el('span', 'pbp-assist-label', 'UNASSISTED'));
       } else {
-        assistLine.append(el('span', 'pbp-assist-label muted', game.league === 'SOCCER' ? 'ASSIST NOT LISTED BY ESPN' : 'ASSIST NOT LISTED BY ESPN'));
+        assistLine.append(el('span', 'pbp-assist-label muted', 'ASSIST NOT LISTED BY ESPN'));
       }
       container.append(assistLine);
     }
