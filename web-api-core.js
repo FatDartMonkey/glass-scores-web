@@ -797,8 +797,17 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
 async function loadLeague(league, dateStr) {
   const base = ENDPOINTS[league] && ENDPOINTS[league].scoreboard;
   if (!base) throw new Error('Unknown league: ' + league);
-  const sep = dateStr && /^\d{8}$/.test(dateStr) ? `?dates=${dateStr}&_t=${Date.now()}` : `?_t=${Date.now()}`;
-  const json = await fetchJson(base + sep);
+
+  // College scoreboards can contain far more fixtures than pro leagues on a
+  // single date. ESPN's default page size can omit live games later in its
+  // event list, which makes the Live page incomplete even though team
+  // schedule search can still find those same games.
+  const params = new URLSearchParams();
+  if (dateStr && /^\d{8}$/.test(dateStr)) params.set('dates', dateStr);
+  if (league === 'CBB' || league === 'CFB') params.set('limit', '500');
+  params.set('_t', String(Date.now()));
+
+  const json = await fetchJson(base + '?' + params.toString());
   const games = normalizeScoreboard(json, league);
   indexPlayersFromGames(games, league);
   return games;
