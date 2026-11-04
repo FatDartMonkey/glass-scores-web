@@ -111,6 +111,26 @@
           throw new Error(session && session.error || ('Secure cast service error ' + response.status + '.'));
         }
         mediaUrl = session.relayUrl;
+
+        // Preflight the first playlist through Render before handing it to the TV.
+        // This surfaces provider/relay errors on the phone instead of leaving the
+        // Chromecast on its ambient screen with no explanation.
+        if (isHls) {
+          const probe = await fetch(mediaUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { Accept: 'application/vnd.apple.mpegurl, application/x-mpegurl, */*' }
+          });
+          if (!probe.ok) {
+            const detail = (await probe.text().catch(() => '')).slice(0, 260);
+            throw new Error('The relay could not retrieve the HLS playlist (HTTP ' +
+              probe.status + '). ' + detail);
+          }
+          const playlistText = await probe.text();
+          if (!playlistText.trimStart().startsWith('#EXTM3U')) {
+            throw new Error('The provider did not return a valid HLS playlist. The relay response was not an #EXTM3U manifest.');
+          }
+        }
       } else {
         const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
         if (Object.keys(headers).length) {
