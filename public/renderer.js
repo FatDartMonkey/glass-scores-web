@@ -7331,7 +7331,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       hub.categoryProgress.clear();
       hub.liveNowIds = new Set();
       hub.liveNowKeys = new Set();
+      hub.liveNowItems = [];
       hub.liveNowFetchedAt = 0;
+      hub.forcedLiveGames = [];
+      hub.forcedLiveSyncAt = 0;
       const preferred = preferredMotorsportsStreamCategory(hub.categories, preferredCategoryKey);
       hub.categoryKey = preferred ? preferred.key : '';
       if (!preferred) hub.error = 'The addon does not expose a Motorsports or All Sports live catalog.';
