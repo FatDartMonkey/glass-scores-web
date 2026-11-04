@@ -244,8 +244,20 @@
 
   const cards = new Map();
   const scoreboardClientCache = new Map();
-  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 60 * 1000;
+  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 5 * 1000;
   const SCOREBOARD_CLIENT_CACHE_MAX = 240;
+
+  function scoreboardClientCacheTtl(dateParam) {
+    const value = String(dateParam || '');
+    if (!/^\\d{8}$/.test(value)) return SCOREBOARD_CLIENT_CACHE_TTL_MS;
+    const now = new Date();
+    const today = toEspnDateLocal(now);
+    const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0, 0);
+    const yesterday = toEspnDateLocal(yesterdayDate);
+    if (value > today) return 10 * 60 * 1000;
+    if (value < yesterday) return 24 * 60 * 60 * 1000;
+    return SCOREBOARD_CLIENT_CACHE_TTL_MS;
+  }
   let scoreboardRequestSequence = 0;
   let customCalendarRequestSequence = 0;
   let customCalendarDateKeys = new Set();
@@ -9811,7 +9823,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
       scoreboardClientCache.set(key, {
         value: result,
-        expiresAt: Date.now() + (result && result.ok ? SCOREBOARD_CLIENT_CACHE_TTL_MS : 2000)
+        expiresAt: Date.now() + (result && result.ok ? scoreboardClientCacheTtl(dateParam) : 2000)
       });
       return result;
     }).catch((error) => {
@@ -9819,7 +9831,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const stale = { ...cached.value, stale: true };
         scoreboardClientCache.set(key, {
           value: stale,
-          expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS
+          expiresAt: Date.now() + scoreboardClientCacheTtl(dateParam)
         });
         return stale;
       }
