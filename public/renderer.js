@@ -3144,10 +3144,6 @@ async function openWatchPlayerWindow() {
       if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') recordItems.push({ label: 'GOAL DIFF.', value: record.goalDifference });
       if (record.streak) recordItems.push({ label: 'FORM / STREAK', value: record.streak });
 
-      if (Number(record.ties || 0) > 0) {
-        recordItems.push({ label: 'DRAWS', value: record.ties });
-      }
-
       if (record.pct) {
         recordItems.push({
           label: 'WIN %',
@@ -3219,7 +3215,7 @@ async function openWatchPlayerWindow() {
         el(
           'div',
           'team-center-roster-subtitle',
-          seasonLabel + ' ? Games played'
+          seasonLabel + ' · Appearances / Goals / Assists'
         )
       );
 
