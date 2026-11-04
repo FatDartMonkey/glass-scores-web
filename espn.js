@@ -624,8 +624,8 @@ function normalizePlay(p, teamsById, athletesById, league) {
     scoring: !!p.scoringPlay,
     substitution: /substitution|enters the game|leaves the game/i.test(String(typeText)+' '+String(text)) ? (() => {
       const findRole = (pattern) => uniquePlayers.find((player) => pattern.test(String(player.role || '')));
-      const incoming = findRole(/enter|in|substitut.*in|comes on/i);
-      const outgoing = findRole(/exit|out|substitut.*out|leaves/i);
+      const incoming = findRole(/\\b(?:enter(?:s|ed)?|incoming|sub(?:stitution)?\\s+in|in)\\b/i);
+      const outgoing = findRole(/\\b(?:exit(?:s|ed)?|outgoing|sub(?:stitution)?\\s+out|out|leaves?)\\b/i);
       return { on: incoming || null, off: outgoing || null };
     })() : null,
     shooting,
