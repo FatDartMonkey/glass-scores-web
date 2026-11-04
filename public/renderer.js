@@ -9807,23 +9807,32 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     clearTimeout(state.timer);
 
     try {
-      const entries = await Promise.all(leaguesToLoad.map(async (league) => ({
+      const settledEntries = await Promise.allSettled(leaguesToLoad.map(async (league) => ({
         league,
         result: await fetchLeagueScoresCached(league, dateParam)
       })));
       if (requestId !== scoreboardRequestSequence ||
           dateParam !== toEspnDateLocal(state.selectedDate)) return;
 
-      for (const entry of entries) {
-        const result = entry.result;
-        state.data[entry.league] = result && result.ok
+      settledEntries.forEach((settled, index) => {
+        const league = leaguesToLoad[index];
+        if (settled.status !== 'fulfilled') {
+          state.data[league] = {
+            games: [],
+            loaded: true,
+            error: String(settled.reason && settled.reason.message || settled.reason || 'Scoreboard request failed.')
+          };
+          return;
+        }
+        const result = settled.value.result;
+        state.data[league] = result && result.ok
           ? { games: result.games, loaded: true, error: null }
           : {
               games: [],
               loaded: true,
               error: (result && result.error) || 'Unknown error'
             };
-      }
+      });
       state.fetchedAt = Date.now();
 
       // Warm only the adjacent days for a single selected league. Home's
