@@ -61,7 +61,7 @@
     video.load();
   }
 
-  function scheduleHlsRecovery(instance, reason) {
+  function scheduleHlsRecovery(instance, reason, errorDetails = '') {
     if (!instance || hls !== instance || playbackRetryTimer) return;
     if (playbackRetryAttempts >= MAX_PLAYBACK_RECOVERIES) {
       showStatus('This stream keeps losing its video segments. Try another source or a lower resolution.');
@@ -80,8 +80,15 @@
       playbackRetryTimer = null;
       if (generation !== playbackGeneration || hls !== instance) return;
       try {
-        if (reason === 'media') instance.recoverMediaError();
-        else instance.startLoad(-1);
+        if (reason === 'media') {
+          instance.recoverMediaError();
+        } else if (reason === 'network' && /manifest/i.test(String(errorDetails))) {
+          // A fatal manifest request needs a new playlist request; startLoad()
+          // alone only resumes segment loading after a playlist is available.
+          instance.loadSource(source.url);
+        } else {
+          instance.startLoad(-1);
+        }
       } catch (error) {
         console.warn('[stream-player] HLS recovery attempt failed:', error);
       }
@@ -520,7 +527,6 @@
           liveSyncDurationCount: 4,
           liveMaxLatencyDurationCount: 12,
           maxLiveSyncPlaybackRate: 1.03,
-          initialLiveManifestSize: 4,
           maxBufferLength: 45,
           maxMaxBufferLength: 90,
           maxBufferHole: 0.5,
@@ -590,7 +596,7 @@
           });
 
           if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
-            scheduleHlsRecovery(instance, 'network');
+            scheduleHlsRecovery(instance, 'network', data.details);
           } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
             scheduleHlsRecovery(instance, 'media');
           } else {
