@@ -12618,3 +12618,39 @@ html.pwa-installed body {
   filter: none !important;
 }
 
+/* FULL TEAM NAMES WHEN A SCORECARD TEAM HAS NO LOGO
+   The logo is hidden by renderer.js in this state, so reclaim its grid column
+   and give the full team name the available width instead of truncating it. */
+.card .team.team-no-logo {
+  grid-template-columns: 20px minmax(0, 1fr) auto auto !important;
+  column-gap: 7px !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 34px;
+  align-items: center !important;
+}
+.card .team.team-no-logo > .card-team-logo-frame {
+  display: none !important;
+}
+.card .team.team-no-logo > .abbr {
+  grid-column: 2 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  text-overflow: clip !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  line-height: 1.2 !important;
+}
+.card .team.team-no-logo > .record {
+  grid-column: 3 !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+}
+.card .team.team-no-logo > .score {
+  grid-column: 4 !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+}
