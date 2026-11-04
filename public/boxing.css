@@ -835,3 +835,26 @@ body.theme-light #boxingDatabasePanel .boxing-card .boxing-card-watch {
     font-size: 8px !important;
   }
 }
+
+
+/* Attribution for external Box.Live matchup details */
+#boxingDatabasePanel .boxing-detail-source-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  margin: 14px 18px 18px;
+  padding: 0 12px;
+  border: 1px solid rgba(115,160,245,.25);
+  border-radius: 9px;
+  background: rgba(85,140,245,.09);
+  color: #a9c8ff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .045em;
+  text-decoration: none;
+}
+#boxingDatabasePanel .boxing-detail-source-link:hover {
+  background: rgba(85,140,245,.16);
+  border-color: rgba(115,160,245,.42);
+}
