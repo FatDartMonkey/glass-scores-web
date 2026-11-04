@@ -324,8 +324,15 @@ async function fetchBoxLiveSchedule(fights, forceRefresh = false) {
   if (!forceRefresh && boxLiveCache.value && boxLiveCache.expiresAt > Date.now()) return boxLiveCache.value;
   if (boxLiveCache.promise) return boxLiveCache.promise;
   boxLiveCache.promise = (async () => {
-    const scheduleHtml = await fetchBoxLiveHtml(BOXLIVE_SCHEDULE_URL, 5500);
-    const links = boxLiveScheduleLinks(scheduleHtml);
+    let links = [];
+    try {
+      const scheduleHtml = await fetchBoxLiveHtml(BOXLIVE_SCHEDULE_URL, 5500);
+      links = boxLiveScheduleLinks(scheduleHtml);
+    } catch (scheduleError) {
+      // The schedule index may block automated requests while individual fight
+      // detail URLs remain readable. Still try direct surname-based details.
+      console.warn('[boxing] Box.Live schedule index unavailable; trying individual fight pages:', scheduleError.message);
+    }
     const candidates = [];
     for (const fight of fights.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, 48)) {
       const link = links.find(item => boxLiveLinkMatchesFight(item, fight));
