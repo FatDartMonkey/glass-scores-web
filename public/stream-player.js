@@ -59,6 +59,10 @@
       playbackSourceTimer = null;
       if (generation !== playbackGeneration || index !== activeSourceIndex || playbackStarted) return;
       if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && video.currentTime > 0) return;
+      if (video.paused && video.currentSrc && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        showStatus('The stream is ready. Press Play to begin playback.');
+        return;
+      }
       advanceToNextSource('The stream did not start within the buffer window');
     }, SOURCE_STARTUP_TIMEOUT_MS);
   }
