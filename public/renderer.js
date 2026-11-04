@@ -2034,6 +2034,7 @@
     for (const sport of FAVORITE_SPORT_OPTIONS) {
       if (favoriteSports.has(sport.key)) sport.leagues.forEach(league => leagues.add(league));
     }
+    if ((state.settings.favoriteLeagues || []).some(value => String(value).startsWith('SOCCER:'))) leagues.add('SOCCER');
     for (const key of state.settings.favorites || []) {
       const league = String(key).split(':')[0].toUpperCase();
       if (SCORE_LEAGUES.includes(league)) leagues.add(league);
@@ -2093,7 +2094,9 @@
       const games = allGamesCombined().filter(game => {
         if (isGameFavorite(game, favorites)) return true;
         if (game.league !== 'SOCCER') return leagues.includes(game.league);
-        if (soccerCompetitions.size) return soccerCompetitions.has(String(game.competitionId || ''));
+        if (soccerCompetitions.size && !(state.settings.favoriteSports || []).includes('SOCCER')) {
+          return soccerCompetitions.has(String(game.competitionId || ''));
+        }
         return leagues.includes('SOCCER');
       });
       return prioritizePinnedGame(orderGames(games, favorites, true));
