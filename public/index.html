@@ -113,6 +113,14 @@
               </div>
               <button id="nextDay" class="date-nav-btn" type="button" title="Next day" aria-label="Next day"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
             </div>
+            <div class="soccer-competition-picker" id="soccerCompetitionPicker" hidden>
+              <button type="button" class="soccer-competition-trigger" id="soccerCompetitionTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="soccerCompetitionMenu">
+                <span class="soccer-picker-icon" aria-hidden="true">⚽</span>
+                <span class="soccer-picker-copy"><span class="soccer-picker-kicker">COMPETITION</span><strong id="soccerCompetitionLabel">Premier League</strong></span>
+                <svg class="soccer-picker-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+              </button>
+              <div class="soccer-competition-menu" id="soccerCompetitionMenu" role="listbox" aria-label="Soccer competitions" hidden></div>
+            </div>
             <select id="soccerCompetitionSelect" class="soccer-competition-select" aria-label="Choose soccer competition" hidden>
               <option value="eng.1">Premier League</option>
               <option value="eng.2">Championship</option>
