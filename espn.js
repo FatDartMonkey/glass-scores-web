@@ -721,7 +721,7 @@ function normalizeSoccerPlay(event, teamsById, athletesById, index) {
     if (role) return participant;
     return { ...participant, role: 'Assist' };
   });
-  const clockValue = event.clock && (event.clock.displayValue || event.clock.value) ||
+  const clockValue = (typeof event.clock === 'string' ? event.clock : event.clock && (event.clock.displayValue || event.clock.value)) ||
     event.time || event.displayClock || event.clockText || '';
   const periodValue = event.period && (event.period.number || event.period.value) || event.period || 0;
   const typeText = typeof rawType === 'string' ? rawType : participantDisplayText(rawType);
