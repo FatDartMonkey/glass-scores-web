@@ -1315,7 +1315,7 @@
       if (event.target.closest('.star-btn') || event.target.closest('.team-watch-btn')) return;
       event.stopPropagation();
       if (league === 'UFC' && team.id) openPlayerModal('UFC', team.id, team.fullName || team.name);
-      else if (league !== 'UFC' && team.id) openTeamCenter(league, team.id, team);
+      else if (league !== 'UFC' && team.id) openTeamCenter(league, team.id, { ...team, competitionId: team.competitionId || (game && game.competitionId), competitionName: team.competitionName || (game && game.competitionName) });
     };
     row.root.classList.toggle('fighter-row', league === 'UFC');
     row.starBtn.hidden = league === 'UFC';
@@ -3299,7 +3299,6 @@ async function openWatchPlayerWindow() {
         if (typeof getRosterSeasonValue === 'function') {
           gamesPlayed = getRosterSeasonValue(player, [
             'GP',
-            'G',
             'GAMES',
             'GAMESPLAYED',
             'APP',
