@@ -13205,6 +13205,10 @@ html.pwa-installed body {
 .custom-date-weekdays,.custom-date-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; text-align:center; }
 .custom-date-weekdays { padding:7px 0 9px; color:var(--muted,#9ba4b3); font-size:11px; font-weight:750; }
 .custom-date-day { position:relative; display:grid; place-items:center; width:100%; aspect-ratio:1; min-height:36px; border:1px solid transparent; border-radius:13px; color:var(--text,#f2f4f8); font-size:14px; font-weight:650; }
+.custom-date-day.has-games { font-weight:800; }
+.custom-date-game-dot { position:absolute; left:50%; bottom:5px; width:5px; height:5px; border-radius:50%; background:var(--accent,#1688f8); transform:translateX(-50%); box-shadow:0 0 7px rgba(22,136,248,.48); pointer-events:none; }
+.custom-date-day.selected .custom-date-game-dot { background:#fff; box-shadow:0 0 5px rgba(255,255,255,.55); }
+.custom-date-day.outside-month .custom-date-game-dot { opacity:.35; }
 .custom-date-day.outside-month { color:var(--faint,#657080); opacity:.48; }
 .custom-date-day.today:not(.selected) { border-color:var(--accent,#6688df); color:var(--accent,#8ba8ff); }
 .custom-date-day.selected { background:var(--accent,#647fce); color:#fff; box-shadow:0 5px 18px rgba(72,103,190,.3); }
