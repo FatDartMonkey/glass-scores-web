@@ -168,6 +168,7 @@
     tab: 'LIVE',
     homeView: 'scores',
     selectedDate: localTodayDate(),
+    calendarDateKeys: new Set(),
     soccerCompetition: 'eng.1',
     data: {
       NBA: { games: [], loaded: false, error: null },
@@ -242,6 +243,10 @@
   };
 
   const cards = new Map();
+  let scoreboardRequestSequence = 0;
+  let customCalendarRequestSequence = 0;
+  let customCalendarDateKeys = new Set();
+  let customCalendarLoadedKey = '';
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -9703,44 +9708,59 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   async function refresh() {
-    if (state.loading) return;
+    const requestId = ++scoreboardRequestSequence;
+    const dateParam = toEspnDateLocal(state.selectedDate);
+    const tabAtStart = state.tab;
     state.loading = true;
     clearTimeout(state.timer);
 
-    const dateParam = toEspnDateLocal(state.selectedDate);
-
     try {
-      const [res] = await Promise.all([window.widget.fetchScores(dateParam, state.soccerCompetition), sleep(MIN_SPIN_MS)]);
+      const res = await window.widget.fetchScores(dateParam, state.soccerCompetition);
+      // A slow response for a previously selected date must never replace
+      // the scores for the user's latest selection.
+      if (requestId !== scoreboardRequestSequence ||
+          dateParam !== toEspnDateLocal(state.selectedDate)) return;
+
       for (const lg of SCORE_LEAGUES) {
-        const result = res[lg];
+        const result = res && res[lg];
         if (result && result.ok) {
           state.data[lg] = { games: result.games, loaded: true, error: null };
         } else {
-          state.data[lg].error = (result && result.error) || 'Unknown error';
+          state.data[lg] = {
+            games: [],
+            loaded: true,
+            error: (result && result.error) || 'Unknown error'
+          };
         }
       }
-      if (SCORE_LEAGUES.some((league) => state.data[league].loaded)) state.fetchedAt = res.fetchedAt;
+      state.fetchedAt = res && res.fetchedAt || Date.now();
     } catch (err) {
+      if (requestId !== scoreboardRequestSequence) return;
       for (const league of SCORE_LEAGUES) {
-        state.data[league].error = String((err && err.message) || err);
+        state.data[league] = {
+          games: [],
+          loaded: true,
+          error: String((err && err.message) || err)
+        };
       }
     } finally {
-      state.loading = false;
-      renderHeader();
-      renderList();
-      renderFeaturedGame();
-      renderRightRail();
-      primeVisibleCardLeaders();
-      if (state.homeView === 'standings') loadStandingsForView();
+      if (requestId === scoreboardRequestSequence) {
+        state.loading = false;
+        renderHeader();
+        renderList();
+        renderFeaturedGame();
+        renderRightRail();
+        primeVisibleCardLeaders();
+        if (state.homeView === 'standings') loadStandingsForView();
 
-      // Start all nonessential enrichment only after the first scoreboard
-      // paint. None of these tasks blocks navigation or the next score poll.
-      if (state.homeView === 'scores') {
-        window.setTimeout(() => {
-          void runPostScoreRefreshTasks();
-        }, 0);
+        // Enrichment is deliberately outside the critical scoreboard path.
+        if (state.homeView === 'scores' && tabAtStart === state.tab) {
+          window.setTimeout(() => {
+            if (dateParam === toEspnDateLocal(state.selectedDate)) void runPostScoreRefreshTasks();
+          }, 0);
+        }
+        schedule();
       }
-      schedule();
     }
   }
 
@@ -9936,6 +9956,43 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return date.toLocaleDateString([], { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' });
   }
 
+  function calendarLeaguesForCurrentView() {
+    if (SCORE_LEAGUES.includes(state.tab)) return [state.tab];
+    if (state.tab === 'FAV') {
+      return [...new Set((state.settings.favorites || [])
+        .map((value) => String(value).split(':')[0].toUpperCase())
+        .filter((league) => SCORE_LEAGUES.includes(league)))];
+    }
+    return SCORE_LEAGUES.slice();
+  }
+
+  async function loadCustomCalendarMonth(force = false) {
+    if (!customDatePicker || !window.widget?.fetchCalendarMonth) return;
+    const year = customCalendarMonth.getFullYear();
+    const month = customCalendarMonth.getMonth() + 1;
+    const monthKey = `${year}-${String(month).padStart(2, '0')}:${state.tab}:${state.soccerCompetition}`;
+    if (!force && customCalendarLoadedKey === monthKey) return;
+
+    const requestId = ++customCalendarRequestSequence;
+    const leagues = calendarLeaguesForCurrentView();
+    customCalendarLoadedKey = monthKey;
+    customCalendarDateKeys = new Set();
+    state.calendarDateKeys = customCalendarDateKeys;
+    renderCustomDateCalendar();
+
+    if (!leagues.length) return;
+    try {
+      const result = await window.widget.fetchCalendarMonth(year, month, leagues, state.soccerCompetition);
+      if (requestId !== customCalendarRequestSequence ||
+          monthKey !== `${customCalendarMonth.getFullYear()}-${String(customCalendarMonth.getMonth() + 1).padStart(2, '0')}:${state.tab}:${state.soccerCompetition}`) return;
+      customCalendarDateKeys = new Set(Array.isArray(result && result.dates) ? result.dates : []);
+      state.calendarDateKeys = customCalendarDateKeys;
+      renderCustomDateCalendar();
+    } catch (error) {
+      console.warn('Calendar game dates could not be loaded:', error);
+    }
+  }
+
   function renderCustomDateCalendar() {
     if (!customDatePicker || !customDateGrid) return;
     customDateMonthLabel.textContent = customCalendarMonth.toLocaleDateString([], { month: 'long', year: 'numeric' });
@@ -9971,6 +10028,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (outside) button.classList.add('outside-month');
       if (sameCalendarDay(date, customCalendarFocusDate)) button.classList.add('selected');
       if (sameCalendarDay(date, today)) button.classList.add('today');
+      if (customCalendarDateKeys.has(toEspnDateLocal(date))) {
+        button.classList.add('has-games');
+        const indicator = document.createElement('span');
+        indicator.className = 'custom-date-game-dot';
+        indicator.setAttribute('aria-hidden', 'true');
+        button.append(indicator);
+      }
       button.addEventListener('click', () => {
         customCalendarFocusDate = date;
         customCalendarMonth = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -9985,6 +10049,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     customCalendarFocusDate = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), state.selectedDate.getDate(), 12);
     customCalendarMonth = new Date(customCalendarFocusDate.getFullYear(), customCalendarFocusDate.getMonth(), 1);
     renderCustomDateCalendar();
+    void loadCustomCalendarMonth();
     customDatePicker.hidden = false;
     customDatePicker.setAttribute('aria-hidden', 'false');
     document.body.classList.add('custom-date-picker-open');
@@ -10002,19 +10067,28 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function applyCustomCalendarDate() {
     state.selectedDate = new Date(customCalendarFocusDate.getFullYear(), customCalendarFocusDate.getMonth(), customCalendarFocusDate.getDate(), 12, 0, 0, 0);
     cards.clear();
+    for (const league of SCORE_LEAGUES) {
+      state.data[league] = { games: [], loaded: false, error: null };
+    }
+    renderList();
+    renderFeaturedGame();
     paintDateBar();
     closeCustomDateCalendar();
-    if (!document.body.classList.contains('boxing-active')) refresh();
+    if (!document.body.classList.contains('boxing-active')) void refresh();
   }
 
   els.dateDisplayBtn.addEventListener('click', openCustomDateCalendar);
   document.getElementById('customDatePrevMonth')?.addEventListener('click', () => {
     customCalendarMonth = new Date(customCalendarMonth.getFullYear(), customCalendarMonth.getMonth() - 1, 1);
+    customCalendarLoadedKey = '';
     renderCustomDateCalendar();
+    void loadCustomCalendarMonth();
   });
   document.getElementById('customDateNextMonth')?.addEventListener('click', () => {
     customCalendarMonth = new Date(customCalendarMonth.getFullYear(), customCalendarMonth.getMonth() + 1, 1);
+    customCalendarLoadedKey = '';
     renderCustomDateCalendar();
+    void loadCustomCalendarMonth();
   });
   document.getElementById('customDateToday')?.addEventListener('click', () => {
     customCalendarFocusDate = new Date();
