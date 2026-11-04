@@ -9711,18 +9711,36 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const requestId = ++scoreboardRequestSequence;
     const dateParam = toEspnDateLocal(state.selectedDate);
     const tabAtStart = state.tab;
+    const leaguesToLoad = tabAtStart === 'LIVE'
+      ? SCORE_LEAGUES.slice()
+      : tabAtStart === 'FAV'
+        ? [...new Set((state.settings.favorites || [])
+            .map((value) => String(value).split(':')[0].toUpperCase())
+            .filter((league) => SCORE_LEAGUES.includes(league)))]
+        : SCORE_LEAGUES.includes(tabAtStart) ? [tabAtStart] : SCORE_LEAGUES.slice();
     state.loading = true;
     clearTimeout(state.timer);
 
     try {
-      const res = await window.widget.fetchScores(dateParam, state.soccerCompetition);
+      let results;
+      if (tabAtStart === 'LIVE') {
+        results = await window.widget.fetchScores(dateParam, state.soccerCompetition);
+      } else {
+        const entries = await Promise.all(leaguesToLoad.map(async (league) => ({
+          league,
+          result: await window.widget.fetchLeagueScores(
+            league, dateParam, league === 'SOCCER' ? state.soccerCompetition : undefined
+          )
+        })));
+        results = Object.fromEntries(entries.map((entry) => [entry.league, entry.result]));
+      }
       // A slow response for a previously selected date must never replace
       // the scores for the user's latest selection.
       if (requestId !== scoreboardRequestSequence ||
           dateParam !== toEspnDateLocal(state.selectedDate)) return;
 
-      for (const lg of SCORE_LEAGUES) {
-        const result = res && res[lg];
+      for (const lg of leaguesToLoad) {
+        const result = results && results[lg];
         if (result && result.ok) {
           state.data[lg] = { games: result.games, loaded: true, error: null };
         } else {
@@ -9733,10 +9751,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           };
         }
       }
-      state.fetchedAt = res && res.fetchedAt || Date.now();
+      state.fetchedAt = Date.now();
     } catch (err) {
       if (requestId !== scoreboardRequestSequence) return;
-      for (const league of SCORE_LEAGUES) {
+      for (const league of leaguesToLoad) {
         state.data[league] = {
           games: [],
           loaded: true,
