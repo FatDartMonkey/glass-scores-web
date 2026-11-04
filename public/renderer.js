@@ -9758,9 +9758,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.soccerCompetitionSelect.value = state.soccerCompetition;
     }
     if (els.soccerCompetitionPicker) {
-      const showingSoccerCompetition = state.tab === 'SOCCER' &&
-        (state.homeView === 'scores' ||
-          (state.homeView === 'standings' && selectedStandingsLeague() === 'SOCCER'));
+      const showingSoccerCompetition = state.homeView === 'scores'
+        ? state.tab === 'SOCCER'
+        : (state.homeView === 'standings' && selectedStandingsLeague() === 'SOCCER');
       els.soccerCompetitionPicker.hidden = !showingSoccerCompetition;
       updateSoccerCompetitionPicker();
     }
