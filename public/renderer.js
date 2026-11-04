@@ -6498,6 +6498,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.pbpToolbar.replaceChildren();
     els.pbpBody.replaceChildren();
 
+    // Always show a visible status in this pane, including for failed fetches.
+    if (!summary) {
+      els.pbpBody.append(el('div', 'empty', 'Match events could not be loaded. Use the refresh button to try again.'));
+      return;
+    }
     const pbp = (summary && summary.pbp) || { kind: 'none', plays: [], drives: [] };
     const allDrives = Array.isArray(pbp.drives) ? pbp.drives : [];
     const normalizedPlays = Array.isArray(pbp.plays) ? pbp.plays : [];
@@ -6527,7 +6532,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         assistStatus: event.assistStatus || 'unknown'
       };
     });
-    const allPlays = normalizedPlays.length ? normalizedPlays : soccerFallbackPlays;
+    // Soccer match feeds may expose events in the Overview data even when
+    // the standalone play list is absent. Prefer the richer of the two.
+    const allPlays = game.league === 'SOCCER' && soccerFallbackPlays.length > normalizedPlays.length
+      ? soccerFallbackPlays : (normalizedPlays.length ? normalizedPlays : soccerFallbackPlays);
     const hasDrivePlays = allDrives.some((drive) => Array.isArray(drive.plays) && drive.plays.length);
     if (!hasDrivePlays && !allPlays.length) {
       const empty = el('div', 'empty');
