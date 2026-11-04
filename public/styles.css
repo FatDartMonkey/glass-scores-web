@@ -4170,6 +4170,7 @@ body:not(.game-detail-open) #list {
 .team-center-hero-copy { display:flex; flex-direction:column; gap:3px; min-width:0; }
 .team-center-hero-copy strong { font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .team-center-hero-copy span { color:var(--muted); font-size:11px; }
+.team-center-hero-copy small { color:var(--muted); font-size:10px; line-height:1.35; }
 .team-center-section { margin-top:10px; }
 .team-center-game { width:100%; display:grid; grid-template-columns:28px minmax(0,1fr) auto; gap:8px; align-items:center; text-align:left; padding:8px 9px; margin:4px 0; border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.035); color:inherit; cursor:pointer; }
 .team-center-game:hover, .team-center-news:hover { background:rgba(255,255,255,.07); }
@@ -7488,15 +7489,15 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
 }
 
 .team-center-roster-table thead th:first-child {
-  width: 58%;
+  width: 48%;
 }
 
 .team-center-roster-table thead th:nth-child(2) {
-  width: 25%;
+  width: 22%;
 }
 
-.team-center-roster-table thead th:last-child {
-  width: 17%;
+.team-center-roster-table thead th:nth-child(n+3) {
+  width: 10%;
   text-align: center;
 }
 
