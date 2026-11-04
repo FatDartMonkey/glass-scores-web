@@ -12735,3 +12735,63 @@ html.pwa-installed body {
     min-width: 29px !important;
   }
 }
+
+/* College scorecards always show the normalized full school name, not the
+   compact abbreviation. This must override the PWA 4.5ch abbreviation cap. */
+.card .team.team-college-row {
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 34px;
+}
+.card .team.team-college-row > .abbr {
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  line-height: 1.2 !important;
+}
+@media (max-width: 640px) {
+  .pwa-web .card .team.team-college-row:not(.fighter-row) {
+    grid-template-columns: 18px 28px minmax(0, 1fr) auto minmax(32px, auto) !important;
+    min-height: 44px !important;
+    height: auto !important;
+    align-items: center !important;
+    column-gap: 5px !important;
+  }
+  .pwa-web .card .team.team-college-row:not(.fighter-row) > .abbr {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    max-width: none !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 18px minmax(0, 1fr) auto minmax(32px, auto) !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) > .card-team-logo-frame {
+    display: none !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) > .abbr {
+    grid-column: 2 !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) > .record {
+    grid-column: 3 !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) > .score {
+    grid-column: 4 !important;
+  }
+}
+@media (max-width: 360px) {
+  .pwa-web .card .team.team-college-row:not(.fighter-row) {
+    grid-template-columns: 16px 24px minmax(0, 1fr) auto minmax(29px, auto) !important;
+    column-gap: 4px !important;
+  }
+  .pwa-web .card .team.team-college-row.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 16px minmax(0, 1fr) auto minmax(29px, auto) !important;
+  }
+}
