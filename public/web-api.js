@@ -163,6 +163,7 @@
     fetchMotorsportsF1: (forceRefresh) => callApi('motorsports:f1:fetch', [forceRefresh === true]),
     fetchWinProbability: (league, eventId) => callApi('winprobability:fetch', [league, eventId]),
     fetchSummary: (league, eventId, competitionId) => callApi('summary:fetch', [league, eventId, competitionId]),
+    fetchSoccerMatch: (game, forceRefresh = false) => callApi('soccer:match:fetch', [game, forceRefresh]),
     fetchRoster: (league, teamId) => callApi('roster:fetch', [league, teamId]),
     fetchPlayer: (league, athleteId) => callApi('player:fetch', [league, athleteId]),
     searchPlayers: (query, league) => callApi('player:search', [query, league]),
