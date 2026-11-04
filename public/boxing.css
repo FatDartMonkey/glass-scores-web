@@ -667,3 +667,171 @@
   }
   #boxingDatabasePanel .boxing-featured-name { font-size: 12px !important; }
 }
+
+
+/* Boxing bout-card metadata row: keep division details compact and WATCH
+   visually consistent with the app's other pill actions. */
+#boxingDatabasePanel .boxing-card .boxing-card-subrow {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  justify-content: stretch !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 3px 0 9px !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-card-weight {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-self: start !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  min-height: 26px !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  padding: 0 9px !important;
+  border: 1px solid rgba(150,170,205,.15) !important;
+  border-radius: 8px !important;
+  background: rgba(255,255,255,.045) !important;
+  color: var(--muted, #aab4c5) !important;
+  font-size: 9px !important;
+  font-weight: 850 !important;
+  line-height: 1.15 !important;
+  letter-spacing: .055em !important;
+  text-overflow: ellipsis !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-card-watch {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  justify-self: end !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 76px !important;
+  max-width: 112px !important;
+  min-height: 29px !important;
+  height: 29px !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  border: 1px solid rgba(48,202,125,.38) !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, rgba(34,174,103,.19), rgba(22,130,76,.13)) !important;
+  color: #a5eac3 !important;
+  font-family: inherit !important;
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+  letter-spacing: .055em !important;
+  text-align: center !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06) !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-card-watch:hover {
+  border-color: rgba(48,202,125,.62) !important;
+  background: linear-gradient(180deg, rgba(34,174,103,.3), rgba(22,130,76,.22)) !important;
+  filter: brightness(1.06);
+}
+#boxingDatabasePanel .boxing-card .boxing-card-watch:focus-visible {
+  outline: 2px solid rgba(100,220,160,.7) !important;
+  outline-offset: 2px !important;
+}
+#boxingDatabasePanel .boxing-card .card-top {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 27px !important;
+  height: auto !important;
+  margin: 0 0 7px !important;
+  flex-wrap: wrap !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-fight-time,
+#boxingDatabasePanel .boxing-card .boxing-card-role {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 23px !important;
+  box-sizing: border-box !important;
+  padding: 0 7px !important;
+  border-radius: 7px !important;
+  font-family: inherit !important;
+  font-size: 8px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+  letter-spacing: .045em !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-card-role {
+  margin-left: auto !important;
+  border: 1px solid rgba(255,255,255,.09) !important;
+  background: rgba(255,255,255,.045) !important;
+  color: var(--muted, #aab4c5) !important;
+  white-space: nowrap !important;
+}
+#boxingDatabasePanel .boxing-card .boxing-card-role.title {
+  border-color: rgba(242,190,85,.27) !important;
+  background: rgba(242,190,85,.1) !important;
+  color: #f1ca79 !important;
+}
+#boxingDatabasePanel .boxing-bout-section-heading {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  margin: 0 0 10px !important;
+  padding: 0 2px !important;
+  font-size: 11px !important;
+  font-weight: 900 !important;
+  letter-spacing: .1em !important;
+  line-height: 1.35 !important;
+  text-transform: uppercase !important;
+}
+#boxingDatabasePanel .boxing-bout-section-count {
+  display: inline-grid !important;
+  place-items: center !important;
+  flex: 0 0 auto !important;
+  min-width: 21px !important;
+  height: 21px !important;
+  padding: 0 5px !important;
+  border: 1px solid rgba(150,170,205,.16) !important;
+  border-radius: 7px !important;
+  background: rgba(255,255,255,.045) !important;
+  color: var(--muted, #aab4c5) !important;
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0 !important;
+}
+body.theme-light #boxingDatabasePanel .boxing-card .boxing-card-weight {
+  border-color: rgba(0,0,0,.09) !important;
+  background: rgba(0,0,0,.035) !important;
+  color: #596273 !important;
+}
+body.theme-light #boxingDatabasePanel .boxing-card .boxing-card-watch {
+  border-color: rgba(25,145,85,.27) !important;
+  background: rgba(25,145,85,.09) !important;
+  color: #16764a !important;
+}
+@media (max-width: 520px) {
+  #boxingDatabasePanel .boxing-card .boxing-card-subrow {
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+  }
+  #boxingDatabasePanel .boxing-card .boxing-card-weight {
+    min-height: 24px !important;
+    padding: 0 7px !important;
+    font-size: 8px !important;
+  }
+  #boxingDatabasePanel .boxing-card .boxing-card-watch {
+    min-width: 70px !important;
+    min-height: 26px !important;
+    height: 26px !important;
+    padding: 0 8px !important;
+    font-size: 8px !important;
+  }
+}
