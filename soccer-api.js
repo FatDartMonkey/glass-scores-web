@@ -40,14 +40,21 @@ function normalize(fixture,events,stats,lineups,players,game){
 async function getMatchCenter(game,force){
   if(!game||!game.date||!game.away||!game.home)throw new Error('A complete soccer fixture is required.');
   const date=new Date(game.date);if(!Number.isFinite(date.getTime()))throw new Error('Invalid soccer fixture date.');
-  const day=date.toISOString().slice(0,10),key=day+':'+norm(game.away.name||game.away.abbr)+':'+norm(game.home.name||game.home.abbr);
+  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(date),key=day+':'+norm(game.away.name||game.away.abbr)+':'+norm(game.home.name||game.home.abbr);
   if(force)cache.delete('match:'+key);
   return cached('match:'+key,game.state==='in'?18000:21600000,async()=>{
     const fixtures=await cached('date:'+day,60000,()=>get('/fixtures',{date:day,timezone:'America/Los_Angeles'}));
     const fixture=findFixture(fixtures,game);if(!fixture||!fixture.fixture||!fixture.fixture.id)throw new Error('Could not match this game to an API-Football fixture.');
     const id=fixture.fixture.id,live=['1H','HT','2H','ET','BT','P','LIVE'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase());
     const ttl=live?60000:86400000;
-    const results=await Promise.all([cached('events:'+id,live?18000:ttl,()=>get('/fixtures/events',{fixture:id})),cached('stats:'+id,ttl,()=>get('/fixtures/statistics',{fixture:id})),cached('lineups:'+id,live?300000:ttl,()=>get('/fixtures/lineups',{fixture:id})),cached('players:'+id,ttl,()=>get('/fixtures/players',{fixture:id}))]);
+    const kickoff=Date.parse(fixture.fixture.date||'');const minsToKickoff=Number.isFinite(kickoff)?(kickoff-Date.now())/60000:9999;
+    const shouldLoadLineups=live||['FT','AET','PEN'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase())||minsToKickoff<=90;
+    const finished=['FT','AET','PEN'].includes(String(fixture.fixture.status&&fixture.fixture.status.short||'').toUpperCase());
+    const requests=[cached('events:'+id,live?18000:ttl,()=>get('/fixtures/events',{fixture:id})),
+      live||finished?cached('stats:'+id,ttl,()=>get('/fixtures/statistics',{fixture:id})):Promise.resolve([]),
+      shouldLoadLineups?cached('lineups:'+id,live?300000:ttl,()=>get('/fixtures/lineups',{fixture:id})):Promise.resolve([]),
+      live||finished?cached('players:'+id,ttl,()=>get('/fixtures/players',{fixture:id})):Promise.resolve([])];
+    const results=await Promise.all(requests);
     return normalize(fixture,results[0],results[1],results[2],results[3],game);
   });
 }
