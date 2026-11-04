@@ -312,16 +312,42 @@ async function fetchJson(url, fetchImpl) {
   return payload;
 }
 
+const transientFetchFailures = new Map();
+const TRANSIENT_FETCH_BACKOFF_MS = 5000;
+
 async function fetchCachedJson(url, fetchImpl, ttlMs) {
+  const now = Date.now();
   const existing = cache.get(url);
-  if (existing && existing.expiresAt > Date.now()) return existing.promise;
+  if (existing && existing.expiresAt > now) return existing.promise;
+
+  const failed = transientFetchFailures.get(url);
+  if (failed && failed.expiresAt > now) throw failed.error;
+  if (failed) transientFetchFailures.delete(url);
 
   const promise = fetchJson(url, fetchImpl);
-  cache.set(url, { expiresAt: Date.now() + ttlMs, promise });
+  cache.set(url, { expiresAt: now + ttlMs, promise });
   try {
-    return await promise;
+    const payload = await promise;
+    transientFetchFailures.delete(url);
+    return payload;
   } catch (error) {
     cache.delete(url);
+    // A short shared backoff prevents every visitor from immediately
+    // repeating the same timed-out/network-failed provider request. It expires
+    // automatically; rate limits use the longer provider Retry-After cooldown.
+    if (!error || error.code !== 'RATE_LIMITED') {
+      transientFetchFailures.set(url, {
+        error,
+        expiresAt: Date.now() + TRANSIENT_FETCH_BACKOFF_MS
+      });
+      if (transientFetchFailures.size > 500) {
+        for (const [entry, value] of transientFetchFailures) {
+          if (value.expiresAt <= Date.now() || transientFetchFailures.size > 500) {
+            transientFetchFailures.delete(entry);
+          }
+        }
+      }
+    }
     throw error;
   }
 }
@@ -1677,6 +1703,7 @@ async function resolveStream(gameInput, options = {}) {
 
 function clearResolverCache() {
   cache.clear();
+  transientFetchFailures.clear();
   gameResolutionCache.clear();
 }
 
