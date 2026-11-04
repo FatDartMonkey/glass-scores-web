@@ -2186,8 +2186,13 @@
     }
     if (state.tab === 'LIVE') {
       if (isFavoriteSetupEmpty()) return ['Your Home screen is ready to personalize', 'Choose favorite leagues or star individual teams in Settings. Only those games will appear here.'];
-      const loaded = getHomeFavoriteLeagues().some(league => state.data[league].loaded);
-      if (!loaded) return ['Loading your favorites…', ''];
+      const homeLeagues = getHomeFavoriteLeagues();
+      const failed = homeLeagues.filter(league => state.data[league].error);
+      if (failed.length && !homeLeagues.some(league => state.data[league].loaded && !state.data[league].error)) {
+        return ['Unable to load your scores', failed.map(league => league + ': ' + state.data[league].error).join(' · ') || 'Check your connection and try again.'];
+      }
+      const loaded = homeLeagues.some(league => state.data[league].loaded);
+      if (!loaded) return ['Loading your favorites…', 'If this takes too long, the app will report the provider timeout and let you retry.'];
       return ['No favorite games today', 'No games from your selected leagues or favorite teams are scheduled for this date. Update your favorites in Settings or choose another date.'];
     }
     if (state.tab === 'UFC') {
@@ -2477,6 +2482,14 @@
 
       if (sub) {
         empty.append(document.createTextNode(sub));
+      }
+      const homeFailed = state.tab === 'LIVE' && getHomeFavoriteLeagues().some(league => state.data[league].error);
+      const selectedFailed = state.tab !== 'LIVE' && state.tab !== 'FAV' && state.data[state.tab] && !!state.data[state.tab].error;
+      if (homeFailed || selectedFailed) {
+        const retry = el('button', 'empty-retry-btn', 'Retry loading scores');
+        retry.type = 'button';
+        retry.addEventListener('click', () => { void refresh(); });
+        empty.append(retry);
       }
 
       nodes.push(empty);
@@ -10439,12 +10452,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const knownGames = cached && cached.value && cached.value.ok &&
       Array.isArray(cached.value.games) ? cached.value.games : [];
     const knownGameIds = knownGames.map((game) => String(game.id)).filter(Boolean);
-    const promise = window.widget.fetchLeagueScores(
+    const request = Promise.resolve().then(() => window.widget.fetchLeagueScores(
       league,
       dateParam,
       league === 'SOCCER' ? state.soccerCompetition : undefined,
       knownGameIds
-    ).then((response) => {
+    ));
+    const timeout = new Promise((_, reject) => window.setTimeout(
+      () => reject(new Error(league + ' scoreboard request timed out after 18 seconds.')),
+      18000
+    ));
+    const promise = Promise.race([request, timeout]).then((response) => {
       let result = response;
       if (result && result.ok && result.scoreUpdatesOnly && knownGames.length) {
         result = {
@@ -10519,6 +10537,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         : SCORE_LEAGUES.includes(tabAtStart) ? [tabAtStart] : SCORE_LEAGUES.slice();
     state.loading = true;
     clearTimeout(state.timer);
+    // Paint the loading/empty state immediately; don't leave the mobile Home
+    // screen looking like a blank page while one or more providers respond.
+    renderHeader();
+    renderList();
     if (tabAtStart === 'LIVE' && !leaguesToLoad.length) {
       for (const league of SCORE_LEAGUES) state.data[league] = { games: [], loaded: true, error: null };
       state.fetchedAt = Date.now(); state.loading = false;
