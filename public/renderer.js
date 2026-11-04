@@ -9634,6 +9634,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       for (const key of Array.from(state.summaryCache.keys())) {
         if (key.startsWith('SOCCER:')) state.summaryCache.delete(key);
       }
+      state.rightRailRequested.clear();
+      state.probabilityCache.clear();
       state.fetchedAt = null;
       cards.clear();
       renderList();
