@@ -2667,28 +2667,80 @@ async function getEspnTeamDirectory(league, competitionId) {
 
   const promise = (async () => {
     if (league === 'SOCCER') {
-      // ESPN's soccer /teams directory can return the same broad team set for
-      // multiple competition slugs. Use that competition's standings table as
-      // the authoritative roster so clubs aren't mislabeled/repeated across
-      // every league in the favorite picker.
-      const standingsUrl = `${config.standings}?_t=${Date.now()}`;
-      const json = await fetchJson(standingsUrl);
-      const normalized = normalizeStandings(json, 'SOCCER');
+      // Prefer the selected competition's standings: ESPN's /teams directory
+      // can return a broad cross-competition list for some soccer slugs.
+      // Some competitions expose standings in a slightly different JSON shape,
+      // so retain a recursive extraction fallback instead of silently returning
+      // an empty directory (which previously made Favorites look EPL-only).
       const competition = SOCCER_COMPETITIONS[config.leagueSlug];
-      const teams = normalized.groups.flatMap((group) => group.rows || [])
-        .filter((team) => team && team.id && team.name)
+      let json = null;
+      let standingsError = null;
+      try {
+        json = await fetchJson(`${config.standings}?_t=${Date.now()}`);
+      } catch (error) {
+        standingsError = error;
+      }
+
+      let rows = json
+        ? normalizeStandings(json, 'SOCCER').groups.flatMap((group) => group.rows || [])
+        : [];
+
+      if (!rows.length && json) {
+        const seen = new Set();
+        const visit = (node) => {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node.entries)) {
+            for (const entry of node.entries) {
+              const team = entry && entry.team;
+              const id = String(team && team.id || '');
+              const name = team && (team.displayName || team.shortDisplayName || team.name);
+              if (!id || !name || seen.has(id)) continue;
+              seen.add(id);
+              const logo = (team.logos && team.logos[0] && team.logos[0].href) || team.logo || '';
+              rows.push({
+                id, name,
+                abbr: team.abbreviation || team.abbr || id,
+                logo
+              });
+            }
+          }
+          if (Array.isArray(node)) {
+            for (const child of node) visit(child);
+          } else {
+            for (const value of Object.values(node)) {
+              if (value && typeof value === 'object') visit(value);
+            }
+          }
+        };
+        visit(json);
+      }
+
+      // Last-resort fallback for competitions whose standings endpoint is
+      // temporarily unavailable. Keep this scoped to the requested slug.
+      if (!rows.length) {
+        try {
+          const directoryJson = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
+          rows = normalizeTeamDirectory(directoryJson, 'SOCCER');
+        } catch (directoryError) {
+          const reason = directoryError && directoryError.message || (standingsError && standingsError.message);
+          throw new Error(`Unable to load ${competition ? competition.name : 'soccer'} teams${reason ? ': ' + reason : '.'}`);
+        }
+      }
+
+      const teams = rows
+        .filter((team) => team && team.id && (team.name || team.fullName))
         .map((team) => ({
           id: String(team.id),
           league: 'SOCCER',
-          name: team.name,
-          fullName: team.name,
-          shortName: team.name,
-          location: '',
-          nickname: '',
-          abbr: team.abbr || team.id,
+          name: team.name || team.fullName,
+          fullName: team.fullName || team.name,
+          shortName: team.shortName || team.name || team.fullName,
+          location: team.location || '',
+          nickname: team.nickname || '',
+          abbr: team.abbr || team.abbreviation || team.id,
           logo: team.logo || '',
-          logoCandidates: team.logo ? [team.logo] : [],
-          color: '#3b82f6',
+          logoCandidates: team.logo ? [team.logo] : (team.logoCandidates || []),
+          color: team.color || '#3b82f6',
           competitionId: config.leagueSlug,
           competitionName: competition ? competition.name : 'Soccer'
         }));
