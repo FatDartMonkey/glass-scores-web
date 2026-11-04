@@ -265,11 +265,36 @@
   </div>
   <div id="playerModal" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closePlayerBtn" class="back-btn" type="button">‹ Back</button><span id="playerModalTitle" class="overlay-title">Player</span><span class="header-spacer"></span></div><div id="playerModalBody" class="overlay-body"></div></div>
   <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
+
+  <div id="customDatePicker" class="custom-date-picker" hidden aria-hidden="true">
+    <button class="custom-date-picker-backdrop" type="button" data-calendar-close aria-label="Close calendar"></button>
+    <section class="custom-date-dialog" role="dialog" aria-modal="true" aria-labelledby="customDateTitle">
+      <header class="custom-date-header">
+        <div class="custom-date-eyebrow">SCORES &amp; STREAMS</div>
+        <div id="customDateTitle" class="custom-date-selected-label">Select date</div>
+        <div class="custom-date-selected-value" id="customDateSelectedValue"></div>
+      </header>
+      <div class="custom-date-month-row">
+        <button type="button" id="customDateMonthLabel" class="custom-date-month-label" aria-label="Choose month"></button>
+        <div class="custom-date-nav">
+          <button type="button" id="customDatePrevMonth" aria-label="Previous month">‹</button>
+          <button type="button" id="customDateNextMonth" aria-label="Next month">›</button>
+        </div>
+      </div>
+      <div class="custom-date-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div id="customDateGrid" class="custom-date-grid"></div>
+      <footer class="custom-date-footer">
+        <button type="button" id="customDateToday" class="custom-date-today">Today</button>
+        <div><button type="button" data-calendar-close class="custom-date-cancel">Cancel</button></div>
+      </footer>
+    </section>
+  </div>
+
   <script src="/vendor/hls.min.js"></script>
   <script src="/web-api.js?v=pwa-installability-fix-20261103-4"></script>
   <script src="/pwa.js?v=secure-cast-relay-20261104-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=favorite-onboarding-bottom-actions-20261104-1"></script>
+  <script src="/renderer.js?v=custom-native-free-calendar-20261104-1"></script>
   <script src="/install-prompt.js?v=1" defer></script>
 </body>
 </html>
