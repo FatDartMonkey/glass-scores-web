@@ -406,6 +406,176 @@ function mergeBoxLiveSchedule(schedule, details) {
   return { ...schedule, fights: enrichedFights, timeSource: 'Box.Live' };
 }
 
+
+const BIG_BALLS_MATCHES_URL = 'https://api.bigballsdata.com/v1/matches?sport=boxing&limit=200';
+const BIG_BALLS_CACHE_TTL_MS = 10 * 60 * 1000;
+const bigBallsBoxingCache = { value: null, expiresAt: 0, promise: null };
+
+function normalizeBigBallsFighterName(value) {
+  return String(value || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(jr|sr|ii|iii|iv)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function bigBallsMatchNamesMatch(left, right) {
+  const a = normalizeBigBallsFighterName(left);
+  const b = normalizeBigBallsFighterName(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aTokens = a.split(' ').filter(Boolean);
+  const bTokens = b.split(' ').filter(Boolean);
+  if (aTokens.length < 2 || bTokens.length < 2) return false;
+  // A full first + last name pair must agree; this avoids joining two
+  // different fighters just because they share a common surname.
+  return aTokens[0] === bTokens[0] &&
+    aTokens[aTokens.length - 1] === bTokens[bTokens.length - 1];
+}
+
+function bigBallsSideName(side) {
+  if (typeof side === 'string') return side.trim();
+  if (!side || typeof side !== 'object') return '';
+  return String(side.name || side.full_name || side.fullName || '').trim();
+}
+
+function bigBallsHasExactKickoff(value, precision) {
+  const raw = String(value || '').trim();
+  if (!raw || String(precision || '').toLowerCase() === 'date') return false;
+  const timestamp = Date.parse(raw);
+  if (!Number.isFinite(timestamp)) return false;
+  // The API documents midnight UTC as a date-only placeholder when no
+  // time is genuinely known. Never display that placeholder as a start time.
+  return !/T00:00:00(?:\.000)?Z$/i.test(raw);
+}
+
+async function fetchBigBallsBoxingMatches(forceRefresh = false) {
+  const apiKey = String(process.env.BIGBALLSDATA_API_KEY || '').trim();
+  if (!apiKey) return { configured: false, matches: [], source: 'Big Balls Sports Data' };
+
+  if (!forceRefresh && bigBallsBoxingCache.value &&
+      bigBallsBoxingCache.expiresAt > Date.now()) {
+    return bigBallsBoxingCache.value;
+  }
+  if (bigBallsBoxingCache.promise) return bigBallsBoxingCache.promise;
+
+  bigBallsBoxingCache.promise = (async () => {
+    const response = await fetch(BIG_BALLS_MATCHES_URL, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: 'Bearer ' + apiKey,
+        'User-Agent': 'ScoresAndStreams/2.1 (boxing schedule enrichment)'
+      },
+      signal: AbortSignal.timeout(8500)
+    });
+
+    let payload = null;
+    try { payload = await response.json(); }
+    catch (_) {
+      throw new BoxingApiError('Big Balls Sports Data returned an unreadable Boxing matches response.', 502, 'bigballs_invalid_json');
+    }
+
+    if (!response.ok) {
+      const message = payload && (payload.message || payload.error?.message || payload.error);
+      const detail = typeof message === 'string' ? message : '';
+      if (response.status === 401) {
+        throw new BoxingApiError('Big Balls Sports Data rejected BIG_BALLSDATA_API_KEY. Check the key in Render Environment.', 401, 'bigballs_unauthorized');
+      }
+      if (response.status === 403) {
+        throw new BoxingApiError('The Big Balls Sports Data key does not have access to the Boxing matches endpoint.', 403, 'bigballs_forbidden');
+      }
+      if (response.status === 429) {
+        throw new BoxingApiError('Big Balls Sports Data rate limit reached. Its cached schedule will be used until the quota is available again.', 429, 'bigballs_rate_limited');
+      }
+      throw new BoxingApiError('Big Balls Sports Data request failed (HTTP ' + response.status + ')' +
+        (detail ? ': ' + detail : '') + '.', response.status, 'bigballs_http_error');
+    }
+
+    const matches = Array.isArray(payload && payload.data) ? payload.data : [];
+    const result = {
+      configured: true,
+      source: 'Big Balls Sports Data',
+      matches: matches.filter(match =>
+        match && String(match.sport || '').toLowerCase() === 'boxing' &&
+        bigBallsHasExactKickoff(match.kickoff_utc, match.time_precision)
+      ),
+      totalMatches: matches.length,
+      updatedAt: Date.now(),
+      meta: payload && payload.meta || null
+    };
+    bigBallsBoxingCache.value = result;
+    bigBallsBoxingCache.expiresAt = Date.now() + BIG_BALLS_CACHE_TTL_MS;
+    return result;
+  })();
+
+  try { return await bigBallsBoxingCache.promise; }
+  finally { bigBallsBoxingCache.promise = null; }
+}
+
+function mergeBigBallsBoxingMatches(schedule, result) {
+  if (!schedule || !Array.isArray(schedule.fights) ||
+      !result || !Array.isArray(result.matches) || !result.matches.length) {
+    return schedule;
+  }
+
+  let matchedCount = 0;
+  const enrichedFights = schedule.fights.map(fight => {
+    const fighterA = fight.fighterA || fight.away?.name || fight.away?.fullName;
+    const fighterB = fight.fighterB || fight.home?.name || fight.home?.fullName;
+    const match = result.matches.find(candidate => {
+      const home = bigBallsSideName(candidate.home);
+      const away = bigBallsSideName(candidate.away);
+      if (!home || !away) return false;
+      return (bigBallsMatchNamesMatch(fighterA, away) && bigBallsMatchNamesMatch(fighterB, home)) ||
+        (bigBallsMatchNamesMatch(fighterA, home) && bigBallsMatchNamesMatch(fighterB, away));
+    });
+    if (!match) return fight;
+
+    const kickoff = String(match.kickoff_utc || '').trim();
+    if (!bigBallsHasExactKickoff(kickoff, match.time_precision)) return fight;
+    matchedCount += 1;
+
+    // A bout-specific Box.Live ring-walk estimate is more precise than a
+    // general scheduled match kickoff and must not be overwritten.
+    const keepRingWalk = !!(fight.ringWalkTime || fight.ringWalkTimeLabel);
+    const startTime = keepRingWalk ? (fight.startTime || fight.ringWalkTime) : kickoff;
+    const startTimeLabel = keepRingWalk
+      ? (fight.startTimeLabel || fight.ringWalkTimeLabel)
+      : '';
+    return {
+      ...fight,
+      bigBallsMatchId: String(match.id || ''),
+      bigBallsKickoffUtc: kickoff,
+      bigBallsBroadcast: match.broadcast || fight.broadcast || '',
+      startTime,
+      startTimeLabel,
+      startTimeType: keepRingWalk ? (fight.startTimeType || 'ring_walks') : 'event_start',
+      scheduleTimeSource: keepRingWalk
+        ? (fight.scheduleTimeSource || 'Box.Live')
+        : 'Big Balls Sports Data',
+      scheduleSourceUrl: keepRingWalk
+        ? (fight.scheduleSourceUrl || '')
+        : 'https://bigballsdata.com/boxing-api'
+    };
+  });
+
+  return {
+    ...schedule,
+    fights: enrichedFights,
+    timeSources: {
+      ...(schedule.timeSources || {}),
+      bigBallsSportsData: {
+        configured: true,
+        returnedMatches: result.totalMatches || result.matches.length,
+        matchedFights: matchedCount,
+        updatedAt: result.updatedAt
+      }
+    }
+  };
+}
+
 const FIGHTNEWS_SCHEDULE_URL = 'https://schedule.fightnews.com/index.html';
 const FIGHTNEWS_CACHE_TTL_MS = 15 * 60 * 1000;
 const fightNewsCache = { value: null, expiresAt: 0, promise: null };
@@ -1054,9 +1224,10 @@ async function getSchedule(forceRefresh = false) {
           // the supplemental source must never take the ESPN schedule offline.
           // Query supplemental sources together. FightNews stays as fallback;
           // Box.Live takes precedence when its individual detail pages provide data.
-          const [fightNewsResult, boxLiveResult] = await Promise.allSettled([
+          const [fightNewsResult, boxLiveResult, bigBallsResult] = await Promise.allSettled([
             fetchFightNewsSchedule(forceRefresh),
-            fetchBoxLiveSchedule(value.fights, forceRefresh)
+            fetchBoxLiveSchedule(value.fights, forceRefresh),
+            fetchBigBallsBoxingMatches(forceRefresh)
           ]);
           if (fightNewsResult.status === 'fulfilled') {
             value = mergeFightNewsSchedule(value, fightNewsResult.value);
@@ -1067,6 +1238,11 @@ async function getSchedule(forceRefresh = false) {
             value = mergeBoxLiveSchedule(value, boxLiveResult.value);
           } else {
             console.warn('[boxing] Box.Live timing enrichment unavailable:', boxLiveResult.reason?.message || boxLiveResult.reason);
+          }
+          if (bigBallsResult.status === 'fulfilled') {
+            value = mergeBigBallsBoxingMatches(value, bigBallsResult.value);
+          } else {
+            console.warn('[boxing] Big Balls Sports Data timing enrichment unavailable:', bigBallsResult.reason?.message || bigBallsResult.reason);
           }
           cache.value = value;
           cache.expiresAt = Date.now() + CACHE_TTL_MS;
@@ -1093,8 +1269,26 @@ async function getUpcoming(days = 30, forceRefresh = false) {
 }
 
 async function getStatus() {
-  return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
+  return {
+    ok: true,
+    configured: true,
+    provider: 'ESPN',
+    sourceUrl: ESPN_BOXING_SCHEDULE_URL,
+    cached: !!cache.value && cache.expiresAt > Date.now(),
+    updatedAt: cache.value?.updatedAt || null,
+    supplementalSources: {
+      boxLive: { enabled: true, source: 'Box.Live' },
+      fightNews: { enabled: true, source: 'FightNews Boxing Schedule' },
+      bigBallsSportsData: {
+        enabled: !!String(process.env.BIGBALLSDATA_API_KEY || '').trim(),
+        configured: !!String(process.env.BIGBALLSDATA_API_KEY || '').trim(),
+        source: 'Big Balls Sports Data',
+        cached: !!bigBallsBoxingCache.value && bigBallsBoxingCache.expiresAt > Date.now(),
+        matchedFights: cache.value?.timeSources?.bigBallsSportsData?.matchedFights || 0
+      }
+    }
+  };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; boxLiveCache.value = null; boxLiveCache.expiresAt = 0; boxLivePageCache.clear(); fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
+function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; boxLiveCache.value = null; boxLiveCache.expiresAt = 0; boxLivePageCache.clear(); bigBallsBoxingCache.value = null; bigBallsBoxingCache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, parseBoxLiveFightPage, boxLiveScheduleLinks, mergeBoxLiveSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, fetchBigBallsBoxingMatches, mergeBigBallsBoxingMatches, parseFightNewsSchedule, mergeFightNewsSchedule, parseBoxLiveFightPage, boxLiveScheduleLinks, mergeBoxLiveSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
