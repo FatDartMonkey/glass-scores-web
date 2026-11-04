@@ -6958,7 +6958,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function openSettingsDrawer() {
     buildSettingsDrawerUI();
     els.settingsDrawer.hidden = false;
-    els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
     if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
