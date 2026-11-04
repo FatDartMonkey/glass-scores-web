@@ -9346,6 +9346,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
         renderAfterBackgroundGameUpdates();
 
+        // Begin provider resolution after the Live Now catalog reconciliation
+        // has finished, avoiding two competing bursts against the same service.
+        void checkVisibleLiveGameStreams();
+
         // Play-by-play enrichment is also optional and must never delay the
         // first paint of the scores list.
         await primeStartedGamePlayByPlay();
@@ -9409,7 +9413,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (state.homeView === 'scores') {
         window.setTimeout(() => {
           void runPostScoreRefreshTasks();
-          void checkVisibleLiveGameStreams();
         }, 0);
       }
       schedule();
