@@ -11,6 +11,7 @@
   let castContext = null;
   let remotePlayer = null;
   let remoteController = null;
+  let castLoadInProgress = false;
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
   function showStatus(message) {
@@ -71,7 +72,10 @@
       showStatus('Choose a Chromecast or Google TV device using the Cast icon.');
       return;
     }
-    const source = streams[Number(sourceSelect.value || 0)];
+    if (castLoadInProgress) return;
+
+    const selectedIndex = Number(sourceSelect.value || 0);
+    const source = streams[selectedIndex];
     if (!source || !source.url) {
       showStatus('Select a valid stream before casting.');
       return;
@@ -90,7 +94,23 @@
     else if (isDash) contentType = 'application/dash+xml';
     else if (!contentType) contentType = 'video/mp4';
 
+    const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
+    if (!source.castSourceId && Object.keys(headers).length) {
+      showStatus('This stream has no secure relay registration. Reopen the stream and try again.');
+      return;
+    }
+
+    castLoadInProgress = true;
+    let phonePlaybackStopped = false;
     try {
+      // The player begins local playback as soon as the stream window opens.
+      // Some providers allow only one active device/session, so release the
+      // phone's HLS/DASH connection before the relay requests the same source.
+      showStatus('Switching playback from this phone to Chromecast…');
+      stopPlayback();
+      phonePlaybackStopped = true;
+      await new Promise(resolve => window.setTimeout(resolve, 1200));
+
       let mediaUrl = source.url;
       if (source.castSourceId) {
         showStatus('Preparing a secure TV stream…');
@@ -112,9 +132,7 @@
         }
         mediaUrl = session.relayUrl;
 
-        // Preflight the first playlist through Render before handing it to the TV.
-        // This surfaces provider/relay errors on the phone instead of leaving the
-        // Chromecast on its ambient screen with no explanation.
+        // Check the first playlist only after local playback has been released.
         if (isHls) {
           const probe = await fetch(mediaUrl, {
             method: 'GET',
@@ -130,11 +148,6 @@
           if (!playlistText.trimStart().startsWith('#EXTM3U')) {
             throw new Error('The provider did not return a valid HLS playlist. The relay response was not an #EXTM3U manifest.');
           }
-        }
-      } else {
-        const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
-        if (Object.keys(headers).length) {
-          throw new Error('This stream has no secure relay registration. Reopen the stream and try again.');
         }
       }
 
@@ -162,12 +175,20 @@
       });
     } catch (error) {
       console.error('Cast media load failed:', error);
-      showStatus('Chromecast could not load this stream: ' +
+      const message = 'Chromecast could not load this stream: ' +
         String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error') +
-        '. The TV may stay on its ambient screen. Phone playback remains available.');
+        '.';
+      if (phonePlaybackStopped) {
+        // Restore the phone player if TV handoff fails.
+        playSource(selectedIndex);
+        showStatus(message + ' Restarting playback on this phone…');
+      } else {
+        showStatus(message);
+      }
+    } finally {
+      castLoadInProgress = false;
     }
   }
-
   remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
   castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
