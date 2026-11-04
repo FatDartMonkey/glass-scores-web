@@ -2054,22 +2054,24 @@
   function renderFavoriteSportPills() {
     const grid = document.getElementById('favoriteSportGrid');
     if (!grid) return;
-    const selected = new Set(state.settings.favoriteSports || []);
+    const selected = new Set(favoriteSelectionDraft.favoriteSports || []);
     grid.replaceChildren();
     for (const sport of FAVORITE_SPORT_OPTIONS) {
       const active = selected.has(sport.key);
       const button = el('button', 'fav-league-pill favorite-sport-pill' + (active ? ' active' : ''), sport.icon + '  ' + sport.label);
       button.type = 'button';
       button.setAttribute('aria-pressed', String(active));
-      button.addEventListener('click', async () => {
-        const next = new Set(state.settings.favoriteSports || []);
+      button.addEventListener('click', () => {
+        const next = new Set(favoriteSelectionDraft.favoriteSports || []);
         if (next.has(sport.key)) next.delete(sport.key);
         else next.add(sport.key);
-        await updateSettings({ favoriteSports: [...next] });
+        favoriteSelectionDraft.favoriteSports = [...next];
         renderFavoriteSportPills();
+        renderFavoriteSelectionConfirmState();
       });
       grid.append(button);
     }
+    renderFavoriteSelectionConfirmState();
   }
 
   function gamesForTab() {
@@ -6971,6 +6973,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* ---------------------------------------------------------------- */
   let settingsDrawerBuilt = false;
   let favoriteOnboardingActive = false;
+  let favoriteSelectionDraft = { favoriteSports: [], favoriteLeagues: [] };
   let favoriteOnboardingHiddenNodes = [];
 
   function buildSettingsDrawerUI() {
@@ -7081,6 +7084,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const favoriteLeagueGrid = el('div', 'fav-league-filters favorite-sport-grid');
     favoriteLeagueGrid.id = 'favoriteLeagueGrid';
     favoriteSports.append(favoriteLeagueGrid);
+    const favoriteSelectionActions = el('div', 'favorite-selection-actions');
+    const favoriteSelectionStatus = el('span', 'favorite-selection-status', 'Changes are not applied until you confirm.');
+    favoriteSelectionStatus.id = 'favoriteSelectionStatus';
+    const favoriteSelectionConfirm = el('button', 'favorite-selection-confirm', 'Confirm selections');
+    favoriteSelectionConfirm.id = 'favoriteSelectionConfirm';
+    favoriteSelectionConfirm.type = 'button';
+    favoriteSelectionConfirm.addEventListener('click', () => { void confirmFavoriteSelection(); });
+    favoriteSelectionActions.append(favoriteSelectionStatus, favoriteSelectionConfirm);
+    favoriteSports.append(favoriteSelectionActions);
     const favorites = makeGroup('Favorite teams', 'Tap a team to add or remove it from your favorites. Search across supported leagues.');
     const searchWrap = el('div', 'favorite-search-wrap settings-favorite-search');
     const searchIcon = el('span', 'favorite-search-icon', '⌕');
@@ -7141,6 +7153,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function openSettingsDrawer() {
     buildSettingsDrawerUI();
+    favoriteSelectionDraft = {
+      favoriteSports: [...(state.settings.favoriteSports || [])],
+      favoriteLeagues: [...(state.settings.favoriteLeagues || [])]
+    };
     els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
@@ -7159,12 +7175,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     favoriteOnboardingHiddenNodes = [];
     const banner = document.getElementById('favoriteOnboardingBanner');
     if (banner) banner.remove();
+    await confirmFavoriteSelection();
     await updateSettings({ favoriteSetupComplete: true });
     closeSettingsDrawer();
   }
 
   function openFavoriteOnboarding() {
     buildSettingsDrawerUI();
+    favoriteSelectionDraft = {
+      favoriteSports: [...(state.settings.favoriteSports || [])],
+      favoriteLeagues: [...(state.settings.favoriteLeagues || [])]
+    };
     const body = els.settingsDrawer && els.settingsDrawer.querySelector('.overlay-body');
     const content = body && body.querySelector('.settings-content');
     const favoriteGroup = body && body.querySelector('[aria-label="Favorite teams"]');
@@ -7269,21 +7290,57 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!grid) return;
     const sportSelect = document.getElementById('favoriteLeagueSportSelect');
     const sport = FAVORITE_LEAGUE_OPTIONS.find(item => item.sport === (sportSelect && sportSelect.value)) || FAVORITE_LEAGUE_OPTIONS[0];
-    const selected = new Set(state.settings.favoriteLeagues || []);
+    const selected = new Set(favoriteSelectionDraft.favoriteLeagues || []);
     grid.replaceChildren();
     for (const [code, label] of sport.leagues) {
       const button = el('button', 'fav-league-pill' + (selected.has(code) ? ' active' : ''), label);
       button.type = 'button';
       button.dataset.favoriteLeague = code;
       button.setAttribute('aria-pressed', String(selected.has(code)));
-      button.addEventListener('click', async () => {
-        const next = new Set(state.settings.favoriteLeagues || []);
+      button.addEventListener('click', () => {
+        const next = new Set(favoriteSelectionDraft.favoriteLeagues || []);
         if (next.has(code)) next.delete(code); else next.add(code);
-        await updateSettings({ favoriteLeagues: [...next] });
+        favoriteSelectionDraft.favoriteLeagues = [...next];
         renderFavoriteLeaguePills();
+        renderFavoriteSelectionConfirmState();
       });
       grid.append(button);
     }
+    renderFavoriteSelectionConfirmState();
+  }
+
+  function favoriteSelectionHasChanges() {
+    const currentSports = [...(state.settings.favoriteSports || [])].sort();
+    const draftSports = [...(favoriteSelectionDraft.favoriteSports || [])].sort();
+    const currentLeagues = [...(state.settings.favoriteLeagues || [])].sort();
+    const draftLeagues = [...(favoriteSelectionDraft.favoriteLeagues || [])].sort();
+    return JSON.stringify(currentSports) !== JSON.stringify(draftSports) ||
+      JSON.stringify(currentLeagues) !== JSON.stringify(draftLeagues);
+  }
+
+  function renderFavoriteSelectionConfirmState() {
+    const button = document.getElementById('favoriteSelectionConfirm');
+    const status = document.getElementById('favoriteSelectionStatus');
+    const hasChanges = favoriteSelectionHasChanges();
+    if (button) button.disabled = !hasChanges;
+    if (status) {
+      status.textContent = hasChanges
+        ? 'You have unconfirmed changes.'
+        : 'Your selections are up to date.';
+    }
+  }
+
+  async function confirmFavoriteSelection() {
+    const favoriteSports = [...(favoriteSelectionDraft.favoriteSports || [])];
+    const favoriteLeagues = [...(favoriteSelectionDraft.favoriteLeagues || [])];
+    const hasChanges = favoriteSelectionHasChanges();
+    if (hasChanges) {
+      await updateSettings({ favoriteSports, favoriteLeagues });
+    }
+    renderFavoriteSportPills();
+    renderFavoriteLeaguePills();
+    const status = document.getElementById('favoriteSelectionStatus');
+    if (status) status.textContent = 'Selections confirmed. Your Home feed will use these choices.';
   }
 
   function renderTeamChips() {
