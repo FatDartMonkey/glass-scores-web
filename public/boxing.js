@@ -231,14 +231,14 @@
   }
   function featuredMatchup(fight) {
     const banner = document.createElement('section'); banner.className = 'boxing-featured';
-    const label = document.createElement('div'); label.className = 'boxing-featured-label'; label.textContent = 'UPCOMING MATCHUP';
+    const label = document.createElement('div'); label.className = 'boxing-featured-label'; label.textContent = fight.cardRole === 'main_event' ? 'MAIN EVENT' : (isChampionshipFight(fight) ? 'CHAMPIONSHIP BOUT' : 'FEATURED BOUT');
     const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = fight.weightClass || 'WEIGHT CLASS TBA';
     const leftFighter = fight.away || { name: fight.fighterA, fullName: fight.fighterA };
     const rightFighter = fight.home || { name: fight.fighterB, fullName: fight.fighterB };
     const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record not listed'; copy.append(name, record); wrap.append(copy); return wrap; };
     const center = document.createElement('div'); center.className = 'boxing-featured-center';
     const vs = document.createElement('div'); vs.className = 'boxing-featured-vs'; vs.textContent = 'VS';
-    const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ', ' + fightTimeLabel(fight);
+    const when = document.createElement('div'); when.className = 'boxing-featured-time'; when.textContent = shortDate(fight.date) + ' · ' + fightTimeCaption(fight) + ' ' + fightTimeLabel(fight);
     const actions = document.createElement('div'); actions.className = 'boxing-featured-actions';
     const open = document.createElement('button'); open.type = 'button'; open.textContent = 'OPEN FIGHT ↗'; open.addEventListener('click', () => openFightDetail(fight));
     const watch = document.createElement('button'); watch.type = 'button'; watch.className = 'watch'; watch.textContent = '▶ WATCH LIVE'; watch.addEventListener('click', () => { if (fight.watchUrl) window.open(fight.watchUrl, '_blank', 'noopener'); else openFightDetail(fight); });
@@ -248,13 +248,64 @@
   }
 
   function fightTimeLabel(fight) {
-    const value = fight.startTime || fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
-    if (!value) return 'TIME TBA';
+    const value = fight.ringWalkTime || fight.startTime || fight.time ||
+      fight.eventTime || fight.scheduledTime || fight.start_time || '';
+    if (!value) return fight.startTimeLabel || 'TIME TBA';
     const date = new Date(value);
     if (/^\d{4}-\d{2}-\d{2}T/.test(String(value)) && Number.isFinite(date.getTime())) {
       return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
     }
-    return String(value).trim();
+    return fight.startTimeLabel || String(value).trim();
+  }
+
+  function fightTimeCaption(fight) {
+    const type = String(fight.startTimeType || '').toLowerCase();
+    if (type === 'ring_walks') return 'EST. RING WALKS';
+    if (type === 'main_event') return 'MAIN EVENT';
+    if (type === 'card_start') return 'CARD START';
+    if (type === 'broadcast_start') return 'BROADCAST';
+    if (type === 'event_start') return 'EVENT START';
+    return 'START TIME';
+  }
+
+  function isChampionshipFight(fight) {
+    return !!(fight && (fight.titleFight || fight.title));
+  }
+
+  function fightPriority(fight) {
+    const role = String(fight?.cardRole || '').toLowerCase();
+    if (isChampionshipFight(fight) && role === 'main_event') return 0;
+    if (isChampionshipFight(fight)) return 1;
+    if (role === 'main_event') return 2;
+    if (role === 'co_main_event') return 3;
+    return 4;
+  }
+
+  function fightRoleLabel(fight) {
+    if (isChampionshipFight(fight)) return 'TITLE FIGHT';
+    const role = String(fight?.cardRole || '').toLowerCase();
+    if (role === 'main_event') return 'MAIN EVENT';
+    if (role === 'co_main_event') return 'CO-MAIN';
+    if (role === 'prelims') return 'PRELIMS';
+    return 'UNDERCARD';
+  }
+
+  function renderFightCardSection(container, headingText, fights, className) {
+    if (!fights.length) return;
+    const section = document.createElement('section');
+    section.className = 'boxing-bout-section ' + (className || '');
+    const heading = document.createElement('div');
+    heading.className = 'boxing-bout-section-heading';
+    heading.textContent = headingText;
+    const count = document.createElement('span');
+    count.className = 'boxing-bout-section-count';
+    count.textContent = String(fights.length);
+    heading.append(count);
+    const grid = document.createElement('div');
+    grid.className = 'boxing-card-list';
+    fights.forEach(fight => grid.append(createCard(fight)));
+    section.append(heading, grid);
+    container.append(section);
   }
 
   function createCard(fight) {
@@ -265,12 +316,16 @@
     const time = document.createElement('span');
     time.className = 'status boxing-fight-time';
     time.textContent = fightTimeLabel(fight);
+    time.title = fightTimeCaption(fight);
+    const role = document.createElement('span');
+    role.className = 'boxing-card-role' + (isChampionshipFight(fight) ? ' title' : '');
+    role.textContent = fightRoleLabel(fight);
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'stats-pill-hint open-match-pill';
     open.textContent = 'OPEN FIGHT';
     open.title = 'Open fight details';
-    top.append(time, open);
+    top.append(time, role, open);
 
     function fighterRow(fighter, corner) {
       const row = document.createElement('div');
@@ -430,8 +485,11 @@
       .filter((fight) => normalizeDate(fight.date) === activeDate)
       .slice()
       .sort((a, b) => {
+        const priorityDifference = fightPriority(a) - fightPriority(b);
+        if (priorityDifference) return priorityDifference;
         const timeValue = (fight) => {
-          const raw = fight.startTime || fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
+          const raw = fight.ringWalkTime || fight.startTime || fight.cardStartTime ||
+            fight.time || fight.eventTime || fight.scheduledTime || fight.start_time || '';
           if (!raw) return Number.POSITIVE_INFINITY;
           const parsed = Date.parse(raw);
           if (Number.isFinite(parsed)) return parsed;
@@ -489,11 +547,12 @@
       r.append(empty);
       return;
     }
-    r.append(featuredMatchup(fights[0]));
-    const cards = document.createElement('div');
-    cards.className = 'boxing-card-list';
-    fights.forEach((fight) => cards.append(createCard(fight)));
-    r.append(cards);
+    const featured = fights[0];
+    r.append(featuredMatchup(featured));
+    const additionalFeatured = fights.filter(fight => fight !== featured && fightPriority(fight) <= 3);
+    const undercards = fights.filter(fight => fight !== featured && fightPriority(fight) > 3);
+    renderFightCardSection(r, 'OTHER TITLE & FEATURED BOUTS', additionalFeatured, 'boxing-featured-bouts');
+    renderFightCardSection(r, 'UNDERCARD', undercards, 'boxing-undercard');
   }
 
   // The shared score-date arrows request Boxing's next/previous scheduled fight date.
