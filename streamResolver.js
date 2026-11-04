@@ -824,15 +824,17 @@ async function resolveAddonCatalogItem(catalogId, catalogType, metaId, options =
 function sourceHeaders(stream) {
   const hints = stream && stream.behaviorHints && stream.behaviorHints.proxyHeaders;
   const raw = (hints && hints.request) || stream.headers || stream.requestHeaders || {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const result = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { player: {}, cast: {} };
+  const player = {};
+  const cast = {};
   for (const [key, value] of Object.entries(raw).slice(0, 24)) {
     if (typeof value !== 'string' || value.length > 2048) continue;
-    if (/^(host|content-length|origin|referer|cookie|connection|user-agent|accept-encoding|sec-|access-control-)/i.test(key)) continue;
+    if (/^(host|content-length|connection|accept-encoding|sec-|access-control-)/i.test(key)) continue;
     if (!/^[a-z0-9-]{1,80}$/i.test(key)) continue;
-    result[key] = value;
+    cast[key] = value;
+    if (!/^(origin|referer|cookie|user-agent)$/i.test(key)) player[key] = value;
   }
-  return result;
+  return { player, cast };
 }
 
 function validateHlsUrl(value) {
@@ -1054,6 +1056,7 @@ const candidateUrl =
         `Stream ${accepted.length + 1}`
       ).slice(0, 140);
 
+      const requestHeaders = sourceHeaders(item);
       accepted.push({
         url,
         type,
@@ -1061,7 +1064,8 @@ const candidateUrl =
         name,
         resolution: inferStreamResolution(item, name, url),
         description: String(item.description || item.title || '').slice(0, 240),
-        headers: sourceHeaders(item)
+        headers: requestHeaders.player,
+        castHeaders: requestHeaders.cast
       });
     } catch (_) {
       // Invalid URLs and unsafe protocols remain excluded.
