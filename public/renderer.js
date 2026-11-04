@@ -2444,14 +2444,43 @@
         const key = gameSettingsKey(game);
         if (key) unique.set(key, game);
       }
-      // Check serially to protect the shared provider quota. Results update
-      // each card immediately; games are not blocked behind opening details.
-      for (const game of unique.values()) {
-        if (Date.now() < liveStreamProviderRetryAt) break;
-        const result = await checkLiveGameStreamAvailability(game);
-        if (result === 'rate-limited') break;
-        await liveStreamCheckDelay(650);
-      }
+
+      // Prioritize games whose cards are currently on screen so the user sees
+      // the most useful WATCH results first, then check the remaining live slate.
+      const visibleKeys = new Set();
+      document.querySelectorAll('.game-watch-btn[data-game-key], .featured-watch[data-game-key]').forEach((button) => {
+        const rect = button.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 &&
+            rect.bottom > 0 && rect.top < window.innerHeight) {
+          visibleKeys.add(button.dataset.gameKey);
+        }
+      });
+      const games = [...unique.values()].sort((a, b) => {
+        const aVisible = visibleKeys.has(gameSettingsKey(a));
+        const bVisible = visibleKeys.has(gameSettingsKey(b));
+        return Number(bVisible) - Number(aVisible);
+      });
+
+      // Two concurrent lookups are enough to overlap network latency while
+      // keeping pressure on the shared addon quota conservative. The resolver
+      // already deduplicates/cache-shares catalog requests across these games.
+      const CONCURRENCY = 2;
+      let nextIndex = 0;
+      let stoppedForRateLimit = false;
+      const worker = async () => {
+        while (nextIndex < games.length && !stoppedForRateLimit &&
+               Date.now() >= liveStreamProviderRetryAt) {
+          const game = games[nextIndex++];
+          const result = await checkLiveGameStreamAvailability(game);
+          if (result === 'rate-limited') {
+            stoppedForRateLimit = true;
+            break;
+          }
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, games.length) }, () => worker())
+      );
     } finally {
       liveStreamCheckQueueRunning = false;
     }
