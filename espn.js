@@ -622,6 +622,12 @@ function normalizePlay(p, teamsById, athletesById, league) {
     teamLogo: team ? team.logo : '',
     teamColor: team ? team.color : '#3b82f6',
     scoring: !!p.scoringPlay,
+    substitution: /substitution|enters the game|leaves the game/i.test(String(typeText)+' '+String(text)) ? (() => {
+      const findRole = (pattern) => uniquePlayers.find((player) => pattern.test(String(player.role || '')));
+      const incoming = findRole(/enter|in|substitut.*in|comes on/i);
+      const outgoing = findRole(/exit|out|substitut.*out|leaves/i);
+      return { on: incoming || null, off: outgoing || null };
+    })() : null,
     shooting,
     made: shooting && !!p.scoringPlay,
     pointsAttempted,
