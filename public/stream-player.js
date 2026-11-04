@@ -57,13 +57,21 @@
     const source = selectedStream();
     const eligible = airPlaySupported && airPlayAvailable &&
       isHlsSource(source) && !!source.castSourceId;
+    const sessionReady = !!(source && source.airPlayRelayUrl &&
+      source.airPlayRelayExpiresAt > Date.now() + 60000);
+    if (source && source.airPlayRelayUrl && !sessionReady) {
+      delete source.airPlayRelayUrl;
+      delete source.airPlayRelayExpiresAt;
+    }
     airPlayButton.hidden = !eligible;
-    airPlayButton.disabled = !eligible || !source.airPlayRelayUrl;
+    airPlayButton.disabled = !eligible || !!(source && source._airPlaySessionPromise);
     airPlayButton.textContent = video.webkitCurrentPlaybackTargetIsWireless ? 'AirPlay Connected' : 'AirPlay';
     airPlayButton.title = source && source._airPlaySessionPromise
       ? 'Preparing secure AirPlay stream…'
-      : 'Play this stream on an AirPlay device';
-    if (eligible && !source.airPlayRelayUrl && !source._airPlaySessionPromise) {
+      : (source && source.airPlayRelayError
+        ? 'Tap to retry secure AirPlay setup'
+        : 'Play this stream on an AirPlay device');
+    if (eligible && !source.airPlayRelayUrl && !source._airPlaySessionPromise && !source.airPlayRelayError) {
       prepareAirPlaySession(source).catch((error) => {
         console.warn('AirPlay relay preparation failed:', error);
         showStatus('AirPlay could not prepare this stream: ' + String(error && error.message || error));
@@ -81,26 +89,32 @@
     if (source._airPlaySessionPromise) return source._airPlaySessionPromise;
 
     source._airPlaySessionPromise = (async () => {
-      const response = await fetch('/api/cast/session', {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({ sourceId: source.castSourceId, mode: 'airplay' })
-      });
-      let session;
-      try { session = await response.json(); }
-      catch (_) { throw new Error('The secure AirPlay service returned an invalid response.'); }
-      if (!response.ok || !session || !session.ok || !session.relayUrl) {
-        throw new Error(session && session.error || ('Secure AirPlay service error ' + response.status + '.'));
+      try {
+        const response = await fetch('/api/cast/session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({ sourceId: source.castSourceId, mode: 'airplay' })
+        });
+        let session;
+        try { session = await response.json(); }
+        catch (_) { throw new Error('The secure AirPlay service returned an invalid response.'); }
+        if (!response.ok || !session || !session.ok || !session.relayUrl) {
+          throw new Error(session && session.error || ('Secure AirPlay service error ' + response.status + '.'));
+        }
+        source.airPlayRelayUrl = session.relayUrl;
+        source.airPlayRelayExpiresAt = Date.now() +
+          Math.max(60, Number(session.expiresInSeconds) || 7200) * 1000;
+        delete source.airPlayRelayError;
+        return source.airPlayRelayUrl;
+      } catch (error) {
+        source.airPlayRelayError = String(error && error.message || error);
+        throw error;
       }
-      source.airPlayRelayUrl = session.relayUrl;
-      source.airPlayRelayExpiresAt = Date.now() +
-        Math.max(60, Number(session.expiresInSeconds) || 7200) * 1000;
-      return source.airPlayRelayUrl;
     })();
 
     try {
@@ -169,9 +183,18 @@
     });
     airPlayButton.addEventListener('click', () => {
       const source = selectedStream();
-      if (!source || !source.airPlayRelayUrl) {
-        showStatus('AirPlay is still preparing this stream. Wait a moment, then tap AirPlay again.');
-        updateAirPlayControls();
+      if (!source) {
+        showStatus('Select an HLS stream before using AirPlay.');
+        return;
+      }
+      if (!source.airPlayRelayUrl) {
+        delete source.airPlayRelayError;
+        showStatus('Preparing a secure AirPlay connection…');
+        prepareAirPlaySession(source).then(() => {
+          showStatus('AirPlay is ready. Tap AirPlay again to choose your TV.');
+        }).catch((error) => {
+          showStatus('AirPlay setup failed: ' + String(error && error.message || error));
+        });
         return;
       }
       try {
