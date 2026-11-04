@@ -72,10 +72,10 @@
       #${PANEL_ID} .boxing-bout-section{margin:19px 0 0;min-width:0}
       #${PANEL_ID} .boxing-bout-section-heading{display:flex;align-items:center;gap:9px;margin:0 0 10px;padding:0 2px;color:var(--text,#f4f6fb);font-size:11px;font-weight:950;letter-spacing:.13em;text-transform:uppercase}
       #${PANEL_ID} .boxing-bout-section-count{display:grid;place-items:center;min-width:21px;height:21px;padding:0 5px;border:1px solid rgba(150,170,205,.16);border-radius:7px;background:rgba(255,255,255,.045);font-size:9px;letter-spacing:0;color:var(--muted,#aab4c5)}
-      #${PANEL_ID} .boxing-card-list{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))!important;gap:10px;align-items:stretch}
+      #${PANEL_ID} .boxing-card-list{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))!important;gap:10px;align-items:stretch}
       #${PANEL_ID} .boxing-card{display:flex;flex-direction:column;min-height:0;padding:12px 13px 11px;border:1px solid var(--card-border,rgba(255,255,255,.1));border-radius:14px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.022));box-shadow:0 7px 20px rgba(0,0,0,.11);transition:transform .16s ease,border-color .16s ease,background .16s ease}
       #${PANEL_ID} .boxing-card:hover{transform:translateY(-2px);border-color:rgba(140,170,225,.34);background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.03))}
-      #${PANEL_ID} .boxing-card .card-top{display:flex;align-items:center;gap:7px;min-height:28px;margin-bottom:8px}
+      #${PANEL_ID} .boxing-card .card-top{display:flex;align-items:center;gap:6px;min-height:28px;margin-bottom:8px;flex-wrap:wrap}
       #${PANEL_ID} .boxing-card .boxing-fight-time{display:inline-flex;align-items:center;min-height:25px;padding:0 8px;border:1px solid rgba(105,155,245,.2);border-radius:8px;background:rgba(85,135,230,.09);color:#b8d0ff;font-size:9px;font-weight:900;letter-spacing:.035em;white-space:nowrap}
       #${PANEL_ID} .boxing-card-role{display:inline-flex;align-items:center;min-height:23px;padding:0 7px;border:1px solid rgba(255,255,255,.08);border-radius:7px;background:rgba(255,255,255,.04);color:var(--muted,#aab4c5);font-size:8px;font-weight:950;letter-spacing:.07em;white-space:nowrap}
       #${PANEL_ID} .boxing-card-role.title{border-color:rgba(242,190,85,.28);background:rgba(242,190,85,.1);color:#f1ca79}
@@ -606,7 +606,7 @@
     renderFightCardSection(r, 'OTHER SCHEDULED BOUTS', otherBouts, 'boxing-other-bouts');
     const timingNote = document.createElement('p');
     timingNote.className = 'boxing-schedule-note';
-    timingNote.textContent = 'Times are shown in your device’s local timezone when the source supplies a timezone. Card and broadcast starts are not guaranteed individual ring-walk times.';
+    timingNote.textContent = 'FightNews timing is used when available and converted to your device’s local timezone. Card and broadcast starts are not guaranteed individual ring-walk times.';
     r.append(timingNote);
   }
 
