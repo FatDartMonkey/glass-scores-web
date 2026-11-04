@@ -92,6 +92,13 @@
       #${PANEL_ID} .boxing-featured-label{color:#f0cb82}
       #${PANEL_ID} .boxing-featured-time{max-width:100%;white-space:normal;text-align:center;line-height:1.35}
       #${PANEL_ID} .boxing-empty-day{margin-top:12px}
+      #${PANEL_ID} .boxing-schedule-note{margin:17px 2px 5px;color:var(--muted,#aab4c5);font-size:9px;line-height:1.5;opacity:.62}
+      #${PANEL_ID} .boxing-other-bouts .boxing-card{background:rgba(255,255,255,.018)}
+      #${PANEL_ID} .boxing-featured-bouts{margin-top:16px}
+      #${PANEL_ID} .boxing-undercard{padding-top:2px}
+      body.theme-light #${PANEL_ID} .boxing-card-role{background:rgba(0,0,0,.035);border-color:rgba(0,0,0,.08);color:#596273}
+      body.theme-light #${PANEL_ID} .boxing-card-role.title{background:rgba(180,125,20,.1);border-color:rgba(180,125,20,.2);color:#88600e}
+      body.theme-light #${PANEL_ID} .boxing-card .boxing-fight-time{background:rgba(70,120,220,.07);border-color:rgba(70,120,220,.18);color:#395d9c}
 
       @media(max-width:820px){
         #${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))!important}
