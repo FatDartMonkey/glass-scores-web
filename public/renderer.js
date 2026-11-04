@@ -10010,7 +10010,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       customCalendarDateKeys = new Set((Array.isArray(result && result.eventTimes) ? result.eventTimes : [])
         .map((value) => {
           const date = new Date(value);
-          return Number.isFinite(date.getTime()) ? toEspnDateLocal(date) : '';
+          if (!Number.isFinite(date.getTime()) ||
+              date.getFullYear() !== year || date.getMonth() + 1 !== month) return '';
+          return toEspnDateLocal(date);
         }).filter(Boolean));
       state.calendarDateKeys = customCalendarDateKeys;
       renderCustomDateCalendar();
