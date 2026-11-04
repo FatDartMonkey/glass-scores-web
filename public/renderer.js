@@ -10126,6 +10126,12 @@ document.addEventListener(
     renderFeaturedGame();
     renderRightRail();
     if (state.settings.favorites.length) loadFavoriteNextGames();
+    // Existing installs that already have favorites should not be interrupted
+    // by the new first-run flow. New installs (or users with no picks yet) see it.
+    if (state.settings.favoriteSetupComplete !== true && state.settings.favorites.length > 0) {
+      state.settings.favoriteSetupComplete = true;
+      void window.widget.saveSettings({ favoriteSetupComplete: true });
+    }
     if (state.settings.favoriteSetupComplete !== true) {
       openFavoriteOnboarding();
     }
