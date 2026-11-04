@@ -48,7 +48,11 @@
     if (!window.cast || !window.cast.framework || castContext) return;
     try {
       castContext = cast.framework.CastContext.getInstance();
-      castContext.setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+      const customReceiverId = String(window.SCORES_CAST_RECEIVER_APP_ID || '').trim();
+      castContext.setOptions({
+        receiverApplicationId: customReceiverId || chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+      });
       remotePlayer = new cast.framework.RemotePlayer();
       remoteController = new cast.framework.RemotePlayerController(remotePlayer);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
@@ -67,8 +71,15 @@
     if (!castContext || !castContext.getCurrentSession()) { showStatus('Choose a Chromecast or Google TV device using the Cast icon.'); return; }
     const source = streams[Number(sourceSelect.value || 0)];
     if (!source || !source.url) { showStatus('Select a valid stream before casting.'); return; }
-    const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
-    if (Object.keys(headers).length) { showStatus('This stream needs private request headers, so it cannot be sent directly to your TV. Choose a source without custom headers.'); return; }
+    const castHeaders = source.castHeaders && typeof source.castHeaders === 'object'
+      ? source.castHeaders
+      : (source.headers && typeof source.headers === 'object' ? source.headers : {});
+    const hasCustomHeaders = Object.keys(castHeaders).length > 0;
+    const customReceiverId = String(window.SCORES_CAST_RECEIVER_APP_ID || '').trim();
+    if (hasCustomHeaders && !customReceiverId) {
+      showStatus('This sports stream needs provider request headers. The custom Cast receiver is prepared but not registered yet, so the TV cannot start this source.');
+      return;
+    }
     if (!/^https?:\/\//i.test(source.url)) { showStatus('This stream does not have a TV-accessible web URL and cannot be cast directly.'); return; }
     const type = String(source.type || '').toLowerCase();
     const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(source.url);
@@ -83,12 +94,17 @@
       const metadata = new chrome.cast.media.GenericMediaMetadata();
       metadata.title = title.textContent || 'Scores and Streams'; metadata.subtitle = source.name || 'Live sports stream';
       mediaInfo.metadata = metadata;
-      const request = new chrome.cast.media.LoadRequest(mediaInfo); request.autoplay = true;
+      const request = new chrome.cast.media.LoadRequest(mediaInfo);
+      request.autoplay = true;
+      if (Object.keys(castHeaders).length) {
+        request.customData = { scoresAndStreams: { version: 1, headers: castHeaders } };
+      }
       await castContext.getCurrentSession().loadMedia(request);
       stopPlayback(); showStatus('Casting to your TV. Use the controls here or your TV/Google Home controls.'); updateCastControls();
     } catch (error) {
       console.error('Cast media load failed:', error);
-      showStatus('The TV could not play this source. It may require browser-only access, custom headers, or a format the receiver does not support. Phone playback remains available.');
+      const detail = error && (error.description || error.code || error.message);
+      showStatus('The TV rejected this source (' + String(detail || 'unknown Cast error') + '). Check the receiver, format and provider access rules. Phone playback remains available.');
     }
   }
   remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
