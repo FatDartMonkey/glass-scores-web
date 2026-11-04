@@ -48,9 +48,8 @@
     if (!window.cast || !window.cast.framework || castContext) return;
     try {
       castContext = cast.framework.CastContext.getInstance();
-      const customReceiverId = String(window.SCORES_CAST_RECEIVER_APP_ID || '').trim();
       castContext.setOptions({
-        receiverApplicationId: customReceiverId || chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+        receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
         autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
       });
       remotePlayer = new cast.framework.RemotePlayer();
@@ -68,45 +67,82 @@
     } catch (error) { console.warn('Google Cast could not initialize:', error); }
   }
   async function castSelectedSource() {
-    if (!castContext || !castContext.getCurrentSession()) { showStatus('Choose a Chromecast or Google TV device using the Cast icon.'); return; }
-    const source = streams[Number(sourceSelect.value || 0)];
-    if (!source || !source.url) { showStatus('Select a valid stream before casting.'); return; }
-    const castHeaders = source.castHeaders && typeof source.castHeaders === 'object'
-      ? source.castHeaders
-      : (source.headers && typeof source.headers === 'object' ? source.headers : {});
-    const hasCustomHeaders = Object.keys(castHeaders).length > 0;
-    const customReceiverId = String(window.SCORES_CAST_RECEIVER_APP_ID || '').trim();
-    if (hasCustomHeaders && !customReceiverId) {
-      showStatus('This sports stream needs provider request headers. The custom Cast receiver is prepared but not registered yet, so the TV cannot start this source.');
+    if (!castContext || !castContext.getCurrentSession()) {
+      showStatus('Choose a Chromecast or Google TV device using the Cast icon.');
       return;
     }
-    if (!/^https?:\/\//i.test(source.url)) { showStatus('This stream does not have a TV-accessible web URL and cannot be cast directly.'); return; }
+    const source = streams[Number(sourceSelect.value || 0)];
+    if (!source || !source.url) {
+      showStatus('Select a valid stream before casting.');
+      return;
+    }
+    if (!/^https?:\/\//i.test(source.url)) {
+      showStatus('This source does not have a web media URL and cannot be cast.');
+      return;
+    }
+
     const type = String(source.type || '').toLowerCase();
     const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(source.url);
-    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) || /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) ||
+      /mpegurl|x-mpegurl/i.test(source.mimeType || '');
     let contentType = source.mimeType || '';
-    if (isHls) contentType = 'application/x-mpegURL';
+    if (isHls) contentType = 'application/vnd.apple.mpegurl';
     else if (isDash) contentType = 'application/dash+xml';
     else if (!contentType) contentType = 'video/mp4';
+
     try {
-      const mediaInfo = new chrome.cast.media.MediaInfo(source.url, contentType);
-      mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
+      let mediaUrl = source.url;
+      if (source.castSourceId) {
+        showStatus('Preparing a secure TV stream…');
+        const response = await fetch('/api/cast/session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({ sourceId: source.castSourceId })
+        });
+        let session;
+        try { session = await response.json(); }
+        catch (_) { throw new Error('The secure cast service returned an invalid response.'); }
+        if (!response.ok || !session || !session.ok || !session.relayUrl) {
+          throw new Error(session && session.error || ('Secure cast service error ' + response.status + '.'));
+        }
+        mediaUrl = session.relayUrl;
+      } else {
+        const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
+        if (Object.keys(headers).length) {
+          throw new Error('This stream has no secure relay registration. Reopen the stream and try again.');
+        }
+      }
+
+      const mediaInfo = new chrome.cast.media.MediaInfo(mediaUrl, contentType);
+      const sourceStreamType = String(source.streamType || '').toUpperCase();
+      const isVod = source.isLive === false || source.live === false || sourceStreamType === 'BUFFERED';
+      mediaInfo.streamType = isVod
+        ? chrome.cast.media.StreamType.BUFFERED
+        : chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
-      metadata.title = title.textContent || 'Scores and Streams'; metadata.subtitle = source.name || 'Live sports stream';
+      metadata.title = title.textContent || 'Scores and Streams';
+      metadata.subtitle = source.name || 'Sports stream';
       mediaInfo.metadata = metadata;
+
       const request = new chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
-      if (Object.keys(castHeaders).length) {
-        request.customData = { scoresAndStreams: { version: 1, headers: castHeaders } };
-      }
       await castContext.getCurrentSession().loadMedia(request);
-      stopPlayback(); showStatus('Casting to your TV. Use the controls here or your TV/Google Home controls.'); updateCastControls();
+      stopPlayback();
+      showStatus('Casting through the secure stream relay. Use the controls here or your TV/Google Home controls.');
+      updateCastControls();
     } catch (error) {
       console.error('Cast media load failed:', error);
-      const detail = error && (error.description || error.code || error.message);
-      showStatus('The TV rejected this source (' + String(detail || 'unknown Cast error') + '). Check the receiver, format and provider access rules. Phone playback remains available.');
+      showStatus('Could not start this stream on your TV: ' +
+        String(error && error.message || error || 'Unknown Cast error') +
+        '. Phone playback remains available.');
     }
   }
+
   remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
   castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
