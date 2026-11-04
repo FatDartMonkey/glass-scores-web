@@ -9606,7 +9606,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       await loadStandingsForView();
     }
 
-    if (resetHomeDate) {
+    const requiredLeagues = state.tab === 'LIVE'
+      ? SCORE_LEAGUES
+      : SCORE_LEAGUES.includes(state.tab) ? [state.tab] : [];
+    const missingActiveData = requiredLeagues.some((league) => !state.data[league].loaded);
+    if (resetHomeDate || missingActiveData) {
       await refresh();
     }
   }
@@ -10130,8 +10134,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return;
     state.selectedDate = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0, 0);
     cards.clear();
+    for (const league of SCORE_LEAGUES) {
+      state.data[league] = { games: [], loaded: false, error: null };
+    }
+    renderList();
+    renderFeaturedGame();
     paintDateBar();
-    if (!document.body.classList.contains('boxing-active')) refresh();
+    if (!document.body.classList.contains('boxing-active')) void refresh();
   });
 
   if (els.watchSourceSelect) {
