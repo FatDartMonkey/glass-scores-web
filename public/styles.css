@@ -13151,6 +13151,24 @@ html.pwa-installed body {
 .soccer-competition-option:hover,
 .soccer-competition-option:focus-visible { outline: none; background: rgba(255,255,255,.075); border-color: rgba(255,255,255,.07); }
 .soccer-competition-option.active { background: linear-gradient(100deg, rgba(77, 125, 245, .22), rgba(77, 125, 245, .09)); border-color: rgba(105, 149, 255, .24); color: #fff; }
+
+/* Calendar-style availability dots in the soccer competition picker */
+.soccer-competition-game-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent, #1688f8);
+  box-shadow: 0 0 7px rgba(22,136,248,.55);
+}
+.soccer-competition-option.active .soccer-competition-game-dot {
+  background: #a9c2ff;
+  box-shadow: 0 0 7px rgba(169,194,255,.65);
+}
+.soccer-competition-option.no-games .soccer-competition-game-dot { display: none; }
+
 .soccer-competition-option-check { display: grid; place-items: center; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; color: #a9c2ff; font-size: 13px; font-weight: 900; }
 .soccer-competition-select { display: none !important; }
 @media (max-width: 760px) {
