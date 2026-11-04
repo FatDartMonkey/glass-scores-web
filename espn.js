@@ -427,7 +427,7 @@ function participantDisplayText(value) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
   if (typeof value !== 'object') return '';
-  return String(value.displayName || value.shortDisplayName || value.abbreviation || value.name || value.text || value.description || value.value || '').trim();
+  return String(value.displayValue || value.displayName || value.shortDisplayName || value.abbreviation || value.name || value.text || value.description || value.summary || value.value || '').trim();
 }
 
 function normalizePlayParticipant(participant, playTeamAbbr, athletesById, league) {
