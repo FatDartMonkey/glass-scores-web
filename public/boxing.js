@@ -68,6 +68,41 @@
       #${PANEL_ID} .boxing-profile-description{font-size:10px;line-height:1.4;opacity:.65;text-align:left;margin:0}
       @media(max-width:700px){#${PANEL_ID} .boxing-detail-matchup{grid-template-columns:1fr}#${PANEL_ID} .boxing-profile-card .boxing-featured-avatar{width:76px;height:76px;flex-basis:76px}}
 
+      /* Main-card hierarchy, readable event times and cleaner undercard cards. */
+      #${PANEL_ID} .boxing-bout-section{margin:19px 0 0;min-width:0}
+      #${PANEL_ID} .boxing-bout-section-heading{display:flex;align-items:center;gap:9px;margin:0 0 10px;padding:0 2px;color:var(--text,#f4f6fb);font-size:11px;font-weight:950;letter-spacing:.13em;text-transform:uppercase}
+      #${PANEL_ID} .boxing-bout-section-count{display:grid;place-items:center;min-width:21px;height:21px;padding:0 5px;border:1px solid rgba(150,170,205,.16);border-radius:7px;background:rgba(255,255,255,.045);font-size:9px;letter-spacing:0;color:var(--muted,#aab4c5)}
+      #${PANEL_ID} .boxing-card-list{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))!important;gap:10px;align-items:stretch}
+      #${PANEL_ID} .boxing-card{display:flex;flex-direction:column;min-height:0;padding:12px 13px 11px;border:1px solid var(--card-border,rgba(255,255,255,.1));border-radius:14px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.022));box-shadow:0 7px 20px rgba(0,0,0,.11);transition:transform .16s ease,border-color .16s ease,background .16s ease}
+      #${PANEL_ID} .boxing-card:hover{transform:translateY(-2px);border-color:rgba(140,170,225,.34);background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.03))}
+      #${PANEL_ID} .boxing-card .card-top{display:flex;align-items:center;gap:7px;min-height:28px;margin-bottom:8px}
+      #${PANEL_ID} .boxing-card .boxing-fight-time{display:inline-flex;align-items:center;min-height:25px;padding:0 8px;border:1px solid rgba(105,155,245,.2);border-radius:8px;background:rgba(85,135,230,.09);color:#b8d0ff;font-size:9px;font-weight:900;letter-spacing:.035em;white-space:nowrap}
+      #${PANEL_ID} .boxing-card-role{display:inline-flex;align-items:center;min-height:23px;padding:0 7px;border:1px solid rgba(255,255,255,.08);border-radius:7px;background:rgba(255,255,255,.04);color:var(--muted,#aab4c5);font-size:8px;font-weight:950;letter-spacing:.07em;white-space:nowrap}
+      #${PANEL_ID} .boxing-card-role.title{border-color:rgba(242,190,85,.28);background:rgba(242,190,85,.1);color:#f1ca79}
+      #${PANEL_ID} .boxing-card .open-match-pill{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;min-height:25px;padding:0 9px;border-radius:8px;font-size:8px;white-space:nowrap}
+      #${PANEL_ID} .boxing-card .boxing-card-subrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:1px 0 7px}
+      #${PANEL_ID} .boxing-card .boxing-card-weight{min-width:0;overflow:hidden;color:var(--muted,#aab4c5);font-size:9px;font-weight:900;letter-spacing:.07em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+      #${PANEL_ID} .boxing-card .boxing-card-watch{min-height:25px;padding:0 9px;border-radius:8px;font-size:8px;white-space:nowrap}
+      #${PANEL_ID} .boxing-card .fighter-row{min-height:37px!important;height:37px!important;padding:3px 0!important}
+      #${PANEL_ID} .boxing-card .fighter-row .abbr{font-size:11px!important}
+      #${PANEL_ID} .boxing-card .boxing-fight-extra{display:flex!important;gap:5px;padding:9px 0 0;margin-top:7px;border-top:1px solid rgba(255,255,255,.065)}
+      #${PANEL_ID} .boxing-card .boxing-pill{max-width:100%;font-size:8px;line-height:1.25;padding:5px 7px;border-radius:7px;overflow-wrap:anywhere}
+      #${PANEL_ID} .boxing-card .boxing-pill.title{background:rgba(242,190,85,.11);border-color:rgba(242,190,85,.24);color:#f1ca79}
+      #${PANEL_ID} .boxing-featured{margin:8px 0 14px!important;border-color:rgba(239,190,92,.25)!important;background:linear-gradient(140deg,rgba(105,78,30,.16),rgba(255,255,255,.025))!important}
+      #${PANEL_ID} .boxing-featured-label{color:#f0cb82}
+      #${PANEL_ID} .boxing-featured-time{max-width:100%;white-space:normal;text-align:center;line-height:1.35}
+      #${PANEL_ID} .boxing-empty-day{margin-top:12px}
+
+      @media(max-width:820px){
+        #${PANEL_ID} .boxing-card-list{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+      }
+      @media(max-width:560px){
+        #${PANEL_ID} .boxing-card-list{grid-template-columns:1fr!important}
+        #${PANEL_ID} .boxing-bout-section-heading{font-size:10px}
+        #${PANEL_ID} .boxing-card{padding:10px 11px}
+        #${PANEL_ID} .boxing-featured-time{font-size:10px}
+      }
+
     `;
   }
 
