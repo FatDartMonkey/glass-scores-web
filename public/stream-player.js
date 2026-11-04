@@ -208,7 +208,11 @@
       // is active; calling the picker against the old MSE pipeline can expose
       // an audio-only route on some iPadOS versions.
       if (!nativeHlsReady) {
-        activateAirPlayRelay(source);
+        if (video.src === relayUrl || video.currentSrc === relayUrl) {
+          showStatus('The secure native HLS video is still loading. Try AirPlay again once playback begins.');
+        } else {
+          activateAirPlayRelay(source);
+        }
         return;
       }
 
@@ -501,6 +505,42 @@
       sourceType === 'hls' ||
       /\.m3u8(?:$|[?#])/i.test(source.url) ||
       /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+
+    // On Safari/iPadOS, prefer native HLS through the secure relay.
+    // HLS.js uses MSE/Managed Media Source, which is not itself transferable
+    // to an AirPlay receiver. Native HLS gives AirPlay a real playlist URL.
+    // The relay applies the provider's server-side headers and rewrites every
+    // HLS child resource, so Safari and the TV do not need provider headers.
+    if (
+      isHls &&
+      airPlaySupported &&
+      source.castSourceId &&
+      video.canPlayType('application/vnd.apple.mpegurl')
+    ) {
+      showStatus('Preparing secure native HLS playback for AirPlay…');
+      prepareAirPlaySession(source).then((relayUrl) => {
+        if (streams[index] !== source) return;
+        video.onerror = () => {
+          if (streams[index] !== source) return;
+          showStatus('Safari could not load the secure HLS stream. Try another stream source.');
+        };
+        video.onloadedmetadata = () => {
+          if (streams[index] !== source) return;
+          video.onloadedmetadata = null;
+          showStatus('Native HLS connected. Starting playback…');
+          video.play().catch(() => {
+            showStatus('Native HLS is ready. Press Play, then tap AirPlay to send video to your television.');
+          });
+        };
+        video.src = relayUrl;
+        video.load();
+      }).catch((error) => {
+        if (streams[index] !== source) return;
+        console.warn('Native AirPlay HLS setup failed:', error);
+        showStatus('Could not prepare native HLS playback: ' + String(error && error.message || error));
+      });
+      return;
+    }
 
     // Existing HLS.js playback path.
     if (isHls) {
