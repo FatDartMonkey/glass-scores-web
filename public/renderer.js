@@ -207,9 +207,13 @@
       liveCatalog: null,
       liveNowIds: new Set(),
       liveNowKeys: new Set(),
+      liveNowItems: [],
       liveNowFetchedAt: 0,
       liveNowLoading: false,
       liveNowPromise: null,
+      forcedLiveGames: [],
+      forcedLiveSyncAt: 0,
+      forcedLiveSyncPromise: null,
       items: [],
       loading: false,
       error: '',
@@ -1881,7 +1885,33 @@
   }
 
   function allGamesCombined() {
-    return SCORE_LEAGUES.flatMap((lg) => state.data[lg].games || []);
+    const combined = new Map();
+    for (const league of SCORE_LEAGUES) {
+      for (const game of state.data[league].games || []) {
+        if (game && game.id) combined.set(String(game.league || league) + ':' + String(game.id), game);
+      }
+    }
+
+    // The provider's dedicated Live Now feed independently confirms that an
+    // event is currently being streamed. Prefer ESPN's scoreboard object,
+    // but force its state into the Live category.
+    for (const providerGame of state.streamsHub.forcedLiveGames || []) {
+      if (!providerGame || !providerGame.id) continue;
+      const key = String(providerGame.league) + ':' + String(providerGame.id);
+      const existing = combined.get(key);
+      if (existing) {
+        if (existing.state !== 'post') {
+          existing.state = 'in';
+          existing.providerLive = true;
+          if (!existing.statusName || /scheduled|pre.?game/i.test(existing.statusName)) {
+            existing.statusName = 'LIVE · STREAM AVAILABLE';
+          }
+        }
+      } else {
+        combined.set(key, providerGame);
+      }
+    }
+    return [...combined.values()];
   }
 
   function gamesForTab() {
@@ -6763,6 +6793,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     hub.liveNowPromise = (async () => {
       const ids = new Set();
       const keys = new Set();
+      const liveItems = [];
       let skip = 0;
       let pages = 0;
       while (pages < 25 && skip < 500) {
@@ -6776,6 +6807,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         for (const entry of rows) {
           if (!entry || !entry.id) continue;
           ids.add(String(entry.id));
+          liveItems.push(entry);
           const key = streamHubEventKey(entry);
           if (key) keys.add(key);
         }
@@ -6786,6 +6818,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
       hub.liveNowIds = ids;
       hub.liveNowKeys = keys;
+      hub.liveNowItems = liveItems;
       hub.liveNowFetchedAt = Date.now();
       return ids;
     })();
@@ -6799,8 +6832,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function providerLiveTitleTokens(item) {
     const normalize = (value) => String(value || '').normalize('NFD')
-      .replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
     return normalize(item && (item.title || item.name || item.description))
       .split(' ').filter((token) => token.length >= 2 &&
         !['vs', 'versus', 'at', 'live', 'now', 'game', 'match', 'basketball', 'football', 'ncaa', 'ncaam', 'ncaaf'].includes(token));
@@ -6811,8 +6844,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (tokens.length < 2 || !game) return false;
     const names = [game.away && game.away.abbr, game.away && game.away.name, game.away && game.away.fullName,
       game.home && game.home.abbr, game.home && game.home.name, game.home && game.home.fullName].filter(Boolean).join(' ');
-    const haystack = String(names).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
-      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+    const haystack = String(names).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
     return tokens.every((token) => haystack.includes(token));
   }
 
@@ -6889,6 +6922,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     try { return await hub.forcedLiveSyncPromise; }
     finally { hub.forcedLiveSyncPromise = null; }
   }
+
   function streamHubCategory() {
     return state.streamsHub.categories.find((category) =>
       category.key === state.streamsHub.categoryKey
