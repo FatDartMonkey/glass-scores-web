@@ -12563,3 +12563,49 @@ html.pwa-installed body {
   margin: 0 !important;
 }
 
+/* WATCH AVAILABILITY SEMANTICS
+   Neutral means not checked or no compatible stream found.
+   Green is reserved exclusively for a confirmed playable source. */
+.game-watch-btn,
+.featured-watch {
+  border-color: rgba(190, 198, 210, .22) !important;
+  background: linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.045)) !important;
+  color: rgba(235, 239, 246, .78) !important;
+  text-shadow: none !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08) !important;
+  filter: none !important;
+}
+.game-watch-btn::before,
+.featured-watch::before {
+  color: rgba(205, 214, 226, .72) !important;
+}
+.game-watch-btn.stream-available,
+.featured-watch.stream-available {
+  border-color: rgba(72, 222, 147, .58) !important;
+  background: linear-gradient(135deg, rgba(44,207,111,.32), rgba(20,145,88,.23)) !important;
+  color: #c8ffdf !important;
+  text-shadow: 0 1px 5px rgba(0,0,0,.2) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 3px 12px rgba(20,185,105,.16) !important;
+}
+.game-watch-btn.stream-available::before,
+.featured-watch.stream-available::before {
+  color: #85f5b4 !important;
+}
+.game-watch-btn.stream-unavailable,
+.featured-watch.stream-unavailable {
+  border-color: rgba(190,198,210,.18) !important;
+  background: rgba(255,255,255,.035) !important;
+  color: rgba(205,211,221,.58) !important;
+  box-shadow: none !important;
+}
+.game-watch-btn.stream-unavailable::before,
+.featured-watch.stream-unavailable::before {
+  color: rgba(185,193,205,.55) !important;
+}
+.game-watch-btn:hover:not(:disabled):not(.stream-available),
+.featured-watch:hover:not(:disabled):not(.stream-available) {
+  border-color: rgba(190,198,210,.34) !important;
+  background: rgba(255,255,255,.10) !important;
+  box-shadow: none !important;
+}
+
