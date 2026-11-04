@@ -407,6 +407,184 @@ function mergeBoxLiveSchedule(schedule, details) {
 }
 
 
+
+/*
+ * The Odds API is used exclusively through its no-odds Events endpoint.
+ * Do not call /odds, /events/{id}/odds, or import bookmaker/market fields.
+ * GET /v4/sports/{sport}/events returns event names + commence_time only
+ * and does not consume The Odds API usage quota.
+ */
+const THE_ODDS_API_SPORT_KEY = 'boxing_boxing';
+const THE_ODDS_API_EVENTS_URL = 'https://api.the-odds-api.com/v4/sports/' +
+  THE_ODDS_API_SPORT_KEY + '/events';
+const THE_ODDS_API_CACHE_TTL_MS = 10 * 60 * 1000;
+const theOddsApiBoxingCache = { value: null, expiresAt: 0, promise: null };
+
+function theOddsApiKey() {
+  return String(process.env.THE_ODDS_API_KEY || process.env.ODDS_API_KEY || '').trim();
+}
+
+function theOddsApiEventTimeIsValid(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return false;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) && /^\d{4}-\d{2}-\d{2}T/.test(raw);
+}
+
+function theOddsApiEventMatchesFight(event, fight) {
+  if (!event || !fight) return false;
+  const home = String(event.home_team || '').trim();
+  const away = String(event.away_team || '').trim();
+  if (!home || !away) return false;
+
+  const fighterA = fight.fighterA || fight.away?.name || fight.away?.fullName;
+  const fighterB = fight.fighterB || fight.home?.name || fight.home?.fullName;
+  const direct = fightNewsNamesMatch(fighterA, away) && fightNewsNamesMatch(fighterB, home);
+  const reversed = fightNewsNamesMatch(fighterA, home) && fightNewsNamesMatch(fighterB, away);
+  if (!direct && !reversed) return false;
+
+  // Prevent matching a different rematch or historical listing with the same
+  // names. Allow one calendar day either side for timezone/date-line differences.
+  if (fight.date) {
+    const eventDate = String(event.commence_time || '').slice(0, 10);
+    const fightDate = String(fight.date).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(eventDate) && /^\d{4}-\d{2}-\d{2}$/.test(fightDate)) {
+      const dayDifference = Math.abs(Date.parse(eventDate + 'T12:00:00Z') - Date.parse(fightDate + 'T12:00:00Z')) / 86400000;
+      if (dayDifference > 1) return false;
+    }
+  }
+  return true;
+}
+
+async function fetchTheOddsApiBoxingEvents(forceRefresh = false) {
+  const apiKey = theOddsApiKey();
+  if (!apiKey) return { configured: false, events: [], source: 'The Odds API' };
+
+  if (!forceRefresh && theOddsApiBoxingCache.value &&
+      theOddsApiBoxingCache.expiresAt > Date.now()) {
+    return theOddsApiBoxingCache.value;
+  }
+  if (theOddsApiBoxingCache.promise) return theOddsApiBoxingCache.promise;
+
+  theOddsApiBoxingCache.promise = (async () => {
+    const url = THE_ODDS_API_EVENTS_URL +
+      '?apiKey=' + encodeURIComponent(apiKey) +
+      '&dateFormat=iso';
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ScoresAndStreams/2.1 (boxing match-time lookup)'
+      },
+      signal: AbortSignal.timeout(9000)
+    });
+
+    let payload = null;
+    try { payload = await response.json(); }
+    catch (_) {
+      throw new BoxingApiError('The Odds API returned an unreadable Boxing events response.', 502, 'theodds_invalid_json');
+    }
+
+    if (!response.ok) {
+      const message = payload && (payload.message || payload.error);
+      const detail = typeof message === 'string' ? message : '';
+      if (response.status === 401) {
+        throw new BoxingApiError('The Odds API rejected THE_ODDS_API_KEY. Check the key in Render Environment.', 401, 'theodds_unauthorized');
+      }
+      if (response.status === 403) {
+        throw new BoxingApiError('The Odds API key does not have access to the Boxing events feed.', 403, 'theodds_forbidden');
+      }
+      if (response.status === 429) {
+        throw new BoxingApiError('The Odds API rate limit was reached. Existing Boxing times will be retained.', 429, 'theodds_rate_limited');
+      }
+      throw new BoxingApiError('The Odds API Boxing events request failed (HTTP ' + response.status + ')' +
+        (detail ? ': ' + detail : '') + '.', response.status, 'theodds_http_error');
+    }
+
+    if (!Array.isArray(payload)) {
+      throw new BoxingApiError('The Odds API Boxing events response was not an event list.', 502, 'theodds_invalid_events');
+    }
+
+    // Intentionally whitelist only the event identifier, participants, sport
+    // identity, and commence_time. Any odds/bookmaker/market data is discarded.
+    const events = payload
+      .filter(event => event &&
+        event.sport_key === THE_ODDS_API_SPORT_KEY &&
+        theOddsApiEventTimeIsValid(event.commence_time) &&
+        event.home_team && event.away_team)
+      .map(event => ({
+        id: String(event.id || ''),
+        sportKey: THE_ODDS_API_SPORT_KEY,
+        homeTeam: String(event.home_team),
+        awayTeam: String(event.away_team),
+        commenceTime: new Date(event.commence_time).toISOString()
+      }));
+
+    const result = {
+      configured: true,
+      source: 'The Odds API',
+      events,
+      totalEvents: payload.length,
+      updatedAt: Date.now()
+    };
+    theOddsApiBoxingCache.value = result;
+    theOddsApiBoxingCache.expiresAt = Date.now() + THE_ODDS_API_CACHE_TTL_MS;
+    return result;
+  })();
+
+  try { return await theOddsApiBoxingCache.promise; }
+  finally { theOddsApiBoxingCache.promise = null; }
+}
+
+function mergeTheOddsApiBoxingTimes(schedule, result) {
+  if (!schedule || !Array.isArray(schedule.fights) ||
+      !result || !Array.isArray(result.events) || !result.events.length) {
+    return schedule;
+  }
+
+  let matchedFights = 0;
+  const fights = schedule.fights.map(fight => {
+    const match = result.events.find(event => theOddsApiEventMatchesFight(event, fight));
+    if (!match) return fight;
+
+    // Preserve a bout-specific Box.Live ring-walk estimate; otherwise use the
+    // Odds API commence_time as the scheduled match start, replacing generic
+    // event/card/broadcast start estimates from lower-priority sources.
+    const hasRingWalk = !!(fight.ringWalkTime || fight.ringWalkTimeLabel ||
+      fight.startTimeType === 'ring_walks');
+    if (hasRingWalk) return {
+      ...fight,
+      theOddsApiEventId: match.id,
+      theOddsApiCommenceTime: match.commenceTime
+    };
+
+    matchedFights += 1;
+    return {
+      ...fight,
+      theOddsApiEventId: match.id,
+      theOddsApiCommenceTime: match.commenceTime,
+      startTime: match.commenceTime,
+      startTimeLabel: '',
+      startTimeType: 'the_odds_api_match',
+      scheduleTimeSource: 'The Odds API',
+      scheduleSourceUrl: 'https://the-odds-api.com/sports/boxing-odds.html'
+    };
+  });
+
+  return {
+    ...schedule,
+    fights,
+    timeSources: {
+      ...(schedule.timeSources || {}),
+      theOddsApi: {
+        configured: true,
+        eventsReturned: result.events.length,
+        matchedFights,
+        updatedAt: result.updatedAt
+      }
+    }
+  };
+}
+
 const FIGHTNEWS_SCHEDULE_URL = 'https://schedule.fightnews.com/index.html';
 const FIGHTNEWS_CACHE_TTL_MS = 15 * 60 * 1000;
 const fightNewsCache = { value: null, expiresAt: 0, promise: null };
@@ -1055,9 +1233,10 @@ async function getSchedule(forceRefresh = false) {
           // the supplemental source must never take the ESPN schedule offline.
           // Query supplemental sources together. FightNews stays as fallback;
           // Box.Live takes precedence when its individual detail pages provide data.
-          const [fightNewsResult, boxLiveResult] = await Promise.allSettled([
+          const [fightNewsResult, boxLiveResult, theOddsApiResult] = await Promise.allSettled([
             fetchFightNewsSchedule(forceRefresh),
-            fetchBoxLiveSchedule(value.fights, forceRefresh)
+            fetchBoxLiveSchedule(value.fights, forceRefresh),
+            fetchTheOddsApiBoxingEvents(forceRefresh)
           ]);
           if (fightNewsResult.status === 'fulfilled') {
             value = mergeFightNewsSchedule(value, fightNewsResult.value);
@@ -1068,6 +1247,11 @@ async function getSchedule(forceRefresh = false) {
             value = mergeBoxLiveSchedule(value, boxLiveResult.value);
           } else {
             console.warn('[boxing] Box.Live timing enrichment unavailable:', boxLiveResult.reason?.message || boxLiveResult.reason);
+          }
+          if (theOddsApiResult.status === 'fulfilled') {
+            value = mergeTheOddsApiBoxingTimes(value, theOddsApiResult.value);
+          } else {
+            console.warn('[boxing] The Odds API match-time lookup unavailable:', theOddsApiResult.reason?.message || theOddsApiResult.reason);
           }
           cache.value = value;
           cache.expiresAt = Date.now() + CACHE_TTL_MS;
@@ -1094,8 +1278,27 @@ async function getUpcoming(days = 30, forceRefresh = false) {
 }
 
 async function getStatus() {
-  return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
+  return {
+    ok: true,
+    configured: true,
+    provider: 'ESPN',
+    sourceUrl: ESPN_BOXING_SCHEDULE_URL,
+    cached: !!cache.value && cache.expiresAt > Date.now(),
+    updatedAt: cache.value?.updatedAt || null,
+    supplementalSources: {
+      boxLive: { enabled: true, source: 'Box.Live' },
+      fightNews: { enabled: true, source: 'FightNews Boxing Schedule' },
+      theOddsApi: {
+        enabled: !!theOddsApiKey(),
+        configured: !!theOddsApiKey(),
+        source: 'The Odds API',
+        endpoint: '/v4/sports/boxing_boxing/events',
+        cached: !!theOddsApiBoxingCache.value && theOddsApiBoxingCache.expiresAt > Date.now(),
+        matchedFights: cache.value?.timeSources?.theOddsApi?.matchedFights || 0
+      }
+    }
+  };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; boxLiveCache.value = null; boxLiveCache.expiresAt = 0; boxLivePageCache.clear(); fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
+function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; boxLiveCache.value = null; boxLiveCache.expiresAt = 0; boxLivePageCache.clear(); theOddsApiBoxingCache.value = null; theOddsApiBoxingCache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
-module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, parseBoxLiveFightPage, boxLiveScheduleLinks, mergeBoxLiveSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
+module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, fetchTheOddsApiBoxingEvents, mergeTheOddsApiBoxingTimes, theOddsApiEventMatchesFight, parseFightNewsSchedule, mergeFightNewsSchedule, parseBoxLiveFightPage, boxLiveScheduleLinks, mergeBoxLiveSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
