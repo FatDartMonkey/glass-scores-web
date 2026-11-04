@@ -3131,17 +3131,19 @@ async function openWatchPlayerWindow() {
       const recordGrid = el('div', 'team-center-record-grid');
 
       const recordItems = [
-        { label: 'RECORD', value: record.display, emphasis: true },
-        { label: 'GAMES PLAYED', value: record.gamesPlayed },
+        { label: 'LEAGUE RECORD', value: record.display, emphasis: true },
+        { label: 'PLAYED', value: record.gamesPlayed },
         { label: 'WINS', value: record.wins },
+        { label: 'DRAWS', value: record.ties || 0 },
         { label: 'LOSSES', value: record.losses }
       ];
+      if (record.rank !== null && record.rank !== undefined) recordItems.push({ label: 'POSITION', value: '#' + record.rank });
+      if (record.points !== null && record.points !== undefined && String(record.points) !== '') recordItems.push({ label: 'POINTS', value: record.points });
+      if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') recordItems.push({ label: 'GOAL DIFF.', value: record.goalDifference });
+      if (record.streak) recordItems.push({ label: 'FORM / STREAK', value: record.streak });
 
       if (Number(record.ties || 0) > 0) {
-        recordItems.push({
-          label: 'TIES / DRAWS',
-          value: record.ties
-        });
+        recordItems.push({ label: 'DRAWS', value: record.ties });
       }
 
       if (record.pct) {
@@ -3358,7 +3360,9 @@ async function openWatchPlayerWindow() {
     const hero = el('section', 'team-center-hero');
     hero.append(createTeamLogoFrame(team, team.league, 'team-center-logo', 'team-center-logo-frame'));
     const heroCopy = el('div', 'team-center-hero-copy');
-    heroCopy.append(el('strong', '', team.name || team.abbr), el('span', '', `${team.league} · ${team.abbr || 'TEAM'}`));
+    heroCopy.append(el('strong', '', team.name || team.abbr), el('span', '', [team.competitionName || team.league, team.country, team.abbr].filter(Boolean).join(' · ')));
+    const clubMeta = [team.location, team.founded ? 'Founded ' + team.founded : '', team.venue || team.stadium].filter(Boolean).join(' · ');
+    if (clubMeta) heroCopy.append(el('small', 'team-center-club-meta', clubMeta));
     hero.append(heroCopy);
     body.append(hero);
 
@@ -3373,6 +3377,28 @@ async function openWatchPlayerWindow() {
     };
 
     appendTeamRecordAndRoster(body, team, payload, section);
+
+    if (team.country || team.competitionName || team.location || team.founded || team.venue || team.website) {
+      const identitySection = section('CLUB INFORMATION');
+      const facts = [
+        ['COMPETITION', team.competitionName], ['COUNTRY', team.country], ['LOCATION', team.location],
+        ['FOUNDED', team.founded], ['HOME GROUND', team.venue || team.stadium],
+        ['CAPACITY', team.capacity || team.venueCapacity]
+      ].filter((item) => item[1] !== undefined && item[1] !== null && String(item[1]).trim());
+      const factsGrid = el('div', 'team-center-record-grid');
+      for (const [label, value] of facts) {
+        const card = el('div', 'team-center-record-card');
+        card.append(el('span', 'team-center-record-label', label), el('strong', 'team-center-record-value', String(value)));
+        factsGrid.append(card);
+      }
+      if (facts.length) identitySection.append(factsGrid);
+      if (team.website && /^https:\/\//i.test(team.website)) {
+        const website = el('button', 'team-center-news', 'OFFICIAL CLUB WEBSITE ↗');
+        website.type = 'button'; website.onclick = () => window.widget.openExternal(team.website);
+        identitySection.append(website);
+      }
+      body.append(identitySection);
+    }
 
     const scheduleSection = section('SCHEDULE');
     if (!schedule.length) {
@@ -3449,9 +3475,9 @@ async function openWatchPlayerWindow() {
     const back = el('button', 'back-btn', '‹  Scores');
     back.type = 'button'; back.onclick = closeTeamCenter;
     header.append(back, el('span', 'overlay-title', `${fallbackTeam.name || fallbackTeam.abbr || 'Team'} · ${league}`), el('span', 'header-spacer'));
-    overlay.lastChild.append(el('div', 'empty', 'Loading schedule, injuries, and team news…'));
+    overlay.lastChild.append(el('div', 'empty', 'Loading club profile, season performance, squad, fixtures, and news…'));
     try {
-      const res = await window.widget.fetchTeamCenter(league, teamId);
+      const res = await window.widget.fetchTeamCenter(league, teamId, fallbackTeam.competitionId);
       if (!res?.ok) throw new Error(res?.error || 'Team Center unavailable');
       renderTeamCenter(res.team || { ...fallbackTeam, id: teamId, league }, res);
     } catch (err) {
