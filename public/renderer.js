@@ -5454,7 +5454,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       shots.hidden = isSoccer || ['MLB', 'UFC'].includes(game.league);
     }
 
-    if (pbp) pbp.hidden = isSoccer;
+    if (pbp) {
+      pbp.hidden = false;
+      pbp.textContent = isSoccer ? 'Play-by-Play' : 'Play-by-Play';
+    }
     if (prob) prob.hidden = isSoccer || game.league === 'UFC';
     if (watch) watch.hidden = false;
 
@@ -6198,6 +6201,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   function pbpActionLabel(play, game) {
     const text = [play && play.type, play && play.text].filter(Boolean).join(' ').toLowerCase();
+    if (game && game.league === 'SOCCER') {
+      const kind = String(play && (play.soccerKind || play.kind) || '');
+      if (kind === 'own-goal' || /own goal/.test(text)) return 'OWN GOAL';
+      if (kind === 'penalty-goal' || /penalty.{0,20}(goal|scored)|penalty goal/.test(text)) return 'PENALTY GOAL';
+      if (kind === 'goal' || /\\bgoal\\b|scores?\\b/.test(text)) return 'GOAL';
+      if (kind === 'red-card' || /red card|second yellow/.test(text)) return 'RED CARD';
+      if (kind === 'yellow-card' || /yellow card/.test(text)) return 'YELLOW CARD';
+      if (kind === 'sub' || /substitution|substituted|comes on|replaced by/.test(text)) return 'SUBSTITUTION';
+      if (kind === 'var' || /\\bvar\\b|video assistant/.test(text)) return 'VAR REVIEW';
+      if (kind === 'offside' || /offside/.test(text)) return 'OFFSIDE';
+      if (kind === 'corner' || /corner/.test(text)) return 'CORNER';
+      if (kind === 'save' || /save|saved/.test(text)) return 'SAVE';
+      if (kind === 'shot' || /shot|attempt/.test(text)) return 'SHOT';
+      if (kind === 'foul' || /foul|free kick/.test(text)) return 'FOUL';
+      return 'MATCH EVENT';
+    }
     if ((play && play.touchdown) || /touchdown/.test(text)) return 'TOUCHDOWN';
     if ((play && play.turnover) || /intercept|fumble|turnover/.test(text)) return 'TURNOVER';
     if (/sack/.test(text)) return 'SACK';
@@ -6289,7 +6308,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       el('span', 'pbp-featured-eyebrow', isLatest && game.state === 'in' ? 'LATEST PLAY' : 'PLAY DETAIL'),
       el('strong', 'pbp-featured-action', pbpActionLabel(play, game))
     );
-    const time = [play.period ? periodLabel(play.period) : '', play.clock, teamAbbr].filter(Boolean).join(' · ');
+    const time = (game.league === 'SOCCER'
+      ? [play.clock, teamAbbr]
+      : [play.period ? periodLabel(play.period) : '', play.clock, teamAbbr])
+      .filter(Boolean).join(' · ');
     top.append(headingCopy, el('span', 'pbp-featured-time', time || 'PLAY LOG'));
     container.append(top);
     container.append(el('div', 'pbp-featured-description', play.text || play.type || 'Play description unavailable.'));
@@ -6303,21 +6325,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       container.append(el('div', 'pbp-featured-no-players', 'ESPN did not identify a player for this action.'));
     }
 
-    // NBA made field goals get an explicit assist line only when ESPN confirms
-    // an assister. "Unknown" is kept distinct from a verified unassisted shot.
-    if (game.league === 'NBA' && play.shooting && play.made) {
+    // NBA made field goals and Soccer goals get explicit attribution only
+    // when an assister is present in ESPN's event participants.
+    const isNbaMadeShot = game.league === 'NBA' && play.shooting && play.made;
+    const isSoccerGoal = game.league === 'SOCCER' && play.soccerKind === 'goal';
+    if (isNbaMadeShot || isSoccerGoal) {
       const assistLine = el('div', 'pbp-assist-line ' + (play.assistStatus || 'unknown'));
       if (Array.isArray(play.assistedBy) && play.assistedBy.length) {
-        assistLine.append(el('span', 'pbp-assist-label', 'ASSISTED BY'));
+        assistLine.append(el('span', 'pbp-assist-label', game.league === 'SOCCER' ? 'ASSIST' : 'ASSISTED BY'));
         const assistPlayers = el('div', 'pbp-assist-players');
         play.assistedBy.slice(0, 2).forEach((player) => {
           assistPlayers.append(createPbpPlayerCard(player, game, true));
         });
         assistLine.append(assistPlayers);
-      } else if (play.assistStatus === 'unassisted') {
+      } else if (isNbaMadeShot && play.assistStatus === 'unassisted') {
         assistLine.append(el('span', 'pbp-assist-label', 'UNASSISTED'));
       } else {
-        assistLine.append(el('span', 'pbp-assist-label muted', 'ASSIST NOT LISTED BY ESPN'));
+        assistLine.append(el('span', 'pbp-assist-label muted', game.league === 'SOCCER' ? 'ASSIST NOT LISTED BY ESPN' : 'ASSIST NOT LISTED BY ESPN'));
       }
       container.append(assistLine);
     }
@@ -6340,7 +6364,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     row.tabIndex = 0;
     row.setAttribute('aria-label', [play.clock, pbpActionLabel(play, game), play.text].filter(Boolean).join(' · '));
     const top = el('div', 'pbp-row-heading');
-    const period = play.period ? periodLabel(play.period) : (drive && drive.period ? periodLabel(drive.period) : '');
+    const period = game.league === 'SOCCER' ? '' : (play.period ? periodLabel(play.period) : (drive && drive.period ? periodLabel(drive.period) : ''));
     const meta = el('div', 'pbp-meta', [period, play.clock, play.teamAbbr || (drive && drive.teamAbbr) || ''].filter(Boolean).join(' · '));
     const tag = el('span', 'pbp-action-tag' + (play.scoring ? ' scoring' : '') + (play.turnover ? ' turnover' : ''), pbpActionLabel(play, game));
     top.append(meta, tag);
@@ -6352,6 +6376,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       participants.slice(0, 3).forEach((player) => playerStrip.append(createPbpPlayerCard(player, game, true)));
       if (participants.length > 3) playerStrip.append(el('span', 'pbp-more-players', '+' + (participants.length - 3)));
       row.append(playerStrip);
+    }
+    if (game.league === 'SOCCER' && play.soccerKind === 'goal' &&
+        Array.isArray(play.assistedBy) && play.assistedBy.length) {
+      const assistTag = el('div', 'pbp-row-assist');
+      assistTag.append(el('span', 'pbp-assist-label', 'ASSIST'));
+      play.assistedBy.slice(0, 1).forEach((player) => assistTag.append(createPbpPlayerCard(player, game, true)));
+      row.append(assistTag);
     }
     if (game.league === 'NBA' && play.shooting && play.made &&
         Array.isArray(play.assistedBy) && play.assistedBy.length) {
