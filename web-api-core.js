@@ -3160,17 +3160,42 @@ ipcMain.handle('team:center:fetch', async (_event, league, teamId, competitionId
       return { ok: false, error: "Invalid team selection." };
     }
 
-    const teams = await getEspnTeamDirectory(safeLeague);
-    const team = teams.find((candidate) => candidate.id === safeTeamId) || {
+    const safeCompetitionId = safeLeague === "SOCCER" && Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, competitionId)
+      ? competitionId : undefined;
+    const config = getLeagueConfig(safeLeague, safeCompetitionId);
+    const teams = await getEspnTeamDirectory(safeLeague, safeCompetitionId);
+    const directoryTeam = teams.find((candidate) => candidate.id === safeTeamId) || {
       id: safeTeamId, league: safeLeague, name: "Selected team", abbr: "", logo: ""
     };
 
-    const [scheduleResult, extrasResult, rosterResult, recordResult] = await Promise.allSettled([
-      getTeamScheduleGames({ ...team, competitionId: safeCompetitionId || team.competitionId }, ""),
-      loadTeamExtras(safeLeague, safeTeamId, team, safeCompetitionId),
+    const [detailResult, scheduleResult, extrasResult, rosterResult, recordResult] = await Promise.allSettled([
+      config && config.teams
+        ? fetchJson(`${config.teams}/${encodeURIComponent(safeTeamId)}?_t=${Date.now()}`)
+        : Promise.resolve(null),
+      getTeamScheduleGames({ ...directoryTeam, competitionId: safeCompetitionId || directoryTeam.competitionId }, ""),
+      loadTeamExtras(safeLeague, safeTeamId, directoryTeam, safeCompetitionId),
       loadTeamCenterRoster(safeLeague, safeTeamId, safeCompetitionId),
       loadTeamStandingRecord(safeLeague, safeTeamId, safeCompetitionId)
     ]);
+
+    const rawDetail = detailResult.status === "fulfilled" ? detailResult.value : null;
+    const rawTeam = rawDetail && (rawDetail.team || rawDetail.sports?.[0]?.leagues?.[0]?.teams?.[0]?.team || rawDetail);
+    const team = {
+      ...directoryTeam,
+      ...(rawTeam && typeof rawTeam === "object" ? {
+        name: rawTeam.displayName || rawTeam.fullName || rawTeam.name || directoryTeam.name,
+        fullName: rawTeam.displayName || rawTeam.fullName || directoryTeam.fullName,
+        location: rawTeam.location || directoryTeam.location || "",
+        country: rawTeam.country || rawTeam.address?.country || directoryTeam.country || "",
+        founded: rawTeam.founded || rawTeam.established || rawTeam.foundingYear || directoryTeam.founded || "",
+        venue: rawTeam.venue?.fullName || rawTeam.venue?.name || rawTeam.venueName || directoryTeam.venue || "",
+        capacity: rawTeam.venue?.capacity || rawTeam.venueCapacity || directoryTeam.capacity || "",
+        website: (Array.isArray(rawTeam.links) ? rawTeam.links.find((link) => /official|website/i.test(String(link.text || link.rel || "")))?.href : "") || rawTeam.website || directoryTeam.website || "",
+        color: rawTeam.color ? "#" + String(rawTeam.color).replace(/^#/, "") : directoryTeam.color
+      } : {}),
+      competitionId: safeCompetitionId || directoryTeam.competitionId,
+      competitionName: directoryTeam.competitionName || (safeCompetitionId && SOCCER_COMPETITIONS[safeCompetitionId]?.name) || ""
+    };
 
     const schedule = scheduleResult.status === "fulfilled"
       ? scheduleResult.value
