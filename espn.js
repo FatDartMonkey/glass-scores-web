@@ -502,15 +502,26 @@ function normalizePlay(p, teamsById, athletesById, league) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim();
   if (normalizedPlayText) {
+    const inferredMentions = [];
     for (const indexedPlayer of Object.values(athletesById || {})) {
       const candidateNames = [indexedPlayer.fullName, indexedPlayer.name]
         .filter((value) => typeof value === 'string' && value.trim().length >= 5);
-      const mentioned = candidateNames.some((value) => {
+      const mentionIndexes = candidateNames.map((value) => {
         const normalizedName = value.toLowerCase().normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-        return normalizedName && (' ' + normalizedPlayText + ' ').includes(' ' + normalizedName + ' ');
+        return normalizedName ? (' ' + normalizedPlayText + ' ').indexOf(' ' + normalizedName + ' ') : -1;
+      }).filter((index) => index >= 0);
+      if (!mentionIndexes.length || seenPlayers.has(String(indexedPlayer.id || ''))) continue;
+      inferredMentions.push({
+        player: indexedPlayer,
+        textIndex: Math.min(...mentionIndexes)
       });
-      if (!mentioned || seenPlayers.has(String(indexedPlayer.id || ''))) continue;
+    }
+    // Preserve the order players are named in the commentary. This matters
+    // for NBA shots where the first named player is normally the shooter.
+    inferredMentions.sort((a, b) => a.textIndex - b.textIndex);
+    for (const mention of inferredMentions) {
+      const indexedPlayer = mention.player;
       const inferred = normalizePlayParticipant({ athlete: indexedPlayer }, indexedPlayer.teamAbbr || teamAbbr, athletesById, league);
       if (!inferred) continue;
       seenPlayers.add(String(inferred.id || inferred.name).toLowerCase());
