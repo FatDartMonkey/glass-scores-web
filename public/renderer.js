@@ -4707,9 +4707,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const icon = el('span', 'soccer-event-icon', badgeIcon);
         const teamTag = el('span', 'soccer-event-team', ev.teamAbbr || '');
         const copy = el('div', 'soccer-event-copy');
-        copy.append(el('strong', 'soccer-event-player', ev.player));
+        copy.append(el('strong', 'soccer-event-player', ev.kind === 'sub' ? `ON: ${ev.playerOn || ev.player}` : ev.player));
         if (ev.secondaryPlayer) {
-          const subLabel = ev.kind === 'sub' ? `Off: ${ev.secondaryPlayer}` : `Assist: ${ev.secondaryPlayer}`;
+          const subLabel = ev.kind === 'sub' ? `OFF: ${ev.playerOff || ev.secondaryPlayer}` : `Assist: ${ev.secondaryPlayer}`;
           copy.append(el('span', 'soccer-event-sub', subLabel));
         } else if (ev.text && ev.text !== ev.player) {
           copy.append(el('span', 'soccer-event-sub', ev.text));
@@ -6449,12 +6449,24 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (participants.length > 3) playerStrip.append(el('span', 'pbp-more-players', '+' + (participants.length - 3)));
       row.append(playerStrip);
     }
-    if (game.league === 'SOCCER' && play.soccerKind === 'goal' &&
+    if (game.league === 'SOCCER' && play.soccerKind === 'sub' && play.substitution) {
+      const subLine = el('div', 'pbp-row-assist substitution-detail');
+      subLine.append(el('span', 'pbp-assist-label', 'ON'), el('strong', '', play.substitution.on || play.playerOn || play.shooterName || 'Player unavailable'));
+      subLine.append(el('span', 'pbp-assist-label', 'OFF'), el('strong', '', play.substitution.off || play.playerOff || play.secondaryPlayer || 'Player unavailable'));
+      row.append(subLine);
+    }
+    if (game.league === 'SOCCER' && ['goal','penalty-goal'].includes(play.soccerKind) &&
         Array.isArray(play.assistedBy) && play.assistedBy.length) {
       const assistTag = el('div', 'pbp-row-assist');
       assistTag.append(el('span', 'pbp-assist-label', 'ASSIST'));
       play.assistedBy.slice(0, 1).forEach((player) => assistTag.append(createPbpPlayerCard(player, game, true)));
       row.append(assistTag);
+    }
+    if (['NBA','CBB'].includes(game.league) && play.substitution && (play.substitution.on || play.substitution.off)) {
+      const subLine = el('div', 'pbp-row-assist substitution-detail');
+      if (play.substitution.on) subLine.append(el('span', 'pbp-assist-label', 'IN'), el('strong', '', play.substitution.on.fullName || play.substitution.on.name || String(play.substitution.on)));
+      if (play.substitution.off) subLine.append(el('span', 'pbp-assist-label', 'OUT'), el('strong', '', play.substitution.off.fullName || play.substitution.off.name || String(play.substitution.off)));
+      row.append(subLine);
     }
     if (game.league === 'NBA' && play.shooting && play.made &&
         Array.isArray(play.assistedBy) && play.assistedBy.length) {
