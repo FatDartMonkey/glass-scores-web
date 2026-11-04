@@ -53,7 +53,13 @@
       remoteController = new cast.framework.RemotePlayerController(remotePlayer);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
       castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
-      castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, updateCastControls);
+      castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
+        updateCastControls();
+        const state = event && event.sessionState;
+        if (state === cast.framework.SessionState.SESSION_STARTED || state === cast.framework.SessionState.SESSION_RESUMED) {
+          castSelectedSource();
+        }
+      });
       updateCastControls();
     } catch (error) { console.warn('Google Cast could not initialize:', error); }
   }
