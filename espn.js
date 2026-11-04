@@ -389,6 +389,9 @@ function buildAthleteIndex(json, league) {
     map[id] = {
       id,
       name: athlete.shortName || athlete.displayName || athlete.fullName || athlete.name || existing.name || 'Player',
+      fullName: athlete.fullName || athlete.displayName || athlete.shortName || athlete.name || existing.fullName || '',
+      position: participantDisplayText(athlete.position) || existing.position || '',
+      jersey: String(athlete.jersey || existing.jersey || ''),
       teamAbbr: teamAbbr || athlete.team && athlete.team.abbreviation || existing.teamAbbr || '',
       headshot: merged[0] || existing.headshot || '',
       headshotCandidates: merged
@@ -491,6 +494,29 @@ function normalizePlay(p, teamsById, athletesById, league) {
     seenPlayers.add(key);
     return true;
   });
+
+  // ESPN occasionally omits a participant object even when the play text
+  // explicitly names the player. Match full names against the game box score
+  // index so the player card can still be shown without guessing identities.
+  const normalizedPlayText = String(text || typeText).toLowerCase()
+    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+  if (normalizedPlayText) {
+    for (const indexedPlayer of Object.values(athletesById || {})) {
+      const candidateNames = [indexedPlayer.fullName, indexedPlayer.name]
+        .filter((value) => typeof value === 'string' && value.trim().length >= 5);
+      const mentioned = candidateNames.some((value) => {
+        const normalizedName = value.toLowerCase().normalize('NFD')
+          .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        return normalizedName && (' ' + normalizedPlayText + ' ').includes(' ' + normalizedName + ' ');
+      });
+      if (!mentioned || seenPlayers.has(String(indexedPlayer.id || ''))) continue;
+      const inferred = normalizePlayParticipant({ athlete: indexedPlayer }, indexedPlayer.teamAbbr || teamAbbr, athletesById, league);
+      if (!inferred) continue;
+      seenPlayers.add(String(inferred.id || inferred.name).toLowerCase());
+      uniquePlayers.push(inferred);
+    }
+  }
 
   // Preserve the legacy shooter fields used by the NBA shot chart.
   const primaryPlayer = uniquePlayers[0] || null;
