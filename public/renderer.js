@@ -7111,7 +7111,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const favoriteSports = makeGroup('Favorite sports & leagues', 'Choose leagues to show every matchup from them on your Home screen. You can also follow individual teams below.');
     const sportPickerLabel = el('div', 'settings-group-title favorite-sport-section-label', 'Favorite sports');
-    const sportPickerHint = el('p', 'settings-hint', 'Pick a whole sport to include its leagues on Home.');
+    const sportPickerHint = el('p', 'settings-hint', 'Select a sport to expand its leagues, then choose individual leagues or follow the entire sport.');
     const sportPickerGrid = el('div', 'fav-league-filters favorite-sport-grid');
     sportPickerGrid.id = 'favoriteSportGrid';
     favoriteSports.append(sportPickerLabel, sportPickerHint, sportPickerGrid);
