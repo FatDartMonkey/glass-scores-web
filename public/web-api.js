@@ -166,7 +166,7 @@
     searchPlayers: (query, league) => callApi('player:search', [query, league]),
     searchGames: (query) => callApi('game:search', [query]),
     searchTeams: (query) => callApi('team:search', [query]),
-    fetchTeamDirectory: (league) => callApi('teams:directory', [league]),
+    fetchTeamDirectory: (league, competitionId) => callApi('teams:directory', [league, competitionId]),
     searchTeamSchedule: (league, teamId, query) => callApi('team:schedule', [league, teamId, query]),
     fetchTeamCenter: (league, teamId) => callApi('team:center:fetch', [league, teamId]),
     openExternal: (rawUrl) => {
