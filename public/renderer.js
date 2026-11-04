@@ -6579,13 +6579,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const hasDrivePlays = allDrives.some((drive) => Array.isArray(drive.plays) && drive.plays.length);
     if (!hasDrivePlays && !allPlays.length) {
       const empty = el('div', 'empty');
+      const emptyMessage = isSoccerMatch
+        ? (game.state === 'in'
+          ? 'API-Football has not published match events for this fixture yet.'
+          : 'API-Football has no event log available for this fixture.')
+        : (game.state === 'in'
+          ? 'ESPN has not published a detailed event log for this match yet.'
+          : 'The event log will appear here when ESPN makes it available.');
       empty.append(
         el('strong', '', 'No play-by-play events supplied yet'),
-        document.createTextNode(game.league === 'SOCCER'
-          ? (game.state === 'in' ? 'API-Football has not published match events for this fixture yet.' : 'API-Football has no event log available for this fixture.')
-          : (isSoccerMatch
-          ? (game.state === 'in' ? 'API-Football has not published match events for this fixture yet.' : 'API-Football has no event log available for this fixture.')
-          : (game.state === 'in' ? 'ESPN has not published a detailed event log for this match yet.' : 'The event log will appear here when ESPN makes it available.'))
+        document.createTextNode(emptyMessage)
       );
       els.pbpBody.append(empty);
       return;
