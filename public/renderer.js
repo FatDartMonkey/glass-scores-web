@@ -9889,12 +9889,115 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     findNearestEventDate(1);
   });
 
-  els.dateDisplayBtn.addEventListener('click', () => {
-    if (typeof els.dateInput.showPicker === 'function') {
-      els.dateInput.showPicker();
-    } else {
-      els.dateInput.focus();
+  // Use an in-app calendar instead of the browser's native date picker.
+  // Android's native picker is owned by the operating system and cannot be
+  // themed consistently with the app's glass UI.
+  const customDatePicker = document.getElementById('customDatePicker');
+  const customDateGrid = document.getElementById('customDateGrid');
+  const customDateMonthLabel = document.getElementById('customDateMonthLabel');
+  const customDateSelectedValue = document.getElementById('customDateSelectedValue');
+  let customCalendarMonth = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), 1);
+  let customCalendarFocusDate = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), state.selectedDate.getDate());
+
+  function sameCalendarDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function formatCalendarDate(date) {
+    return date.toLocaleDateString([], { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+
+  function renderCustomDateCalendar() {
+    if (!customDatePicker || !customDateGrid) return;
+    customDateMonthLabel.textContent = customCalendarMonth.toLocaleDateString([], { month: 'long', year: 'numeric' });
+    customDateSelectedValue.textContent = formatCalendarDate(customCalendarFocusDate);
+    customDateGrid.replaceChildren();
+    const year = customCalendarMonth.getFullYear();
+    const month = customCalendarMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const previousMonthDays = new Date(year, month, 0).getDate();
+    const today = new Date();
+    const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+
+    for (let index = 0; index < totalCells; index += 1) {
+      const dayOffset = index - firstWeekday + 1;
+      let date;
+      let outside = false;
+      if (dayOffset < 1) {
+        date = new Date(year, month - 1, previousMonthDays + dayOffset, 12);
+        outside = true;
+      } else if (dayOffset > daysInMonth) {
+        date = new Date(year, month + 1, dayOffset - daysInMonth, 12);
+        outside = true;
+      } else {
+        date = new Date(year, month, dayOffset, 12);
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'custom-date-day';
+      button.textContent = String(date.getDate());
+      button.setAttribute('aria-label', formatCalendarDate(date));
+      button.setAttribute('aria-pressed', String(sameCalendarDay(date, customCalendarFocusDate)));
+      if (outside) button.classList.add('outside-month');
+      if (sameCalendarDay(date, customCalendarFocusDate)) button.classList.add('selected');
+      if (sameCalendarDay(date, today)) button.classList.add('today');
+      button.addEventListener('click', () => {
+        customCalendarFocusDate = date;
+        customCalendarMonth = new Date(date.getFullYear(), date.getMonth(), 1);
+        applyCustomCalendarDate();
+      });
+      customDateGrid.append(button);
     }
+  }
+
+  function openCustomDateCalendar() {
+    if (!customDatePicker) return;
+    customCalendarFocusDate = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), state.selectedDate.getDate(), 12);
+    customCalendarMonth = new Date(customCalendarFocusDate.getFullYear(), customCalendarFocusDate.getMonth(), 1);
+    renderCustomDateCalendar();
+    customDatePicker.hidden = false;
+    customDatePicker.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('custom-date-picker-open');
+    document.getElementById('customDatePrevMonth')?.focus();
+  }
+
+  function closeCustomDateCalendar() {
+    if (!customDatePicker) return;
+    customDatePicker.hidden = true;
+    customDatePicker.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('custom-date-picker-open');
+    els.dateDisplayBtn?.focus();
+  }
+
+  function applyCustomCalendarDate() {
+    state.selectedDate = new Date(customCalendarFocusDate.getFullYear(), customCalendarFocusDate.getMonth(), customCalendarFocusDate.getDate(), 12, 0, 0, 0);
+    cards.clear();
+    paintDateBar();
+    closeCustomDateCalendar();
+    if (!document.body.classList.contains('boxing-active')) refresh();
+  }
+
+  els.dateDisplayBtn.addEventListener('click', openCustomDateCalendar);
+  document.getElementById('customDatePrevMonth')?.addEventListener('click', () => {
+    customCalendarMonth = new Date(customCalendarMonth.getFullYear(), customCalendarMonth.getMonth() - 1, 1);
+    renderCustomDateCalendar();
+  });
+  document.getElementById('customDateNextMonth')?.addEventListener('click', () => {
+    customCalendarMonth = new Date(customCalendarMonth.getFullYear(), customCalendarMonth.getMonth() + 1, 1);
+    renderCustomDateCalendar();
+  });
+  document.getElementById('customDateToday')?.addEventListener('click', () => {
+    customCalendarFocusDate = new Date();
+    customCalendarFocusDate.setHours(12, 0, 0, 0);
+    customCalendarMonth = new Date(customCalendarFocusDate.getFullYear(), customCalendarFocusDate.getMonth(), 1);
+    applyCustomCalendarDate();
+  });
+  customDatePicker?.querySelectorAll('[data-calendar-close]').forEach((button) => {
+    button.addEventListener('click', closeCustomDateCalendar);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && customDatePicker && !customDatePicker.hidden) closeCustomDateCalendar();
   });
   els.dateInput.addEventListener('change', (e) => {
     if (!e.target.value) return;
