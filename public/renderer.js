@@ -3139,6 +3139,8 @@ async function openWatchPlayerWindow() {
       ];
       if (record.rank !== null && record.rank !== undefined) recordItems.push({ label: 'POSITION', value: '#' + record.rank });
       if (record.points !== null && record.points !== undefined && String(record.points) !== '') recordItems.push({ label: 'POINTS', value: record.points });
+      if (record.pointsFor !== null && record.pointsFor !== undefined && String(record.pointsFor) !== '') recordItems.push({ label: 'GOALS FOR', value: record.pointsFor });
+      if (record.pointsAgainst !== null && record.pointsAgainst !== undefined && String(record.pointsAgainst) !== '') recordItems.push({ label: 'GOALS AGAINST', value: record.pointsAgainst });
       if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') recordItems.push({ label: 'GOAL DIFF.', value: record.goalDifference });
       if (record.streak) recordItems.push({ label: 'FORM / STREAK', value: record.streak });
 
@@ -3229,7 +3231,9 @@ async function openWatchPlayerWindow() {
       header.append(
         el('th', '', 'PLAYER'),
         el('th', '', 'POSITION'),
-        el('th', '', 'GP')
+        el('th', '', 'APP'),
+        el('th', '', 'G'),
+        el('th', '', 'A')
       );
 
       thead.append(header);
@@ -3321,8 +3325,12 @@ async function openWatchPlayerWindow() {
           }
         }
 
+        const goals = typeof getRosterSeasonValue === 'function' ? getRosterSeasonValue(player, ['G', 'GOALS', 'TOTALGOALS']) : '?';
+        const assists = typeof getRosterSeasonValue === 'function' ? getRosterSeasonValue(player, ['A', 'AST', 'ASSISTS', 'TOTALASSISTS']) : '?';
         row.append(
-          el('td', 'team-center-roster-gp', gamesPlayed)
+          el('td', 'team-center-roster-gp', gamesPlayed),
+          el('td', 'team-center-roster-gp', goals),
+          el('td', 'team-center-roster-gp', assists)
         );
 
         if (player.id) {
