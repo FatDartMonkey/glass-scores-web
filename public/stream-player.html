@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org; style-src 'self' 'unsafe-inline'; media-src 'self' https: blob: http:; connect-src 'self' https: wss: blob: data: http:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org https://www.gstatic.com https://www.google.com; style-src 'self' 'unsafe-inline'; media-src 'self' https: blob: http:; connect-src 'self' https: wss: blob: data: http:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
   <title>Glass Scores Live Player</title>
   <style>
     :root { color-scheme: dark; font-family: Segoe UI, Inter, Arial, sans-serif; }
@@ -15,6 +15,7 @@
     .brand strong { font-size: 13px; letter-spacing: .02em; }
     .brand span { color: #a8b1c1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .controls { display: flex; align-items: center; gap: 8px; }
+    google-cast-launcher { width: 36px; height: 36px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; flex: 0 0 auto; }
     select, button { min-height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: #1b2230; color: #f5f7fb; padding: 0 10px; font: inherit; font-size: 12px; }
     select { max-width: min(34vw, 260px); }
     button { cursor: pointer; font-weight: 700; }
@@ -45,6 +46,9 @@
       <select id="sourceSelect" aria-label="Stream source" disabled>
         <option>Loading sources…</option>
       </select>
+      <google-cast-launcher id="castButton" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+      <button id="remotePlayPause" type="button" hidden>Pause TV</button>
+      <button id="castStop" type="button" hidden>Disconnect</button>
       <button id="returnToScores" type="button">Back to Scores</button>
 
 
@@ -54,6 +58,8 @@
     <video id="playerVideo" controls autoplay playsinline></video>
     <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing live stream…</div>
   </main>
+  <script src="/cast-bootstrap.js"></script>
+  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
