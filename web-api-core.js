@@ -3137,7 +3137,7 @@ async function loadTeamStandingRecord(league, teamId, competitionId) {
 
     if (wins === null || losses === null) return null;
 
-    const gamesPlayed = wins + losses + (ties || 0);
+    const gamesPlayed = parseCount(found.played) ?? (wins + losses + (ties || 0));
     const display = safeLeague === "SOCCER"
       ? wins + "-" + (ties || 0) + "-" + losses
       : wins + "-" + losses + ((ties || 0) > 0 ? "-" + ties : "");
