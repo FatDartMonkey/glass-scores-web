@@ -1721,6 +1721,54 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   }
 });
 
+// Warm a rolling window of schedule snapshots in the shared server cache.
+// This runs in the background so app startup never waits for the whole window.
+const scoreboardWarmJobs = new Map();
+ipcMain.handle('scores:warm-range', async (_event, requestedLeagues, soccerCompetitionId, pastDays, futureDays) => {
+  const leagues = [...new Set((Array.isArray(requestedLeagues) ? requestedLeagues : [])
+    .map((value) => String(value || '').toUpperCase())
+    .filter((value) => SCORE_LEAGUES.includes(value)))];
+  if (!leagues.length) return { ok: true, scheduled: 0 };
+  const past = Math.max(0, Math.min(3, Number(pastDays) || 2));
+  const future = Math.max(1, Math.min(21, Number(futureDays) || 14));
+  const competition = Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, soccerCompetitionId)
+    ? soccerCompetitionId : DEFAULT_SOCCER_COMPETITION;
+  const dates = [];
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  for (let offset = -past; offset <= future; offset++) {
+    const date = new Date(today);
+    date.setDate(date.getDate() + offset);
+    dates.push(`${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`);
+  }
+  const jobs = [];
+  for (const league of leagues) {
+    for (const date of dates) {
+      const comp = league === 'SOCCER' ? competition : undefined;
+      const key = `${league}:${date}:${league === 'SOCCER' ? competition : ''}`;
+      if (scoreboardCache.has(key) || scoreboardWarmJobs.has(key)) continue;
+      jobs.push({ key, league, date, comp });
+    }
+  }
+  // Queue at a low concurrency to avoid stampeding ESPN during simultaneous
+  // launches. A per-key lock prevents multiple users warming the same snapshot.
+  for (const job of jobs) scoreboardWarmJobs.set(job.key, true);
+  const runWarmQueue = async () => {
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(4, jobs.length) }, async () => {
+      while (cursor < jobs.length) {
+        const job = jobs[cursor++];
+        try { await loadLeague(job.league, job.date, job.comp); }
+        catch (error) { console.warn(`Schedule warm failed for ${job.key}:`, error && error.message || error); }
+        finally { scoreboardWarmJobs.delete(job.key); }
+      }
+    });
+    await Promise.all(workers);
+  };
+  if (jobs.length) void runWarmQueue();
+  return { ok: true, scheduled: jobs.length, dates: dates.length, leagues: leagues.length };
+});
+
 ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitionId, knownGameIds) => {
   const key = String(league || '').toUpperCase();
   const date = String(dateStr || '');
