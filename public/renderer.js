@@ -244,7 +244,8 @@
 
   const cards = new Map();
   const scoreboardClientCache = new Map();
-  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 5 * 1000;
+  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 60 * 1000;
+  const SCOREBOARD_CLIENT_CACHE_MAX = 240;
   let scoreboardRequestSequence = 0;
   let customCalendarRequestSequence = 0;
   let customCalendarDateKeys = new Set();
@@ -9831,7 +9832,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS
     });
 
-    if (scoreboardClientCache.size > 100) {
+    if (scoreboardClientCache.size > SCOREBOARD_CLIENT_CACHE_MAX) {
       for (const [cacheKey, entry] of scoreboardClientCache) {
         if (entry.expiresAt <= Date.now() && !entry.promise) scoreboardClientCache.delete(cacheKey);
       }
@@ -9844,16 +9845,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const month = Number(dateParam.slice(4, 6));
     const day = Number(dateParam.slice(6, 8));
     if (!year || !month || !day) return;
-
-    [-1, 1].forEach((offset) => {
+    // Keep a rolling local-device window warm: nearby back/forward navigation
+    // should render from cache rather than waiting on ESPN.
+    for (let offset = -2; offset <= 14; offset++) {
+      if (offset === 0) continue;
       const date = new Date(year, month - 1, day + offset, 12, 0, 0, 0);
       const nextDate = toEspnDateLocal(date);
       const key = scoreboardClientCacheKey(league, nextDate);
       const existing = scoreboardClientCache.get(key);
-      if (existing && existing.expiresAt > Date.now()) return;
+      if (existing && (existing.promise || existing.expiresAt > Date.now())) continue;
       void fetchLeagueScoresCached(league, nextDate).catch(() => {});
-    });
+    }
   }
+
 
   async function refresh() {
     const requestId = ++scoreboardRequestSequence;
@@ -10544,6 +10548,15 @@ document.addEventListener(
       openFavoriteOnboarding();
     }
     refresh();
+    // Warm shared server schedules without delaying the first visible scoreboard.
+    const warmLeagues = state.tab === 'FAV'
+      ? [...new Set((state.settings.favorites || []).map((value) => String(value).split(':')[0].toUpperCase()).filter((league) => SCORE_LEAGUES.includes(league)))]
+      : state.tab === 'LIVE' ? SCORE_LEAGUES.slice()
+      : SCORE_LEAGUES.includes(state.tab) ? [state.tab] : SCORE_LEAGUES.slice();
+    if (typeof window.widget.warmScoreboardRange === 'function') {
+      window.widget.warmScoreboardRange(warmLeagues, state.soccerCompetition, 2, 14)
+        .catch((error) => console.warn('Background schedule warm-up failed:', error));
+    }
   }
 
   init();
