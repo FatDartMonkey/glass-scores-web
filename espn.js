@@ -95,6 +95,14 @@ function teamLogoCandidates(team, league) {
 function normalizeTeam(c, league) {
   const team = (c && c.team) || {};
   const score = Number(c && c.score);
+  // Distinguish a real logo URL supplied by ESPN from the NCAA ID-derived
+  // CDN guesses below. Some nonexistent NCAA assets return a placeholder
+  // image with HTTP 200, which incorrectly prevents the browser fallback.
+  const suppliedLogoValues = [
+    ...(Array.isArray(team.logos) ? team.logos : []),
+    team.logo, team.alternateLogo, team.logoDark, team.logoLight
+  ];
+  const hasExplicitLogo = suppliedLogoValues.some((value) => !!normalizeLogoUrl(value));
   const logos = teamLogoCandidates(team, league);
   return {
     id: String(team.id || ''),
@@ -104,6 +112,7 @@ function normalizeTeam(c, league) {
     color: team.color ? '#' + team.color : '#3b82f6',
     logo: logos[0] || '',
     logoCandidates: logos,
+    hasExplicitLogo,
     score: Number.isFinite(score) ? score : 0,
     winner: !!(c && c.winner),
     record: (c && c.records && c.records[0] && c.records[0].summary) || '',
