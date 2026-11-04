@@ -1292,6 +1292,14 @@
     // than trusting a generic placeholder image that loads successfully.
     const isCollegeLeague = league === 'CBB' || league === 'CFB';
     const missingCollegeLogo = isCollegeLeague && team.hasExplicitLogo === false;
+    // College abbreviations are often especially terse (or missing entirely).
+    // Always render ESPN's full school name in CBB/CFB cards; logo availability
+    // must never decide whether the user can read which school is playing.
+    const collegeDisplayName = String(
+      team.fullName || team.name || team.shortName || team.abbr || 'College team'
+    ).trim();
+    const displayTeamLabel = isCollegeLeague ? collegeDisplayName : team.abbr;
+    row.root.classList.toggle('team-college-row', isCollegeLeague);
     row.root.dataset.teamId = team.id || '';
     row.root.dataset.teamLeague = league || '';
     row.root.dataset.teamName = team.name || team.abbr || '';
@@ -1316,11 +1324,11 @@
       if (useFullName) {
         row.logoFrame.style.setProperty('display', 'none', 'important');
         row.abbr.hidden = false;
-        row.abbr.textContent = String(team.fullName || team.name || team.shortName || team.abbr || 'Team');
+        row.abbr.textContent = displayTeamLabel;
       } else {
         row.logoFrame.style.removeProperty('display');
         row.abbr.hidden = false;
-        row.abbr.textContent = team.abbr;
+        row.abbr.textContent = displayTeamLabel;
       }
     });
     // applyTeamLogo may see an already-loaded cached placeholder and skip
@@ -1334,7 +1342,7 @@
       row.root.classList.remove('team-no-logo');
       row.logoFrame.style.removeProperty('display');
       row.abbr.hidden = false;
-      row.abbr.textContent = team.abbr;
+      row.abbr.textContent = displayTeamLabel;
     }
     row.record.textContent = team.record ? '(' + team.record + ')' : '';
     row.score.textContent = league === 'UFC'
