@@ -278,49 +278,49 @@
   function applyTeamLogo(img, fallback, team, league, onFallback) {
     const candidates = teamLogoUrls(team, league);
     const signature = candidates.join('|');
-    if (img.dataset.logoSignature === signature) return;
+
+    const showFallback = () => {
+      // Inline !important deliberately outranks the legacy mobile/PWA rules
+      // that previously forced failed images back to display:block.
+      img.dataset.logoFailed = '1';
+      img.style.setProperty('display', 'none', 'important');
+      if (fallback) fallback.hidden = true;
+      if (typeof onFallback === 'function') onFallback(true);
+    };
+    const showLogo = () => {
+      delete img.dataset.logoFailed;
+      img.style.removeProperty('display');
+      if (fallback) fallback.hidden = true;
+      if (typeof onFallback === 'function') onFallback(false);
+    };
+
+    if (img.dataset.logoSignature === signature) {
+      if (img.dataset.logoFailed === '1') showFallback();
+      return;
+    }
+
     img.dataset.logoSignature = signature;
     img.alt = '';
     img.referrerPolicy = 'strict-origin-when-cross-origin';
     let index = -1;
-    const showFallback = () => {
-      img.style.display = 'none';
-      const frame = img.parentElement;
-      if (frame) frame.classList.add('team-logo-text-fallback');
-      if (fallback) {
-        fallback.hidden = false;
-        fallback.textContent = String(team && (
-          team.shortName || team.name || team.fullName ||
-          team.abbr || team.abbreviation
-        ) || 'Team');
-        fallback.title = fallback.textContent;
-      }
-      if (typeof onFallback === 'function') onFallback(true);
-    };
+
     img.onerror = () => {
       index += 1;
       if (index < candidates.length) {
-        img.style.display = '';
+        img.style.removeProperty('display');
         img.src = candidates[index];
       } else {
         showFallback();
       }
     };
-    img.onload = () => {
-      img.style.display = '';
-      const frame = img.parentElement;
-      if (frame) frame.classList.remove('team-logo-text-fallback');
-      if (fallback) fallback.hidden = true;
-      if (typeof onFallback === 'function') onFallback(false);
-    };
+    img.onload = () => showLogo();
+
     if (!candidates.length) {
       showFallback();
       return;
     }
-    if (fallback) fallback.hidden = true;
-    if (img.parentElement) img.parentElement.classList.remove('team-logo-text-fallback');
-    if (typeof onFallback === 'function') onFallback(false);
-    img.style.display = '';
+
+    showLogo();
     index = 0;
     img.src = candidates[index];
   }
@@ -1306,9 +1306,28 @@
     };
 
     applyTeamLogo(row.logo, row.logoFallback, team, league, (usingTextFallback) => {
-      row.abbr.hidden = usingTextFallback;
+      row.root.classList.toggle('team-no-logo', usingTextFallback);
+      if (usingTextFallback) {
+        row.logoFrame.style.setProperty('display', 'none', 'important');
+        row.abbr.hidden = false;
+        row.abbr.textContent = String(team.fullName || team.name || team.shortName || team.abbr || 'Team');
+      } else {
+        row.logoFrame.style.removeProperty('display');
+        row.abbr.hidden = false;
+        row.abbr.textContent = team.abbr;
+      }
     });
-    row.abbr.textContent = team.abbr;
+    if (row.logo.dataset.logoFailed === '1') {
+      row.root.classList.add('team-no-logo');
+      row.logoFrame.style.setProperty('display', 'none', 'important');
+      row.abbr.hidden = false;
+      row.abbr.textContent = String(team.fullName || team.name || team.shortName || team.abbr || 'Team');
+    } else {
+      row.root.classList.remove('team-no-logo');
+      row.logoFrame.style.removeProperty('display');
+      row.abbr.hidden = false;
+      row.abbr.textContent = team.abbr;
+    }
     row.record.textContent = team.record ? '(' + team.record + ')' : '';
     row.score.textContent = league === 'UFC'
       ? (game && game.state === 'post' ? (team.winner ? 'WIN' : 'LOSS') : '')
