@@ -13249,3 +13249,32 @@ html.pwa-installed body {
 .favorite-sport-section-label{margin:9px 0 4px;font-size:10px;letter-spacing:.04em;text-transform:uppercase;opacity:.8}
 .favorite-sport-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .favorite-sport-pill{min-height:34px;white-space:normal}
+
+
+/* Sport-first individual league selector in Favorites / first-launch setup */
+.favorite-league-sport-select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  margin: 8px 0 10px;
+  padding: 8px 36px 8px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--pill-track);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+}
+.favorite-league-sport-select option { color: #171a20; background: #fff; }
+#favoriteLeagueGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 0;
+}
+#favoriteLeagueGrid .fav-league-pill {
+  min-width: 0;
+  min-height: 36px;
+  white-space: normal;
+}
