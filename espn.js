@@ -44,9 +44,6 @@ function teamLogoCandidates(team, league) {
     if (url && !candidates.includes(url)) candidates.push(url);
   };
 
-  // ESPN can expose several logo variants for one school. The standalone
-  // team.logo field is not consistently the best one, so prefer the explicit
-  // default/full entries from logos[] before trying legacy fields.
   const logos = Array.isArray(team.logos) ? team.logos.slice() : [];
   const relValues = (logo) => {
     const rel = logo && logo.rel;
@@ -61,18 +58,27 @@ function teamLogoCandidates(team, league) {
     return 4;
   };
   logos.sort((a, b) => logoRank(a) - logoRank(b));
-  for (const logo of logos) add(logo);
 
-  // Keep alternate ESPN fields as fallbacks, not as first choice: some
-  // scoreboard payloads return a placeholder/legacy image in team.logo.
+  const abbr = String(team.abbreviation || team.abbr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const id = String(team.id || '').replace(/[^0-9]/g, '');
+  const sport = String(league || '').toUpperCase();
+
+  // NCAA's ID-based CDN path is the most consistent source across the
+  // thousands of college programs. ESPN's event payload sometimes supplies
+  // alternate/wordmark URLs that render poorly or resolve to placeholder art.
+  // Try the canonical square school mark first, then its JPG variant, and
+  // only then the event's supplied logo variants.
+  if ((sport === 'CBB' || sport === 'CFB') && id) {
+    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.png`);
+    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.jpg`);
+  }
+
+  for (const logo of logos) add(logo);
   add(team.logo);
   add(team.alternateLogo);
   add(team.logoDark);
   add(team.logoLight);
 
-  const abbr = String(team.abbreviation || team.abbr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const id = String(team.id || '').replace(/[^0-9]/g, '');
-  const sport = String(league || '').toUpperCase();
   if (sport === 'NBA' && abbr) {
     add(`https://a.espncdn.com/i/teamlogos/nba/500/${abbr}.png`);
     add(`https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/${abbr}.png`);
@@ -82,9 +88,6 @@ function teamLogoCandidates(team, league) {
   } else if (sport === 'MLB' && abbr) {
     add(`https://a.espncdn.com/i/teamlogos/mlb/500/scoreboard/${abbr}.png`);
     add(`https://a.espncdn.com/i/teamlogos/mlb/500/${abbr}.png`);
-  } else if ((sport === 'CBB' || sport === 'CFB') && id) {
-    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.png`);
-    add(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.jpg`);
   }
   return candidates;
 }
