@@ -613,12 +613,19 @@
         instance.on(HlsLib.Events.MANIFEST_PARSED, () => {
           if (hls !== instance) return;
           showStatus('Playlist loaded. Waiting for video segments…');
-          video.play().then(() => {
-            if (hls === instance && !playbackStarted) armPlaybackStartupWatchdog(instance);
-          }).catch((error) => {
+          // Arm before calling play(): the play() promise may remain pending
+          // indefinitely while the browser is stuck waiting for the first frame.
+          armPlaybackStartupWatchdog(instance);
+          video.play().catch((error) => {
             if (hls !== instance) return;
-            showStatus('Stream is ready. Press Play to begin playback.');
-            console.info('[stream-player] Browser requires a manual Play action:', String(error?.message || error));
+            if (error && error.name === 'NotAllowedError') {
+              window.clearTimeout(playbackStartupTimer);
+              playbackStartupTimer = null;
+              showStatus('Stream is ready. Press Play to begin playback.');
+              console.info('[stream-player] Browser requires a manual Play action:', String(error.message || error));
+              return;
+            }
+            showStatus('The playlist loaded, but playback has not started yet. Checking the stream connection…');
           });
         });
 
