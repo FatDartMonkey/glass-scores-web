@@ -373,3 +373,43 @@
   #statsDrawer .stats-team-tabs { padding: 5px 8px 3px !important; }
   #statsDrawer .stats-hero { padding: 7px 9px !important; }
 }
+
+/* FULL SCHOOL / TEAM NAMES ON SCORE CARDS
+   The generic "#list .card .team .abbr" rule above forces nowrap + ellipsis and
+   carries ID specificity, so the class-only full-name rules in styles.css could
+   never override it. It also leaves a logo-less row's name stuck in the narrow
+   logo column (rendering as "B..."). These selectors are intentionally more
+   specific so college rows and logo-less rows always show the whole name. */
+#list .card .team.team-no-logo:not(.fighter-row) {
+  grid-template-columns: 18px minmax(0, 1fr) auto auto !important;
+}
+
+#list .card .team.team-no-logo:not(.fighter-row) > .card-team-logo-frame {
+  display: none !important;
+}
+
+#list .card .team.team-college-row:not(.fighter-row),
+#list .card .team.team-no-logo:not(.fighter-row) {
+  height: auto !important;
+  min-height: 34px !important;
+  align-items: center !important;
+}
+
+#list .card .team.team-college-row:not(.fighter-row) > .abbr,
+#list .card .team.team-no-logo:not(.fighter-row) > .abbr {
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+  line-height: 1.2 !important;
+}
+
+@media (max-width: 520px) {
+  #list .card .team.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 16px minmax(0, 1fr) auto auto !important;
+  }
+}
