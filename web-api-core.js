@@ -2775,7 +2775,15 @@ async function loadTeamScheduleSeason(league, teamId, season, competitionId) {
   const url = `${config.teams}/${encodeURIComponent(teamId)}/schedule?season=${encodeURIComponent(season)}&_t=${Date.now()}`;
   const promise = fetchJson(url).then((json) => {
     const events = extractScheduleEventArray(json);
-    return normalizeScoreboard({ events }, league);
+    const games = normalizeScoreboard({ events }, league);
+    if (league === 'SOCCER') {
+      const competition = SOCCER_COMPETITIONS[config.leagueSlug];
+      for (const game of games) {
+        game.competitionId = config.leagueSlug;
+        game.competitionName = competition ? competition.name : 'Soccer';
+      }
+    }
+    return games;
   });
   teamScheduleCache.set(key, { promise, expiresAt: Date.now() + TEAM_SCHEDULE_TTL_MS });
   try {
