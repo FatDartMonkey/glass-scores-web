@@ -944,8 +944,9 @@ async function enrichBasketballRosterWithSeasonStats(league, roster) {
   return roster;
 }
 
-async function loadRoster(league, teamId) {
-  const base = ENDPOINTS[league] && ENDPOINTS[league].teams;
+async function loadRoster(league, teamId, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
+  const base = config && config.teams;
   if (!base) throw new Error('Unknown league: ' + league);
   const url = `${base}/${encodeURIComponent(teamId)}/roster`;
   const json = await fetchJson(url);
@@ -2761,10 +2762,10 @@ function extractScheduleEventArray(json) {
   return [];
 }
 
-async function loadTeamScheduleSeason(league, teamId, season) {
-  const config = ENDPOINTS[league];
+async function loadTeamScheduleSeason(league, teamId, season, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
   if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) return [];
-  const key = `${league}:${teamId}:${season}`;
+  const key = `${league}:${competitionId || ''}:${teamId}:${season}`;
   const cached = teamScheduleCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
@@ -2785,7 +2786,7 @@ async function loadTeamScheduleSeason(league, teamId, season) {
 async function getTeamScheduleGames(team, query = '') {
   if (!team || !ENDPOINTS[team.league]) return [];
   const seasons = scheduleSeasonsForSearch(team.league, query);
-  const results = await Promise.allSettled(seasons.map((season) => loadTeamScheduleSeason(team.league, team.id, season)));
+  const results = await Promise.allSettled(seasons.map((season) => loadTeamScheduleSeason(team.league, team.id, season, team.competitionId)));
   const seen = new Set();
   const games = [];
   for (const result of results) {
@@ -2987,7 +2988,9 @@ ipcMain.handle('team:schedule', async (_event, league, teamId, query) => {
     if (!ENDPOINTS[safeLeague] || !/^[a-zA-Z0-9_-]{1,24}$/.test(safeTeamId)) {
       return { ok: false, error: 'Invalid team selection.', results: [] };
     }
-    const teams = await getEspnTeamDirectory(safeLeague);
+    const safeCompetitionId = safeLeague === 'SOCCER' && Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, competitionId)
+      ? competitionId : undefined;
+    const teams = await getEspnTeamDirectory(safeLeague, safeCompetitionId);
     const team = teams.find((candidate) => candidate.id === safeTeamId) || {
       id: safeTeamId, league: safeLeague, name: 'Selected team', abbr: '', logo: ''
     };
@@ -3030,8 +3033,8 @@ function filterInjuriesForTeam(raw, team) {
   return { ...raw, injuries: filtered };
 }
 
-async function loadTeamExtras(league, teamId, selectedTeam) {
-  const config = ENDPOINTS[league];
+async function loadTeamExtras(league, teamId, selectedTeam, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
   if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) throw new Error('Invalid team selection.');
   const base = `${config.teams}/${encodeURIComponent(teamId)}`;
   const [teamInjuries, leagueInjuries, news] = await Promise.allSettled([
@@ -3065,9 +3068,9 @@ async function loadTeamExtras(league, teamId, selectedTeam) {
 
 
 // Loads a full team roster and adds current-season games played.
-async function loadTeamCenterRoster(league, teamId) {
+async function loadTeamCenterRoster(league, teamId, competitionId) {
   const safeLeague = String(league || "").toUpperCase();
-  const roster = await loadRoster(safeLeague, teamId);
+  const roster = await loadRoster(safeLeague, teamId, competitionId);
 
   if (!Array.isArray(roster) || !roster.length) return [];
 
@@ -3093,10 +3096,10 @@ async function loadTeamCenterRoster(league, teamId) {
 }
 
 // Find the selected team record in ESPN standings.
-async function loadTeamStandingRecord(league, teamId) {
+async function loadTeamStandingRecord(league, teamId, competitionId) {
   try {
     const safeLeague = String(league || "").toUpperCase();
-    const standings = await loadStandings(safeLeague, false);
+    const standings = await loadStandings(safeLeague, false, competitionId);
     const groups = Array.isArray(standings && standings.groups)
       ? standings.groups
       : [];
@@ -3134,6 +3137,12 @@ async function loadTeamStandingRecord(league, teamId) {
       ties: ties || 0,
       gamesPlayed,
       pct: String(found.pct || ""),
+      points: found.points ?? null,
+      pointsFor: found.pointsFor ?? null,
+      pointsAgainst: found.pointsAgainst ?? null,
+      goalDifference: found.diff ?? null,
+      rank: found.rank ?? null,
+      streak: found.streak || '',
       display,
       source: "ESPN standings"
     };
@@ -3142,7 +3151,7 @@ async function loadTeamStandingRecord(league, teamId) {
   }
 }
 
-ipcMain.handle('team:center:fetch', async (_event, league, teamId) => {
+ipcMain.handle('team:center:fetch', async (_event, league, teamId, competitionId) => {
   try {
     const safeLeague = String(league || "").toUpperCase();
     const safeTeamId = String(teamId || "");
@@ -3157,10 +3166,10 @@ ipcMain.handle('team:center:fetch', async (_event, league, teamId) => {
     };
 
     const [scheduleResult, extrasResult, rosterResult, recordResult] = await Promise.allSettled([
-      getTeamScheduleGames(team, ""),
-      loadTeamExtras(safeLeague, safeTeamId, team),
-      loadTeamCenterRoster(safeLeague, safeTeamId),
-      loadTeamStandingRecord(safeLeague, safeTeamId)
+      getTeamScheduleGames({ ...team, competitionId: safeCompetitionId || team.competitionId }, ""),
+      loadTeamExtras(safeLeague, safeTeamId, team, safeCompetitionId),
+      loadTeamCenterRoster(safeLeague, safeTeamId, safeCompetitionId),
+      loadTeamStandingRecord(safeLeague, safeTeamId, safeCompetitionId)
     ]);
 
     const schedule = scheduleResult.status === "fulfilled"
