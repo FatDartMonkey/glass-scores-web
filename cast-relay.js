@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
+const http = require('node:http');
 const https = require('node:https');
 const net = require('node:net');
 
@@ -72,7 +73,8 @@ function createCastRelay(options = {}) {
       if (!stream || typeof stream !== 'object') return stream;
       let target;
       try { target = new URL(String(stream.url || '')); } catch (_) { return stream; }
-      if (target.protocol !== 'https:' || target.username || target.password) return stream;
+      if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password) return stream;
+      if (target.port && target.port !== (target.protocol === 'https:' ? '443' : '80')) return stream;
       target.hash = '';
 
       const sourceId = crypto.randomBytes(18).toString('hex');
@@ -150,9 +152,9 @@ function createCastRelay(options = {}) {
     try { target = new URL(String(rawUrl || '')); }
     catch (_) { throw new Error('The upstream media URL is invalid.'); }
 
-    if (target.protocol !== 'https:' || target.username || target.password ||
-        (target.port && target.port !== '443') || !target.hostname) {
-      throw new Error('The cast relay only accepts public HTTPS media URLs on port 443.');
+    if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password ||
+        (target.port && target.port !== (target.protocol === 'https:' ? '443' : '80')) || !target.hostname) {
+      throw new Error('The cast relay only accepts public HTTP/HTTPS media URLs on their standard ports.');
     }
 
     const host = target.hostname.replace(/^\[|\]$/g, '');
@@ -177,8 +179,9 @@ function createCastRelay(options = {}) {
     let target;
     try { target = new URL(String(rawUrl || '')); }
     catch (_) { throw new Error('The HLS playlist contains an invalid resource URL.'); }
-    if (target.protocol !== 'https:' || target.username || target.password) {
-      throw new Error('The HLS playlist references a non-HTTPS or credential-bearing resource.');
+    if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password ||
+        (target.port && target.port !== (target.protocol === 'https:' ? '443' : '80'))) {
+      throw new Error('The HLS playlist references a non-web or credential-bearing resource.');
     }
     target.hash = '';
     const key = target.toString();
@@ -199,6 +202,11 @@ function createCastRelay(options = {}) {
     const checked = await validatePublicTarget(rawUrl);
     const target = checked.target;
     const headers = { ...baseHeaders };
+    if (target.protocol !== 'https:') {
+      for (const key of Object.keys(headers)) {
+        if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete headers[key];
+      }
+    }
     if (trustedOrigin && target.origin !== trustedOrigin) {
       for (const key of Object.keys(headers)) {
         if (/^(authorization|cookie|proxy-authorization)$/i.test(key)) delete headers[key];
@@ -214,14 +222,15 @@ function createCastRelay(options = {}) {
     if (clientRequest.headers['if-range']) headers['if-range'] = clientRequest.headers['if-range'];
 
     const outcome = await new Promise((resolve, reject) => {
-      const request = https.request({
-        protocol: 'https:',
+      const transport = target.protocol === 'https:' ? https : http;
+      const request = transport.request({
+        protocol: target.protocol,
         hostname: checked.host,
-        port: target.port || 443,
+        port: target.port || (target.protocol === 'https:' ? 443 : 80),
         method: clientRequest.method === 'HEAD' ? 'HEAD' : 'GET',
         path: target.pathname + target.search,
         headers,
-        servername: net.isIP(checked.host) ? undefined : checked.host,
+        ...(target.protocol === 'https:' ? { servername: net.isIP(checked.host) ? undefined : checked.host } : {}),
         lookup: (_hostname, lookupOptions, callback) => {
           if (lookupOptions && lookupOptions.all) callback(null, [checked.address]);
           else callback(null, checked.address.address, checked.address.family);
