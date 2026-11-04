@@ -5743,7 +5743,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         for (const p of sortedRows) {
           const tr = el('tr', p.id ? 'clickable-row' : '');
           if (p.id) {
-            tr.title = 'Click for full career stats since draft year';
+            tr.title = 'Click for player profile and career statistics';
             tr.onclick = () => openPlayerModal(game.league, p.id, p.fullName || p.name);
           }
           const nameTd = el('td', 'boxscore-player-cell');
@@ -6667,7 +6667,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.playerModalBody.replaceChildren(
       el('div', 'empty', safeLeague === 'UFC'
         ? 'Building fighter profile from available ESPN and rankings data…'
-        : 'Loading full career history since draft year from ESPN…')
+        : 'Loading player profile and available career statistics…')
     );
 
     const key = safeLeague + ':' + (athleteId || ('ranked:' + String(fallbackName || 'fighter')));
@@ -7240,6 +7240,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const draftLine = [
       m.draft ? `Draft: ${m.draft}` : '',
       m.college ? `College: ${m.college}` : '',
+      (String(m.league || '').toUpperCase() === 'SOCCER' && m.nationality) ? `Nationality: ${m.nationality}` : '',
       m.experience ? `Exp: ${m.experience}` : ''
     ].filter(Boolean).join(' · ');
     if (draftLine) {
@@ -7257,7 +7258,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const tabDefs = [
       { id: 'overview', label: 'Season & Ranks' },
       { id: 'gamelog', label: `Game Log (${allSeasonGames.length})` },
-      { id: 'career', label: 'Career (Since Draft)' }
+      { id: 'career', label: 'Career History' }
     ];
     for (const td of tabDefs) {
       const btn = el('button', 'player-subtab-btn' + (tab === td.id ? ' active' : ''), td.label);
@@ -7382,10 +7383,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       return;
     }
 
-    // TAB 3: YEAR-BY-YEAR CAREER STATS BACK TO DRAFT YEAR
+    // TAB 3: YEAR-BY-YEAR CAREER HISTORY
     if (tab === 'career') {
       if (!profile.careerTables || !profile.careerTables.length) {
-        els.playerModalBody.append(el('div', 'empty', 'Career year-by-year history not available.'));
+        els.playerModalBody.append(el('div', 'empty', 'Career season history is not available from this data provider yet.'));
         return;
       }
       for (const tbl of profile.careerTables) {
