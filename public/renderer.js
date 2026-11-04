@@ -109,6 +109,10 @@
     dateLabel: document.getElementById('dateLabel'),
     dateInput: document.getElementById('dateInput'),
     soccerCompetitionSelect: document.getElementById('soccerCompetitionSelect'),
+    soccerCompetitionPicker: document.getElementById('soccerCompetitionPicker'),
+    soccerCompetitionTrigger: document.getElementById('soccerCompetitionTrigger'),
+    soccerCompetitionMenu: document.getElementById('soccerCompetitionMenu'),
+    soccerCompetitionLabel: document.getElementById('soccerCompetitionLabel'),
     // The blue Today shortcut has been intentionally removed from the UI.
     // Keep the reference null-safe for older index.html versions.
     todayBtn: document.getElementById('todayBtn'),
@@ -9381,8 +9385,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const index = Math.max(0, TABS.indexOf(state.tab));
     if (els.liveFilters) els.liveFilters.hidden = true;
     if (els.soccerCompetitionSelect) {
-      els.soccerCompetitionSelect.hidden = state.tab !== 'SOCCER';
+      els.soccerCompetitionSelect.hidden = true;
       els.soccerCompetitionSelect.value = state.soccerCompetition;
+    }
+    if (els.soccerCompetitionPicker) {
+      els.soccerCompetitionPicker.hidden = state.tab !== 'SOCCER';
+      updateSoccerCompetitionPicker();
     }
     if (els.segmented) els.segmented.dataset.index = String(index);
     els.tabs.forEach((btn) => {
@@ -9624,22 +9632,71 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
-  if (els.soccerCompetitionSelect) {
+  function updateSoccerCompetitionPicker() {
+    if (!els.soccerCompetitionSelect || !els.soccerCompetitionMenu) return;
+    const selected = els.soccerCompetitionSelect.selectedOptions[0];
+    if (els.soccerCompetitionLabel) els.soccerCompetitionLabel.textContent = selected ? selected.textContent : 'Premier League';
+    els.soccerCompetitionMenu.replaceChildren();
+    Array.from(els.soccerCompetitionSelect.options).forEach((option) => {
+      const item = el('button', 'soccer-competition-option' + (option.value === state.soccerCompetition ? ' active' : ''));
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(option.value === state.soccerCompetition));
+      const name = el('span', 'soccer-competition-option-name', option.textContent);
+      const check = el('span', 'soccer-competition-option-check', option.value === state.soccerCompetition ? '✓' : '');
+      item.append(name, check);
+      item.addEventListener('click', async () => {
+        closeSoccerCompetitionPicker();
+        if (option.value === state.soccerCompetition) return;
+        els.soccerCompetitionSelect.value = option.value;
+        state.soccerCompetition = option.value;
+        updateSoccerCompetitionPicker();
+        state.data.SOCCER = { games: [], loaded: false, error: null };
+        for (const key of Array.from(state.summaryCache.keys())) {
+          if (key.startsWith('SOCCER:')) state.summaryCache.delete(key);
+        }
+        state.rightRailRequested.clear();
+        state.probabilityCache.clear();
+        state.fetchedAt = null;
+        cards.clear();
+        renderList();
+        await refresh();
+      });
+      els.soccerCompetitionMenu.append(item);
+    });
+  }
+
+  function closeSoccerCompetitionPicker() {
+    if (!els.soccerCompetitionMenu || !els.soccerCompetitionTrigger) return;
+    els.soccerCompetitionMenu.hidden = true;
+    els.soccerCompetitionTrigger.setAttribute('aria-expanded', 'false');
+    els.soccerCompetitionPicker?.classList.remove('open');
+  }
+
+  if (els.soccerCompetitionSelect && els.soccerCompetitionTrigger) {
     els.soccerCompetitionSelect.value = state.soccerCompetition;
-    els.soccerCompetitionSelect.addEventListener('change', async () => {
-      const next = String(els.soccerCompetitionSelect.value || 'eng.1');
-      if (next === state.soccerCompetition) return;
-      state.soccerCompetition = next;
-      state.data.SOCCER = { games: [], loaded: false, error: null };
-      for (const key of Array.from(state.summaryCache.keys())) {
-        if (key.startsWith('SOCCER:')) state.summaryCache.delete(key);
-      }
-      state.rightRailRequested.clear();
-      state.probabilityCache.clear();
-      state.fetchedAt = null;
-      cards.clear();
-      renderList();
-      await refresh();
+    updateSoccerCompetitionPicker();
+    els.soccerCompetitionTrigger.addEventListener('click', () => {
+      const opening = els.soccerCompetitionMenu.hidden;
+      if (opening) {
+        els.soccerCompetitionMenu.hidden = false;
+        els.soccerCompetitionTrigger.setAttribute('aria-expanded', 'true');
+        els.soccerCompetitionPicker.classList.add('open');
+      } else closeSoccerCompetitionPicker();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (els.soccerCompetitionPicker && !els.soccerCompetitionPicker.contains(event.target)) closeSoccerCompetitionPicker();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeSoccerCompetitionPicker();
+    });
+    els.soccerCompetitionMenu.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      const options = Array.from(els.soccerCompetitionMenu.querySelectorAll('.soccer-competition-option'));
+      const index = options.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown' ? Math.min(options.length - 1, index + 1) : Math.max(0, index - 1);
+      options[next]?.focus();
     });
   }
 
