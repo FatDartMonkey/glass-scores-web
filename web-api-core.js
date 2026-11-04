@@ -832,7 +832,27 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
   return rows.slice(0, 75);
 }
 
-async function loadLeague(league, dateStr, competitionId) {
+const scoreboardCache = new Map();
+const SCOREBOARD_CACHE_TTL_MS = 12 * 1000;
+
+function loadLeague(league, dateStr, competitionId) {
+  const key = `${league}:${dateStr || 'today'}:${league === 'SOCCER' ? (competitionId || DEFAULT_SOCCER_COMPETITION) : ''}`;
+  const cached = scoreboardCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = fetchLeagueScoreboard(league, dateStr, competitionId);
+  scoreboardCache.set(key, { promise, expiresAt: Date.now() + SCOREBOARD_CACHE_TTL_MS });
+  promise.catch(() => {
+    if (scoreboardCache.get(key)?.promise === promise) scoreboardCache.delete(key);
+  });
+  if (scoreboardCache.size > 1500) {
+    for (const [cacheKey, entry] of scoreboardCache) {
+      if (entry.expiresAt <= Date.now()) scoreboardCache.delete(cacheKey);
+    }
+  }
+  return promise;
+}
+
+async function fetchLeagueScoreboard(league, dateStr, competitionId) {
   const config = getLeagueConfig(league, competitionId);
   const base = config && config.scoreboard;
   if (!base) throw new Error('Unknown league: ' + league);
