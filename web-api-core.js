@@ -862,7 +862,7 @@ async function fetchLeagueScoreboard(league, dateStr, competitionId) {
   // event list, which makes the Live page incomplete even though team
   // schedule search can still find those same games.
   const params = new URLSearchParams();
-  if (dateStr && /^\d{8}(?:-\d{8})?$/.test(dateStr)) params.set('dates', dateStr);
+  if (dateStr && /^(?:\d{6}|\d{8})(?:-\d{8})?$/.test(dateStr)) params.set('dates', dateStr);
 
   // ESPN's men's college basketball scoreboard defaults to a narrower event
   // group and can omit Division I matchups such as LSU vs. New Orleans.
@@ -873,9 +873,9 @@ async function fetchLeagueScoreboard(league, dateStr, competitionId) {
     params.set('limit', '1000');
   } else if (league === 'CFB') {
     params.set('limit', '500');
-  } else if (String(dateStr || '').includes('-')) {
-    // Month-range calendar requests need the full event list, not ESPN's
-    // small default page size.
+  } else if (String(dateStr || '').length === 6 || String(dateStr || '').includes('-')) {
+    // Month calendar requests use ESPN's YYYYMM form. Ask for enough events
+    // to include the full schedule for the month.
     params.set('limit', '1000');
   }
 
@@ -1599,25 +1599,58 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   if (cached && cached.promise) return cached.promise;
 
-  // Include a one-day UTC buffer so events near midnight still appear
-  // on the correct local calendar day for users in any timezone.
-  const start = new Date(Date.UTC(y, m - 1, 1) - 86400000).toISOString().slice(0, 10).replace(/-/g, '');
-  const end = new Date(Date.UTC(y, m, 1) + 86400000).toISOString().slice(0, 10).replace(/-/g, '');
-  const promise = Promise.allSettled(leagues.map((league) =>
-    loadLeague(league, `${start}-${end}`, league === 'SOCCER' ? competition : undefined)
-  )).then((results) => {
+  // ESPN's Site scoreboard range syntax has regressed on several leagues.
+  // YYYYMM is the supported month query; fall back to individual dates only
+  // when a league rejects the month request.
+  const monthKey = `${y}${String(m).padStart(2, '0')}`;
+  const promise = Promise.all(leagues.map(async (league) => {
+    const leagueCompetition = league === 'SOCCER' ? competition : undefined;
+    try {
+      return { league, games: await loadLeague(league, monthKey, leagueCompetition), source: 'month' };
+    } catch (monthError) {
+      const lastDay = new Date(y, m, 0).getDate();
+      const gamesById = new Map();
+      const batchSize = 7;
+      for (let day = 1; day <= lastDay; day += batchSize) {
+        const dates = Array.from(
+          { length: Math.min(batchSize, lastDay - day + 1) },
+          (_, index) => `${y}${String(m).padStart(2, '0')}${String(day + index).padStart(2, '0')}`
+        );
+        const daily = await Promise.allSettled(dates.map((date) => loadLeague(league, date, leagueCompetition)));
+        daily.forEach((result) => {
+          if (result.status !== 'fulfilled') return;
+          for (const game of result.value || []) {
+            if (game && game.id) gamesById.set(String(game.id), game);
+          }
+        });
+      }
+      const games = [...gamesById.values()];
+      if (!games.length) throw monthError;
+      return { league, games, source: 'daily-fallback' };
+    }
+  })).then((results) => {
     const eventTimes = new Set();
     const successfulLeagues = [];
-    results.forEach((result, index) => {
-      if (result.status !== 'fulfilled') return;
-      successfulLeagues.push(leagues[index]);
-      for (const game of result.value || []) {
+    const failedLeagues = [];
+    results.forEach((result) => {
+      if (!result || !Array.isArray(result.games)) {
+        if (result && result.league) failedLeagues.push(result.league);
+        return;
+      }
+      successfulLeagues.push(result.league);
+      for (const game of result.games) {
         const value = String(game && game.date || '');
         const time = Date.parse(value);
         if (Number.isFinite(time)) eventTimes.add(new Date(time).toISOString());
       }
     });
-    return { eventTimes: [...eventTimes].sort(), leagues: successfulLeagues, year: y, month: m };
+    return {
+      eventTimes: [...eventTimes].sort(),
+      leagues: successfulLeagues,
+      failedLeagues,
+      year: y,
+      month: m
+    };
   });
   calendarMonthCache.set(key, { promise, expiresAt: 0 });
   try {
