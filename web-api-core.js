@@ -833,20 +833,74 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
 }
 
 const scoreboardCache = new Map();
-const SCOREBOARD_CACHE_TTL_MS = 12 * 1000;
+// Shared server-side matchup cache. Today's score/status snapshots refresh
+// frequently; future and completed schedules remain reusable for much longer.
+const SCOREBOARD_CACHE_TTL_MS = 8 * 1000;
+const SCOREBOARD_STALE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function scoreboardFreshTtl(dateStr) {
+  const value = String(dateStr || '');
+  if (/^\\d{6}$/.test(value)) return 10 * 60 * 1000;
+  if (!/^\\d{8}$/.test(value)) return SCOREBOARD_CACHE_TTL_MS;
+
+  const now = new Date();
+  const today = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+  if (value < today) return 24 * 60 * 60 * 1000;
+  if (value > today) return 30 * 60 * 1000;
+  return SCOREBOARD_CACHE_TTL_MS;
+}
 
 function loadLeague(league, dateStr, competitionId) {
   const key = `${league}:${dateStr || 'today'}:${league === 'SOCCER' ? (competitionId || DEFAULT_SOCCER_COMPETITION) : ''}`;
-  const cached = scoreboardCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.promise;
-  const promise = fetchLeagueScoreboard(league, dateStr, competitionId);
-  scoreboardCache.set(key, { promise, expiresAt: Date.now() + SCOREBOARD_CACHE_TTL_MS });
-  promise.catch(() => {
-    if (scoreboardCache.get(key)?.promise === promise) scoreboardCache.delete(key);
+  const now = Date.now();
+  const freshTtl = scoreboardFreshTtl(dateStr);
+  let cached = scoreboardCache.get(key);
+
+  if (cached && cached.value && cached.staleUntil > now) {
+    if (cached.expiresAt > now || cached.promise) return Promise.resolve(cached.value);
+
+    // Stale-while-revalidate lets every user reuse the matchup list instantly
+    // while one shared background request refreshes the changing score fields.
+    const entry = cached;
+    entry.promise = fetchLeagueScoreboard(league, dateStr, competitionId).then((games) => {
+      entry.value = games;
+      entry.expiresAt = Date.now() + freshTtl;
+      entry.staleUntil = Date.now() + SCOREBOARD_STALE_TTL_MS;
+      entry.promise = null;
+      return games;
+    }).catch((error) => {
+      entry.promise = null;
+      entry.expiresAt = Date.now() + Math.min(freshTtl, 30 * 1000);
+      console.warn(`Scoreboard background refresh failed for ${key}:`, error && error.message || error);
+      return entry.value;
+    });
+    return Promise.resolve(entry.value);
+  }
+
+  if (cached && cached.promise) return cached.promise;
+
+  const entry = { value: null, promise: null, expiresAt: 0, staleUntil: 0 };
+  const promise = fetchLeagueScoreboard(league, dateStr, competitionId).then((games) => {
+    entry.value = games;
+    entry.expiresAt = Date.now() + freshTtl;
+    entry.staleUntil = Date.now() + SCOREBOARD_STALE_TTL_MS;
+    entry.promise = null;
+    return games;
+  }).catch((error) => {
+    if (scoreboardCache.get(key) === entry) scoreboardCache.delete(key);
+    throw error;
   });
-  if (scoreboardCache.size > 1500) {
-    for (const [cacheKey, entry] of scoreboardCache) {
-      if (entry.expiresAt <= Date.now()) scoreboardCache.delete(cacheKey);
+  entry.promise = promise;
+  scoreboardCache.set(key, entry);
+
+  if (scoreboardCache.size > 1800) {
+    for (const [cacheKey, item] of scoreboardCache) {
+      if (item.staleUntil && item.staleUntil <= now) scoreboardCache.delete(cacheKey);
+    }
+    while (scoreboardCache.size > 1800) {
+      const oldestKey = scoreboardCache.keys().next().value;
+      if (!oldestKey) break;
+      scoreboardCache.delete(oldestKey);
     }
   }
   return promise;
@@ -1664,7 +1718,7 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   }
 });
 
-ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitionId) => {
+ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitionId, knownGameIds) => {
   const key = String(league || '').toUpperCase();
   const date = String(dateStr || '');
 
@@ -1672,12 +1726,43 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitio
     return { ok: false, error: 'Unsupported league.' };
   }
 
-  if (!/^\d{8}$/.test(date)) {
+  if (!/^\\d{8}$/.test(date)) {
     return { ok: false, error: 'A valid YYYYMMDD date is required.' };
   }
 
   try {
     const games = await loadLeague(key, date, key === 'SOCCER' ? competitionId : undefined);
+    const knownIds = new Set(
+      (Array.isArray(knownGameIds) ? knownGameIds : [])
+        .slice(0, 1200)
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^\\w{1,80}$/.test(id))
+    );
+
+    // The device already has the matchup cards, so send only live score/status
+    // changes and schedule additions/removals instead of retransmitting cards.
+    if (knownIds.size) {
+      const currentIds = new Set(games.map((game) => String(game.id)));
+      const scoreUpdates = games
+        .filter((game) => knownIds.has(String(game.id)))
+        .map((game) => ({
+          id: String(game.id),
+          state: game.state,
+          statusName: game.statusName,
+          description: game.description,
+          shortDetail: game.shortDetail,
+          period: game.period,
+          clock: game.clock,
+          homeScore: game.home && game.home.score,
+          awayScore: game.away && game.away.score,
+          homeWinner: game.home && game.home.winner,
+          awayWinner: game.away && game.away.winner
+        }));
+      const newGames = games.filter((game) => !knownIds.has(String(game.id)));
+      const removedGameIds = [...knownIds].filter((id) => !currentIds.has(id));
+      return { ok: true, scoreUpdatesOnly: true, scoreUpdates, newGames, removedGameIds };
+    }
+
     return { ok: true, games };
   } catch (error) {
     return {
