@@ -6941,6 +6941,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.teamChipGrid.id = 'teamChipGrid';
     els.teamChipGrid.setAttribute('aria-live', 'polite');
     favorites.append(els.teamChipGrid);
+    els.setPinFavs = makeToggleRow(
+      favorites,
+      'Pin favorites to the top',
+      'setPinFavs',
+      'Keep games featuring your favorite teams ahead of other games in the home feed.'
+    );
 
     const note = el('p', 'settings-footer-note',
       'Settings are saved automatically on this device. Favorite teams are used to personalize the home feed.');
@@ -7057,7 +7063,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       chip.title = `${fav ? 'Remove' : 'Add'} ${team.name || abbr} (${team.league}) ${fav ? 'from' : 'to'} favorites`;
       chip.append(createTeamLogoFrame(team, team.league, 'team-picker-logo', 'team-picker-logo-frame'));
       const meta = el('span', 'team-picker-meta');
-      meta.append(el('span', 'team-picker-name', team.name || team.fullName || abbr));
+      meta.append(el('span', 'team-picker-name', team.fullName || team.name || team.shortName || abbr));
       meta.append(el('span', 'team-picker-sub', `${team.league} · ${abbr}${team.location && team.location !== team.name ? ' · ' + team.location : ''}`));
       chip.append(meta, el('span', 'team-picker-star', fav ? '\u2605' : '☆'));
       chip.onclick = () => toggleFavoriteTeam(team.league, abbr);
