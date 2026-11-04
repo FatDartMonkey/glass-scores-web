@@ -12440,3 +12440,74 @@ html.pwa-installed body {
 @media (max-width: 620px) {
   .standings-page-header { flex-direction: column; align-items: stretch; }
 }
+
+
+/* GLASS_SCORES_MOBILE_PINNED_FEATURED_COMPACT_V1 */
+@media (max-width: 900px) {
+  /* A pinned matchup is a shortcut, not a second hero banner.
+     Keep it compact so the live scoreboard remains visible sooner. */
+  .featured-game.is-pinned {
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 10px 13px !important;
+    gap: 7px !important;
+    border-radius: 13px !important;
+  }
+
+  .featured-game.is-pinned .featured-heading {
+    min-height: 14px !important;
+    margin: 0 !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+  }
+
+  .featured-game.is-pinned .featured-matchup {
+    min-height: 54px !important;
+    height: auto !important;
+    gap: 7px !important;
+  }
+
+  .featured-game.is-pinned .featured-logo {
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .featured-game.is-pinned .featured-name {
+    font-size: 11px !important;
+    line-height: 1.15 !important;
+  }
+
+  .featured-game.is-pinned .featured-score {
+    font-size: 23px !important;
+    line-height: 1 !important;
+  }
+
+  .featured-game.is-pinned .featured-record,
+  .featured-game.is-pinned .featured-status,
+  .featured-game.is-pinned .featured-vs {
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+  }
+
+  .featured-game.is-pinned .featured-actions {
+    gap: 7px !important;
+  }
+
+  .featured-game.is-pinned .featured-open,
+  .featured-game.is-pinned .featured-watch {
+    min-height: 29px !important;
+    height: 29px !important;
+    padding: 0 11px !important;
+    font-size: 9px !important;
+    line-height: 29px !important;
+  }
+
+  .featured-game.is-pinned .f1-featured-race {
+    gap: 4px !important;
+    padding: 4px 0 !important;
+  }
+
+  .featured-game.is-pinned .f1-featured-race-name {
+    font-size: 17px !important;
+  }
+}
