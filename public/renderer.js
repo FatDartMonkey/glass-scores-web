@@ -673,6 +673,24 @@
 
   function appendSearchSection(title, items) {
     if (!items.length) return;
+    // Search providers sometimes return nested objects for team/position
+    // fields. Never allow JavaScript's generic "[object Object]" string
+    // conversion to leak into visible search results.
+    const searchText = (value, fields = ['displayName', 'shortDisplayName', 'name', 'fullName', 'abbreviation', 'abbr', 'shortName']) => {
+      if (value == null || value === '') return '';
+      if (typeof value === 'string' || typeof value === 'number') return String(value);
+      if (Array.isArray(value)) return value.map((item) => searchText(item, fields)).filter(Boolean).join(', ');
+      if (typeof value === 'object') {
+        for (const field of fields) {
+          const candidate = value[field];
+          if (candidate != null && candidate !== value) {
+            const text = searchText(candidate, fields);
+            if (text) return text;
+          }
+        }
+      }
+      return '';
+    };
     els.searchResults.append(el('div', 'search-section-title', title));
     for (const itemData of items) {
       const item = el('button', 'search-item');
@@ -694,7 +712,7 @@
         const meta = el('div', 'search-meta');
         meta.append(
           el('div', 'search-name', p.name),
-          el('div', 'search-sub', [p.league, p.team || p.teamAbbr, p.position, p.jersey ? '#' + p.jersey : ''].filter(Boolean).join(' · '))
+          el('div', 'search-sub', [searchText(p.league), searchText(p.team) || searchText(p.teamAbbr), searchText(p.position), searchText(p.jersey) ? '#' + searchText(p.jersey) : ''].filter(Boolean).join(' · '))
         );
         item.append(meta, el('span', 'search-badge', 'Player'));
         item.onclick = () => {
