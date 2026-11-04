@@ -27,6 +27,7 @@ const {
 } = require('./espn');
 const { ensureStreamConfig, resolveStream } = require('./streamResolver');
 const { scoreTeamMatch, splitMatchupQuery, gameIncludesTeam, normalizeTeamSearchText } = require('./team-search');
+const { getMatchCenter } = require('./soccer-api');
 
 // Personalized Sports Streams manifest supplied by the app owner. The URL is stored
 // in Electron userData on first launch and is never exposed to the renderer.
@@ -1823,6 +1824,18 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitio
     };
   }
 });
+ipcMain.handle('soccer:match:fetch', async (_event, game, forceRefresh) => {
+  try {
+    const summary = await getMatchCenter(game, forceRefresh === true);
+    return { ok: true, summary };
+  } catch (err) {
+    return {
+      ok: false,
+      error: String((err && err.message) || err || 'Soccer match center fetch failed')
+    };
+  }
+});
+
 ipcMain.handle('summary:fetch', async (_event, league, eventId, competitionId) => {
   try {
     const data = await loadSummary(String(league || '').toUpperCase(), eventId, competitionId);
