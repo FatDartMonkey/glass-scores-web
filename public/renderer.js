@@ -14,6 +14,14 @@
   const MIN_SPIN_MS = 400;
   const TABS = ['NBA', 'NFL', 'MLB', 'UFC', 'SOCCER', 'CBB', 'CFB', 'LIVE'];
   const FAVORITE_LEAGUE_OPTIONS = [['NBA','NBA'],['NFL','NFL'],['MLB','MLB'],['UFC','MMA / UFC'],['SOCCER','Soccer'],['CBB','College Basketball'],['CFB','College Football']];
+  const FAVORITE_SPORT_OPTIONS = [
+    { key: 'BASKETBALL', label: 'Basketball', icon: '🏀', leagues: ['NBA', 'CBB'] },
+    { key: 'FOOTBALL', label: 'Football', icon: '🏈', leagues: ['NFL', 'CFB'] },
+    { key: 'BASEBALL', label: 'Baseball', icon: '⚾', leagues: ['MLB'] },
+    { key: 'SOCCER', label: 'Soccer', icon: '⚽', leagues: ['SOCCER'] },
+    { key: 'MMA', label: 'MMA', icon: '🥊', leagues: ['UFC'] }
+  ];
+
 
   const LEAGUES = ['NBA', 'NFL', 'MLB', 'SOCCER', 'CBB', 'CFB'];
   const SCORE_LEAGUES = ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'];
@@ -240,6 +248,7 @@
       compactCards: false,
       favorites: [],
       favoriteLeagues: [],
+      favoriteSports: [],
       favoriteSetupComplete: false
     }
   };
@@ -490,6 +499,7 @@
     Object.assign(state.settings, patch);
     applyVisualSettings();
     if (patch.favoriteLeagues || patch.favorites) renderFavoriteLeaguePills();
+    if (patch.favoriteSports) renderFavoriteSportPills();
     renderList();
     renderFeaturedGame();
     schedule();
@@ -497,7 +507,7 @@
       await window.widget.saveSettings(patch);
     } catch (_) {}
     if (patch.favorites) { favoriteNextGameCache.clear(); if (state.tab === 'FAV') loadFavoriteNextGames(); }
-    if (patch.favorites || patch.favoriteLeagues) { cards.clear(); if (state.tab === 'LIVE') void refresh(); }
+    if (patch.favorites || patch.favoriteLeagues || patch.favoriteSports) { cards.clear(); if (state.tab === 'LIVE') void refresh(); }
   }
 
   function isTeamFav(league, abbr) {
@@ -2003,10 +2013,39 @@
 
   function getHomeFavoriteLeagues() {
     const leagues = new Set((state.settings.favoriteLeagues || []).map(v => String(v).toUpperCase()).filter(v => SCORE_LEAGUES.includes(v)));
-    for (const key of state.settings.favorites || []) { const league = String(key).split(':')[0].toUpperCase(); if (SCORE_LEAGUES.includes(league)) leagues.add(league); }
+    const favoriteSports = new Set(state.settings.favoriteSports || []);
+    for (const sport of FAVORITE_SPORT_OPTIONS) {
+      if (favoriteSports.has(sport.key)) sport.leagues.forEach(league => leagues.add(league));
+    }
+    for (const key of state.settings.favorites || []) {
+      const league = String(key).split(':')[0].toUpperCase();
+      if (SCORE_LEAGUES.includes(league)) leagues.add(league);
+    }
     return [...leagues];
   }
-  function isFavoriteSetupEmpty() { return !(state.settings.favorites || []).length && !(state.settings.favoriteLeagues || []).length; }
+  function isFavoriteSetupEmpty() {
+    return !getHomeFavoriteLeagues().length && !(state.settings.favorites || []).length;
+  }
+  function renderFavoriteSportPills() {
+    const grid = document.getElementById('favoriteSportGrid');
+    if (!grid) return;
+    const selected = new Set(state.settings.favoriteSports || []);
+    grid.replaceChildren();
+    for (const sport of FAVORITE_SPORT_OPTIONS) {
+      const active = selected.has(sport.key);
+      const button = el('button', 'fav-league-pill favorite-sport-pill' + (active ? ' active' : ''), sport.icon + '  ' + sport.label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(active));
+      button.addEventListener('click', async () => {
+        const next = new Set(state.settings.favoriteSports || []);
+        if (next.has(sport.key)) next.delete(sport.key);
+        else next.add(sport.key);
+        await updateSettings({ favoriteSports: [...next] });
+        renderFavoriteSportPills();
+      });
+      grid.append(button);
+    }
+  }
 
   function gamesForTab() {
     const favorites = state.settings.favorites || [];
@@ -6988,6 +7027,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.setShowLeaders = makeToggleRow(scoreboard, 'Show quick player leaders', 'setShowLeaders', 'Show the leading player stats beneath game cards.');
 
     const favoriteSports = makeGroup('Favorite sports & leagues', 'Choose leagues to show every matchup from them on your Home screen. You can also follow individual teams below.');
+    const sportPickerLabel = el('div', 'settings-group-title favorite-sport-section-label', 'Favorite sports');
+    const sportPickerHint = el('p', 'settings-hint', 'Pick a whole sport to include its leagues on Home.');
+    const sportPickerGrid = el('div', 'fav-league-filters favorite-sport-grid');
+    sportPickerGrid.id = 'favoriteSportGrid';
+    favoriteSports.append(sportPickerLabel, sportPickerHint, sportPickerGrid);
+    const leaguePickerLabel = el('div', 'settings-group-title favorite-sport-section-label', 'Or choose individual leagues');
+    favoriteSports.append(leaguePickerLabel);
     const favoriteLeagueGrid = el('div', 'fav-league-filters favorite-sport-grid');
     favoriteLeagueGrid.id = 'favoriteLeagueGrid';
     for (const [code, label] of FAVORITE_LEAGUE_OPTIONS) {
@@ -7062,6 +7108,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
     applyVisualSettings();
     renderFavoriteLeaguePills();
+    renderFavoriteSportPills();
     renderTeamChips();
     loadTeamDirectories();
   }
@@ -7092,7 +7139,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     banner.append(
       el('span', 'favorite-onboarding-kicker', 'WELCOME TO SCORES & STREAMS'),
       el('h2', 'favorite-onboarding-title', 'Build your personalized Home screen'),
-      el('p', 'favorite-onboarding-copy', 'Choose the leagues you follow, then star individual teams. Home will show games from your selected leagues and matchups involving your favorite teams. You can change these choices anytime in Settings.')
+      el('p', 'favorite-onboarding-copy', 'Choose the sports or leagues you follow, then star individual teams. Home will show games from your selected leagues and matchups involving your favorite teams. You can change these choices anytime in Settings.')
     );
     const actions = el('div', 'favorite-onboarding-actions');
     const skip = el('button', 'favorite-onboarding-skip', 'Maybe later');
@@ -7108,6 +7155,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
     if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
+    renderFavoriteLeaguePills();
+    renderFavoriteSportPills();
     renderTeamChips();
     loadTeamDirectories();
     requestAnimationFrame(() => {
