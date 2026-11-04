@@ -249,7 +249,7 @@
 
   function scoreboardClientCacheTtl(dateParam) {
     const value = String(dateParam || '');
-    if (!/^\\d{8}$/.test(value)) return SCOREBOARD_CLIENT_CACHE_TTL_MS;
+    if (!/^\d{8}$/.test(value)) return SCOREBOARD_CLIENT_CACHE_TTL_MS;
     const now = new Date();
     const today = toEspnDateLocal(now);
     const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0, 0);
