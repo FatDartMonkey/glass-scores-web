@@ -274,7 +274,7 @@
   function featuredMatchup(fight) {
     const banner = document.createElement('section'); banner.className = 'boxing-featured';
     const label = document.createElement('div'); label.className = 'boxing-featured-label'; label.textContent = fight.cardRole === 'main_event' ? 'MAIN EVENT' : (isChampionshipFight(fight) ? 'CHAMPIONSHIP BOUT' : 'FEATURED BOUT');
-    const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = fight.weightClass || 'WEIGHT CLASS TBA';
+    const weight = document.createElement('div'); weight.className = 'boxing-featured-class'; weight.textContent = [fight.title, fight.weightClass].filter(Boolean).join(' · ') || 'WEIGHT CLASS TBA';
     const leftFighter = fight.away || { name: fight.fighterA, fullName: fight.fighterA };
     const rightFighter = fight.home || { name: fight.fighterB, fullName: fight.fighterB };
     const side = (fighter, right) => { const wrap = document.createElement('div'); wrap.className = 'boxing-featured-side' + (right ? ' right' : ''); wrap.append(makeAvatar(fighter, 'boxing-featured-avatar')); const copy = document.createElement('div'); copy.className = 'boxing-featured-copy'; const name = document.createElement('div'); name.className = 'boxing-featured-name'; name.textContent = fighter?.fullName || fighter?.name || 'Fighter'; const record = document.createElement('div'); record.className = 'boxing-featured-record'; record.textContent = fighterRecord(fighter) || 'Record not listed'; copy.append(name, record); wrap.append(copy); return wrap; };
@@ -364,7 +364,7 @@
     top.className = 'card-top';
     const time = document.createElement('span');
     time.className = 'status boxing-fight-time';
-    time.textContent = fightTimeLabel(fight);
+    time.textContent = fightTimeCaption(fight) && fightTimeLabel(fight) !== 'TIME TBA' ? fightTimeCaption(fight) + ' · ' + fightTimeLabel(fight) : fightTimeLabel(fight);
     time.title = fightTimeCaption(fight);
     const role = document.createElement('span');
     role.className = 'boxing-card-role' + (isChampionshipFight(fight) ? ' title' : '');
@@ -565,7 +565,7 @@
     title.textContent = 'Boxing';
     const subtitle = document.createElement('p');
     subtitle.className = 'boxing-subtitle';
-    subtitle.textContent = state.activeView === 'rankings' ? 'ESPN top 10 fighters across the professional weight divisions.' : 'Fights scheduled for the selected date.';
+    subtitle.textContent = state.activeView === 'rankings' ? 'ESPN top 10 fighters across the professional weight divisions.' : 'Championship bouts first, followed by the undercard. Confirmed event times are shown in your local timezone.';
     heading.append(kicker, title, subtitle);
     const count = document.createElement('div');
     count.className = 'boxing-count';
