@@ -2372,13 +2372,21 @@
     if (!key || !window.widget || typeof window.widget.resolveLiveStream !== 'function') return 'unknown';
     const now = Date.now();
     const cached = liveStreamCheckCache.get(key);
-    if (cached && now - cached.checkedAt < (cached.available ? 90000 : 180000)) {
-      setGameWatchAvailability(game, cached.available);
-      return cached.available ? 'available' : 'unavailable';
-    }
-
     const inFlight = cached && cached.promise;
     if (inFlight) return inFlight;
+
+    const cacheTtl = cached && cached.available === true
+      ? 90000
+      : cached && cached.available === false
+        ? 180000
+        : 45000;
+    if (cached && now - cached.checkedAt < cacheTtl) {
+      if (typeof cached.available === 'boolean') {
+        setGameWatchAvailability(game, cached.available);
+        return cached.available ? 'available' : 'unavailable';
+      }
+      return 'unknown';
+    }
 
     const promise = (async () => {
       try {
@@ -2411,7 +2419,7 @@
         if (current && current.promise === promise) {
           liveStreamCheckCache.set(key, {
             available: current.available,
-            checkedAt: current.checkedAt
+            checkedAt: Date.now()
           });
         }
       }
