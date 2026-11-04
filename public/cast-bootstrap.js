@@ -1,8 +1,6 @@
 'use strict';
 
-// Replace this with the Application ID generated when /cast-receiver.html
-// is registered as a Custom Receiver in the Google Cast SDK Developer Console.
-window.SCORES_CAST_RECEIVER_APP_ID = '';
+// Google Cast Default Media Receiver; no developer registration is required.
 window.__scoresCastAvailable = false;
 window.__onGCastApiAvailable = function(isAvailable) {
   window.__scoresCastAvailable = !!isAvailable;
