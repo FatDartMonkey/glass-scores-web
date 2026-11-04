@@ -6172,12 +6172,189 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* ---------------------------------------------------------------- */
   /* Play-by-Play Renderer                                             */
   /* ---------------------------------------------------------------- */
+  function pbpPlayersForPlay(play) {
+    const players = Array.isArray(play && play.players) ? play.players.slice() : [];
+    if (!players.length && play && play.shooterName) {
+      players.push({
+        id: String(play.shooterId || ''),
+        name: play.shooterName,
+        fullName: play.shooterName,
+        role: '',
+        position: '',
+        teamAbbr: play.teamAbbr || '',
+        headshot: play.shooterHeadshot || '',
+        headshotCandidates: Array.isArray(play.shooterHeadshotCandidates) ? play.shooterHeadshotCandidates : []
+      });
+    }
+    const seen = new Set();
+    return players.filter((player) => {
+      const name = String(player && (player.fullName || player.name) || '').trim();
+      const key = String(player && player.id || name).toLowerCase();
+      if (!name || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 6);
+  }
+
+  function pbpActionLabel(play, game) {
+    const text = String((play && (play.type || play.text)) || '').toLowerCase();
+    if ((play && play.touchdown) || /touchdown/.test(text)) return 'TOUCHDOWN';
+    if ((play && play.turnover) || /intercept|fumble|turnover/.test(text)) return 'TURNOVER';
+    if (/sack/.test(text)) return 'SACK';
+    if ((play && play.penalty) || /penalty|penalized/.test(text)) return 'PENALTY';
+    if (/field goal/.test(text)) return 'FIELD GOAL';
+    if (/punt/.test(text)) return 'PUNT';
+    if (/kickoff/.test(text)) return 'KICKOFF';
+    if (/pass|incomplete|complete/.test(text)) return 'PASS PLAY';
+    if (/rush|run for|rushing/.test(text)) return 'RUSH';
+    if (/rebound/.test(text)) return 'REBOUND';
+    if (/assist/.test(text)) return 'ASSIST';
+    if (/steal/.test(text)) return 'STEAL';
+    if (/block/.test(text)) return 'BLOCK';
+    if (/foul/.test(text)) return 'FOUL';
+    if (/substitution|enters the game|leaves the game/.test(text)) return 'SUBSTITUTION';
+    if (play && play.shooting) return play.made ? 'MADE SHOT' : 'SHOT ATTEMPT';
+    const type = String(play && play.type || '').trim();
+    if (type) return type.toUpperCase().slice(0, 26);
+    return game && game.league === 'NFL' ? 'PLAY' : 'GAME ACTION';
+  }
+
+  function createPbpAvatar(player, sizeClass) {
+    const avatar = el('span', 'pbp-player-avatar' + (sizeClass ? ' ' + sizeClass : ''));
+    const name = String(player && (player.fullName || player.name) || 'Player');
+    const fallback = el('span', 'pbp-avatar-fallback', playerInitials(name));
+    avatar.append(fallback);
+    const candidates = Array.from(new Set([
+      player && player.headshot,
+      ...(Array.isArray(player && player.headshotCandidates) ? player.headshotCandidates : [])
+    ].filter((url) => typeof url === 'string' && /^https:\/\//i.test(url))));
+    if (!candidates.length) return avatar;
+
+    const img = el('img', 'pbp-avatar-image');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.referrerPolicy = 'strict-origin-when-cross-origin';
+    let candidateIndex = 0;
+    img.onload = () => { fallback.hidden = true; };
+    img.onerror = () => {
+      candidateIndex += 1;
+      if (candidateIndex < candidates.length) img.src = candidates[candidateIndex];
+      else img.hidden = true;
+    };
+    img.src = candidates[candidateIndex];
+    avatar.append(img);
+    return avatar;
+  }
+
+  function createPbpPlayerCard(player, game, compact) {
+    const name = String(player && (player.fullName || player.name) || 'Player');
+    const button = el('button', compact ? 'pbp-player-chip compact' : 'pbp-player-chip');
+    button.type = 'button';
+    button.disabled = !player || !player.id;
+    button.title = player && player.id ? "Open " + name + "'s player profile" : name;
+    button.setAttribute('aria-label', name + (player && (player.role || player.position) ? ', ' + (player.role || player.position) : ''));
+    button.append(createPbpAvatar(player || {}, compact ? 'small' : 'large'));
+    const copy = el('span', 'pbp-player-card-copy');
+    const playerName = el('strong', 'pbp-player-card-name', name);
+    playerName.title = name;
+    const meta = [
+      player && (player.role || player.position),
+      player && player.teamAbbr
+    ].filter(Boolean).join(' · ');
+    copy.append(playerName, el('span', 'pbp-player-card-meta', meta || 'PLAYER'));
+    button.append(copy);
+    if (player && player.id) {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openPlayerModal(game.league, player.id, name);
+      });
+    }
+    return button;
+  }
+
+  function renderPbpFocusCard(container, play, game, drive, isLatest) {
+    container.replaceChildren();
+    if (!play) {
+      container.append(el('div', 'pbp-featured-empty', 'Select a play to view the players involved.'));
+      return;
+    }
+
+    const participants = pbpPlayersForPlay(play);
+    const teamAbbr = play.teamAbbr || (drive && drive.teamAbbr) || '';
+    const top = el('div', 'pbp-featured-heading');
+    const headingCopy = el('div', 'pbp-featured-heading-copy');
+    headingCopy.append(
+      el('span', 'pbp-featured-eyebrow', isLatest && game.state === 'in' ? 'LATEST PLAY' : 'PLAY DETAIL'),
+      el('strong', 'pbp-featured-action', pbpActionLabel(play, game))
+    );
+    const time = [play.period ? periodLabel(play.period) : '', play.clock, teamAbbr].filter(Boolean).join(' · ');
+    top.append(headingCopy, el('span', 'pbp-featured-time', time || 'PLAY LOG'));
+    container.append(top);
+    container.append(el('div', 'pbp-featured-description', play.text || play.type || 'Play description unavailable.'));
+
+    if (participants.length) {
+      const playerGrid = el('div', 'pbp-featured-players');
+      participants.slice(0, game.league === 'NFL' || game.league === 'CFB' ? 4 : 3)
+        .forEach((player) => playerGrid.append(createPbpPlayerCard(player, game, false)));
+      container.append(playerGrid);
+    } else {
+      container.append(el('div', 'pbp-featured-no-players', 'ESPN did not identify a player for this action.'));
+    }
+
+    const context = [];
+    if (play.situation) context.push(play.situation);
+    if (play.yardLine !== null && play.yardLine !== undefined && Number.isFinite(Number(play.yardLine)) &&
+        (game.league === 'NFL' || game.league === 'CFB')) context.push('YARD LINE ' + play.yardLine);
+    if (drive && drive.result) context.push(drive.result);
+    if (drive && drive.description && !context.includes(drive.description)) context.push(drive.description);
+    if (context.length) container.append(el('div', 'pbp-featured-context', context.join(' · ')));
+
+    if (play.awayScore !== null && play.awayScore !== undefined && play.homeScore !== null && play.homeScore !== undefined) {
+      container.append(el('div', 'pbp-featured-score', game.away.abbr + ' ' + play.awayScore + ' — ' + game.home.abbr + ' ' + play.homeScore));
+    }
+  }
+
+  function buildPlayRow(play, game, onFocus, drive) {
+    const row = el('article', 'pbp-row' + (play.scoring ? ' scoring' : '') + (play.turnover ? ' turnover' : ''));
+    row.tabIndex = 0;
+    row.setAttribute('aria-label', [play.clock, pbpActionLabel(play, game), play.text].filter(Boolean).join(' · '));
+    const top = el('div', 'pbp-row-heading');
+    const period = play.period ? periodLabel(play.period) : (drive && drive.period ? periodLabel(drive.period) : '');
+    const meta = el('div', 'pbp-meta', [period, play.clock, play.teamAbbr || (drive && drive.teamAbbr) || ''].filter(Boolean).join(' · '));
+    const tag = el('span', 'pbp-action-tag' + (play.scoring ? ' scoring' : '') + (play.turnover ? ' turnover' : ''), pbpActionLabel(play, game));
+    top.append(meta, tag);
+    row.append(top, el('div', 'pbp-text', play.text || play.type || 'Play event'));
+
+    const participants = pbpPlayersForPlay(play);
+    if (participants.length) {
+      const playerStrip = el('div', 'pbp-row-players');
+      participants.slice(0, 3).forEach((player) => playerStrip.append(createPbpPlayerCard(player, game, true)));
+      if (participants.length > 3) playerStrip.append(el('span', 'pbp-more-players', '+' + (participants.length - 3)));
+      row.append(playerStrip);
+    }
+
+    if (play.awayScore !== null && play.awayScore !== undefined && play.homeScore !== null && play.homeScore !== undefined && (play.scoring || play.touchdown)) {
+      row.append(el('div', 'pbp-score', game.away.abbr + ' ' + play.awayScore + ' - ' + game.home.abbr + ' ' + play.homeScore));
+    }
+    row.addEventListener('mouseenter', onFocus);
+    row.addEventListener('focusin', onFocus);
+    row.addEventListener('click', (event) => {
+      if (!event.target.closest('.pbp-player-chip')) onFocus();
+    });
+    return row;
+  }
+
   function renderPbp(game, summary) {
     els.pbpToolbar.replaceChildren();
     els.pbpBody.replaceChildren();
 
     const pbp = (summary && summary.pbp) || { kind: 'none', plays: [], drives: [] };
-    if (pbp.kind === 'none') {
+    const allDrives = Array.isArray(pbp.drives) ? pbp.drives : [];
+    const allPlays = Array.isArray(pbp.plays) ? pbp.plays : [];
+    const hasDrivePlays = allDrives.some((drive) => Array.isArray(drive.plays) && drive.plays.length);
+    if (pbp.kind === 'none' && !hasDrivePlays && !allPlays.length) {
       const empty = el('div', 'empty');
       empty.append(
         el('strong', '', 'No play-by-play yet'),
@@ -6187,53 +6364,79 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       return;
     }
 
+    const filteredDrives = allDrives.slice().reverse().map((drive) => ({
+      drive,
+      plays: (Array.isArray(drive.plays) ? drive.plays : []).slice().reverse()
+        .filter((play) => !state.pbpScoringOnly || play.scoring)
+    })).filter((entry) => entry.plays.length);
+    const orderedPlays = allPlays.slice().reverse().filter((play) => !state.pbpScoringOnly || play.scoring);
+    const totalPlays = hasDrivePlays
+      ? filteredDrives.reduce((count, entry) => count + entry.plays.length, 0)
+      : orderedPlays.length;
+
     const filterBtn = el('button', 'mini-tab' + (state.pbpScoringOnly ? ' active' : ''), 'Scoring plays only');
     filterBtn.type = 'button';
     filterBtn.onclick = () => {
       state.pbpScoringOnly = !state.pbpScoringOnly;
       renderPbp(game, summary);
     };
-    const countLabel = el('span', 'settings-hint', game.state === 'in' ? 'Live auto-updating' : 'Play log');
+    const countLabel = el('span', 'settings-hint', totalPlays + ' ' + (totalPlays === 1 ? 'play' : 'plays') + ' · ' + (game.state === 'in' ? 'Live auto-updating' : 'Play log'));
     countLabel.style.marginBottom = '0';
     els.pbpToolbar.append(countLabel, filterBtn);
 
-    if (pbp.kind === 'drives') {
-      const drives = pbp.drives.slice().reverse();
-      for (const dr of drives) {
-        const plays = state.pbpScoringOnly ? dr.plays.filter((p) => p.scoring) : dr.plays.slice().reverse();
-        if (!plays.length) continue;
-        const grp = el('div', 'settings-group');
-        const hdr = el('div', 'stat-group-title', `${dr.teamAbbr ? dr.teamAbbr + ' · ' : ''}${dr.result || 'Drive'} ${dr.description ? '(' + dr.description + ')' : ''}`);
-        hdr.style.marginTop = '0';
-        grp.append(hdr);
-        for (const p of plays) grp.append(buildPlayRow(p, game));
-        els.pbpBody.append(grp);
+    const spotlight = el('section', 'pbp-featured-play');
+    spotlight.setAttribute('aria-live', 'polite');
+    const feed = el('div', 'pbp-feed');
+    els.pbpBody.append(spotlight, feed);
+
+    let latestEntry = null;
+    if (hasDrivePlays) {
+      for (const entry of filteredDrives) {
+        if (entry.plays.length) {
+          latestEntry = { play: entry.plays[0], drive: entry.drive };
+          break;
+        }
       }
-      return;
+    } else if (orderedPlays.length) {
+      latestEntry = { play: orderedPlays[0], drive: null };
+    }
+    renderPbpFocusCard(spotlight, latestEntry && latestEntry.play, game, latestEntry && latestEntry.drive, true);
+
+    const focusEntry = (play, drive) => () => {
+      renderPbpFocusCard(spotlight, play, game, drive, latestEntry && latestEntry.play === play);
+    };
+    const maxPlays = 180;
+    let rendered = 0;
+    if (hasDrivePlays) {
+      for (const entry of filteredDrives) {
+        if (rendered >= maxPlays) break;
+        const drive = entry.drive;
+        const group = el('section', 'pbp-drive-group');
+        const heading = el('div', 'pbp-drive-heading');
+        const title = (drive.teamAbbr ? drive.teamAbbr + ' · ' : '') + (drive.result || (drive.live ? 'Drive in progress' : 'Drive'));
+        heading.append(el('strong', 'pbp-drive-title', title));
+        const driveMeta = [
+          drive.numberOfPlays ? drive.numberOfPlays + ' PLAYS' : '',
+          drive.yards !== null && drive.yards !== undefined ? drive.yards + ' YDS' : '',
+          drive.timeElapsed || ''
+        ].filter(Boolean).join(' · ');
+        if (driveMeta) heading.append(el('span', 'pbp-drive-meta', driveMeta));
+        group.append(heading);
+        for (const play of entry.plays) {
+          if (rendered >= maxPlays) break;
+          group.append(buildPlayRow(play, game, focusEntry(play, drive), drive));
+          rendered += 1;
+        }
+        feed.append(group);
+      }
+    } else {
+      for (const play of orderedPlays.slice(0, maxPlays)) {
+        feed.append(buildPlayRow(play, game, focusEntry(play, null), null));
+        rendered += 1;
+      }
     }
 
-    const plays = (state.pbpScoringOnly ? pbp.plays.filter((p) => p.scoring) : pbp.plays).slice().reverse();
-    if (!plays.length) {
-      els.pbpBody.append(el('div', 'empty', 'No matching plays found.'));
-      return;
-    }
-    for (const p of plays.slice(0, 140)) {
-      els.pbpBody.append(buildPlayRow(p, game));
-    }
-  }
-
-  function buildPlayRow(p, game) {
-    const row = el('div', 'pbp-row' + (p.scoring ? ' scoring' : ''));
-    const meta = el('div', 'pbp-meta');
-    const per = p.period ? periodLabel(p.period) : '';
-    meta.textContent = [per, p.clock, p.teamAbbr].filter(Boolean).join(' · ');
-    const txt = el('div', 'pbp-text', p.text);
-    row.append(meta, txt);
-    if (p.awayScore !== null && p.homeScore !== null && p.scoring) {
-      const sc = el('div', 'pbp-score', `${game.away.abbr} ${p.awayScore} - ${game.home.abbr} ${p.homeScore}`);
-      row.append(sc);
-    }
-    return row;
+    if (!rendered) feed.append(el('div', 'empty', 'No matching plays found.'));
   }
 
   /* ---------------------------------------------------------------- */
