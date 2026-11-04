@@ -342,6 +342,9 @@ function createCastRelay(options = {}) {
       sourceOrigin: new URL(source.url).origin,
       resources: new Map(),
       urlIds: new Map(),
+      // Give the previous direct phone connection time to close before the
+      // first upstream request made for an AirPlay handoff.
+      initialRequestDelayMs: String(body && body.mode || '').toLowerCase() === 'airplay' ? 1200 : 0,
       expiresAt: Date.now() + SESSION_TTL_MS
     };
     sessions.set(id, session);
@@ -388,6 +391,11 @@ function createCastRelay(options = {}) {
 
     let upstream;
     try {
+      if (session.initialRequestDelayMs > 0 && resource.forcePlaylist && req.method === 'GET') {
+        const delayMs = session.initialRequestDelayMs;
+        session.initialRequestDelayMs = 0;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
       upstream = await requestUpstream(resource.url, session.headers, req, 0, session.sourceOrigin);
       const response = upstream.response;
       const contentType = String(response.headers['content-type'] || '').toLowerCase();
