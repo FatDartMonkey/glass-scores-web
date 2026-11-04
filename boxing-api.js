@@ -433,8 +433,8 @@ function theOddsApiEventTimeIsValid(value) {
 
 function theOddsApiEventMatchesFight(event, fight) {
   if (!event || !fight) return false;
-  const home = String(event.home_team || '').trim();
-  const away = String(event.away_team || '').trim();
+  const home = String(event.homeTeam || event.home_team || '').trim();
+  const away = String(event.awayTeam || event.away_team || '').trim();
   if (!home || !away) return false;
 
   const fighterA = fight.fighterA || fight.away?.name || fight.away?.fullName;
@@ -446,7 +446,7 @@ function theOddsApiEventMatchesFight(event, fight) {
   // Prevent matching a different rematch or historical listing with the same
   // names. Allow one calendar day either side for timezone/date-line differences.
   if (fight.date) {
-    const eventDate = String(event.commence_time || '').slice(0, 10);
+    const eventDate = String(event.commenceTime || event.commence_time || '').slice(0, 10);
     const fightDate = String(fight.date).slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(eventDate) && /^\d{4}-\d{2}-\d{2}$/.test(fightDate)) {
       const dayDifference = Math.abs(Date.parse(eventDate + 'T12:00:00Z') - Date.parse(fightDate + 'T12:00:00Z')) / 86400000;
