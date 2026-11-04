@@ -6516,6 +6516,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     // The Overview can receive Soccer key events even when ESPN's standalone
     // play list is empty or omitted. Reuse those records so the two views never
     // disagree about whether the match has published events.
+    const displayGame = isSoccerMatch && game.league !== 'SOCCER' ? { ...game, league: 'SOCCER' } : game;
     const soccerFallbackPlays = soccerEvents.map((event, index) => {
       const kind = event.soccerKind || event.kind || 'event';
       const players = Array.isArray(event.players) ? event.players : [];
@@ -6542,7 +6543,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     });
     // Soccer match feeds may expose events in the Overview data even when
     // the standalone play list is absent. Prefer the richer of the two.
-    const allPlays = game.league === 'SOCCER' && soccerFallbackPlays.length > normalizedPlays.length
+    const allPlays = isSoccerMatch && soccerFallbackPlays.length > normalizedPlays.length
       ? soccerFallbackPlays : (normalizedPlays.length ? normalizedPlays : soccerFallbackPlays);
     const hasDrivePlays = allDrives.some((drive) => Array.isArray(drive.plays) && drive.plays.length);
     if (!hasDrivePlays && !allPlays.length) {
@@ -6595,10 +6596,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     } else if (orderedPlays.length) {
       latestEntry = { play: orderedPlays[0], drive: null };
     }
-    renderPbpFocusCard(spotlight, latestEntry && latestEntry.play, game, latestEntry && latestEntry.drive, true);
+    renderPbpFocusCard(spotlight, latestEntry && latestEntry.play, displayGame, latestEntry && latestEntry.drive, true);
 
     const focusEntry = (play, drive) => () => {
-      renderPbpFocusCard(spotlight, play, game, drive, latestEntry && latestEntry.play === play);
+      renderPbpFocusCard(spotlight, play, displayGame, drive, latestEntry && latestEntry.play === play);
     };
     const maxPlays = 180;
     let rendered = 0;
@@ -6619,14 +6620,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         group.append(heading);
         for (const play of entry.plays) {
           if (rendered >= maxPlays) break;
-          group.append(buildPlayRow(play, game, focusEntry(play, drive), drive));
+          group.append(buildPlayRow(play, displayGame, focusEntry(play, drive), drive));
           rendered += 1;
         }
         feed.append(group);
       }
     } else {
       for (const play of orderedPlays.slice(0, maxPlays)) {
-        feed.append(buildPlayRow(play, game, focusEntry(play, null), null));
+        feed.append(buildPlayRow(play, displayGame, focusEntry(play, null), null));
         rendered += 1;
       }
     }
