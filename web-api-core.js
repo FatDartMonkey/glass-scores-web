@@ -840,8 +840,8 @@ const SCOREBOARD_STALE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function scoreboardFreshTtl(dateStr) {
   const value = String(dateStr || '');
-  if (/^\\d{6}$/.test(value)) return 10 * 60 * 1000;
-  if (!/^\\d{8}$/.test(value)) return SCOREBOARD_CACHE_TTL_MS;
+  if (/^\d{6}$/.test(value)) return 10 * 60 * 1000;
+  if (!/^\d{8}$/.test(value)) return SCOREBOARD_CACHE_TTL_MS;
 
   const now = new Date();
   const today = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
@@ -1726,7 +1726,7 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitio
     return { ok: false, error: 'Unsupported league.' };
   }
 
-  if (!/^\\d{8}$/.test(date)) {
+  if (!/^\d{8}$/.test(date)) {
     return { ok: false, error: 'A valid YYYYMMDD date is required.' };
   }
 
@@ -1736,7 +1736,7 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitio
       (Array.isArray(knownGameIds) ? knownGameIds : [])
         .slice(0, 1200)
         .map((id) => String(id || '').trim())
-        .filter((id) => /^\\w{1,80}$/.test(id))
+        .filter((id) => /^\w{1,80}$/.test(id))
     );
 
     // The device already has the matchup cards, so send only live score/status
