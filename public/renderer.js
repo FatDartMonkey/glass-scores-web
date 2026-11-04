@@ -243,6 +243,8 @@
   };
 
   const cards = new Map();
+  const scoreboardClientCache = new Map();
+  const SCOREBOARD_CLIENT_CACHE_TTL_MS = 90 * 1000;
   let scoreboardRequestSequence = 0;
   let customCalendarRequestSequence = 0;
   let customCalendarDateKeys = new Set();
@@ -837,8 +839,15 @@
     const next = new Date(selected.year, selected.month - 1, selected.day + days, 12, 0, 0, 0);
     state.selectedDate = next;
     cards.clear();
+    for (const league of SCORE_LEAGUES) {
+      state.data[league] = { games: [], loaded: false, error: null };
+    }
     paintDateBar();
-    refresh();
+    const request = refresh();
+    renderList();
+    renderFeaturedGame();
+    renderRightRail();
+    return request;
   }
 
   let nextGameDateSearchInFlight = false;
@@ -9727,6 +9736,62 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return postScoreRefreshPromise;
   }
 
+  function scoreboardClientCacheKey(league, dateParam) {
+    return `${league}:${dateParam}:${league === 'SOCCER' ? state.soccerCompetition : ''}`;
+  }
+
+  function fetchLeagueScoresCached(league, dateParam) {
+    const key = scoreboardClientCacheKey(league, dateParam);
+    const cached = scoreboardClientCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.promise || Promise.resolve(cached.value);
+    }
+
+    const promise = window.widget.fetchLeagueScores(
+      league,
+      dateParam,
+      league === 'SOCCER' ? state.soccerCompetition : undefined
+    ).then((result) => {
+      scoreboardClientCache.set(key, {
+        value: result,
+        expiresAt: Date.now() + (result && result.ok ? SCOREBOARD_CLIENT_CACHE_TTL_MS : 10000)
+      });
+      return result;
+    }).catch((error) => {
+      scoreboardClientCache.delete(key);
+      throw error;
+    });
+
+    scoreboardClientCache.set(key, {
+      promise,
+      expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS
+    });
+
+    if (scoreboardClientCache.size > 100) {
+      for (const [cacheKey, entry] of scoreboardClientCache) {
+        if (entry.expiresAt <= Date.now()) scoreboardClientCache.delete(cacheKey);
+      }
+    }
+    return promise;
+  }
+
+  function prefetchAdjacentScoreDays(dateParam, league) {
+    if (!SCORE_LEAGUES.includes(league)) return;
+    const year = Number(dateParam.slice(0, 4));
+    const month = Number(dateParam.slice(4, 6));
+    const day = Number(dateParam.slice(6, 8));
+    if (!year || !month || !day) return;
+
+    [-1, 1].forEach((offset) => {
+      const date = new Date(year, month - 1, day + offset, 12, 0, 0, 0);
+      const nextDate = toEspnDateLocal(date);
+      const key = scoreboardClientCacheKey(league, nextDate);
+      const existing = scoreboardClientCache.get(key);
+      if (existing && existing.expiresAt > Date.now()) return;
+      void fetchLeagueScoresCached(league, nextDate).catch(() => {});
+    });
+  }
+
   async function refresh() {
     const requestId = ++scoreboardRequestSequence;
     const dateParam = toEspnDateLocal(state.selectedDate);
@@ -9742,36 +9807,30 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     clearTimeout(state.timer);
 
     try {
-      let results;
-      if (tabAtStart === 'LIVE') {
-        results = await window.widget.fetchScores(dateParam, state.soccerCompetition);
-      } else {
-        const entries = await Promise.all(leaguesToLoad.map(async (league) => ({
-          league,
-          result: await window.widget.fetchLeagueScores(
-            league, dateParam, league === 'SOCCER' ? state.soccerCompetition : undefined
-          )
-        })));
-        results = Object.fromEntries(entries.map((entry) => [entry.league, entry.result]));
-      }
-      // A slow response for a previously selected date must never replace
-      // the scores for the user's latest selection.
+      const entries = await Promise.all(leaguesToLoad.map(async (league) => ({
+        league,
+        result: await fetchLeagueScoresCached(league, dateParam)
+      })));
       if (requestId !== scoreboardRequestSequence ||
           dateParam !== toEspnDateLocal(state.selectedDate)) return;
 
-      for (const lg of leaguesToLoad) {
-        const result = results && results[lg];
-        if (result && result.ok) {
-          state.data[lg] = { games: result.games, loaded: true, error: null };
-        } else {
-          state.data[lg] = {
-            games: [],
-            loaded: true,
-            error: (result && result.error) || 'Unknown error'
-          };
-        }
+      for (const entry of entries) {
+        const result = entry.result;
+        state.data[entry.league] = result && result.ok
+          ? { games: result.games, loaded: true, error: null }
+          : {
+              games: [],
+              loaded: true,
+              error: (result && result.error) || 'Unknown error'
+            };
       }
       state.fetchedAt = Date.now();
+
+      // Warm only the adjacent days for a single selected league. Home's
+      // all-sport view deliberately avoids multiplying background requests.
+      if (leaguesToLoad.length === 1 && SCORE_LEAGUES.includes(tabAtStart)) {
+        prefetchAdjacentScoreDays(dateParam, leaguesToLoad[0]);
+      }
     } catch (err) {
       if (requestId !== scoreboardRequestSequence) return;
       for (const league of leaguesToLoad) {
@@ -9969,11 +10028,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   });
 
   els.prevDay.addEventListener('click', () => {
-    findNearestEventDate(-1);
+    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports') {
+      findNearestEventDate(-1);
+    } else {
+      void shiftDate(-1);
+    }
   });
 
   els.nextDay.addEventListener('click', () => {
-    findNearestEventDate(1);
+    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports') {
+      findNearestEventDate(1);
+    } else {
+      void shiftDate(1);
+    }
   });
 
   // Use an in-app calendar instead of the browser's native date picker.
@@ -10023,6 +10090,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const result = await window.widget.fetchCalendarMonth(year, month, leagues, state.soccerCompetition);
       if (requestId !== customCalendarRequestSequence ||
           monthKey !== `${customCalendarMonth.getFullYear()}-${String(customCalendarMonth.getMonth() + 1).padStart(2, '0')}:${state.tab}:${state.soccerCompetition}`) return;
+      if (!result || !Array.isArray(result.leagues) || !result.leagues.length) {
+        throw new Error('No leagues returned calendar data.');
+      }
       customCalendarDateKeys = new Set((Array.isArray(result && result.eventTimes) ? result.eventTimes : [])
         .map((value) => {
           const date = new Date(value);
@@ -10032,7 +10102,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         }).filter(Boolean));
       state.calendarDateKeys = customCalendarDateKeys;
       renderCustomDateCalendar();
+      if (Array.isArray(result.failedLeagues) && result.failedLeagues.length) {
+        customCalendarLoadedKey = '';
+      }
     } catch (error) {
+      // Do not permanently memoize a failed calendar load. Reopening the
+      // calendar or changing months will retry the request.
+      if (requestId === customCalendarRequestSequence) customCalendarLoadedKey = '';
       console.warn('Calendar game dates could not be loaded:', error);
     }
   }
