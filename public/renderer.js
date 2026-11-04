@@ -7094,7 +7094,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     );
 
     const note = el('p', 'settings-footer-note',
-      'Settings are saved automatically on this device. Favorite teams are used to personalize the home feed.');
+      'Settings are saved automatically on this device. Home shows games from your favorite sports, leagues, and teams.');
     content.append(note);
     body.append(content);
     settingsDrawerBuilt = true;
@@ -7155,6 +7155,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
     if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
+    renderFavoriteLeaguePills();
+    renderFavoriteSportPills();
     renderFavoriteLeaguePills();
     renderFavoriteSportPills();
     renderTeamChips();
