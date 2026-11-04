@@ -1478,7 +1478,10 @@ async function resolveStream(gameInput, options = {}) {
 
     const candidateMap = new Map();
 
-    // Query catalog endpoints one at a time. A 429 stops the remaining work.
+    // For an in-progress game, sports_live is the authoritative first
+    // lookup. If it already contains a valid matchup, do not wait on the
+    // sports_today and league catalogs before checking the actual stream.
+    // Those catalogs remain fallbacks when the live catalog has no match.
     for (const catalog of catalogs) {
       try {
         const metas = await fetchCatalog(base, catalog, options.fetchImpl);
@@ -1492,6 +1495,10 @@ async function resolveStream(gameInput, options = {}) {
         }
       } catch (error) {
         if (error && error.code === 'RATE_LIMITED') throw error;
+      }
+
+      if (game.state === 'in' && catalog.id === 'sports_live' && candidateMap.size) {
+        break;
       }
     }
 
