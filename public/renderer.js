@@ -1850,11 +1850,13 @@
     // score refresh. Resolve sources only after the user clicks WATCH.
     view.watchBtn.hidden = !watchEligible;
     view.watchBtn.disabled = !watchEligible;
-    view.watchBtn.classList.remove('stream-available', 'stream-unavailable');
+    applyGameWatchAvailability(view.watchBtn, game);
     view.watchBtn.setAttribute('aria-disabled', String(!watchEligible));
-    view.watchBtn.title = watchEligible
-      ? 'Check available stream sources'
-      : 'Live streams are not available for this game';
+    if (!watchEligible) {
+      view.watchBtn.classList.remove('stream-available');
+      view.watchBtn.classList.add('stream-unavailable');
+      view.watchBtn.title = 'Live streams are not available for this game';
+    }
     const pinnedKey = String(state.settings.pinnedGameKey || '');
     const isPinnedGame = !!pinnedKey && gameSettingsKey(game) === pinnedKey;
     view.root.classList.toggle('pinned-game-card', isPinnedGame);
@@ -2320,6 +2322,33 @@
   // independent, resizable Electron window. The main widget never embeds
   // or restores a stream after the player window is closed.
   let watchResolvedStreams = [];
+  // null/absent = not checked yet; true = playable provider source confirmed;
+  // false = provider checked and returned no compatible playable source.
+  const watchAvailabilityByGameKey = new Map();
+
+  function setGameWatchAvailability(game, available) {
+    const key = gameSettingsKey(game);
+    if (!key) return;
+    watchAvailabilityByGameKey.set(key, !!available);
+    document.querySelectorAll('.game-watch-btn, .featured-watch').forEach((button) => {
+      if (button.dataset.gameKey !== key) return;
+      button.classList.toggle('stream-available', !!available);
+      button.classList.toggle('stream-unavailable', !available);
+      button.setAttribute('aria-label', available ? 'Playable stream source confirmed' : 'No playable stream source found');
+      button.title = available ? 'Playable stream source confirmed' : 'No playable stream source currently available';
+    });
+  }
+
+  function applyGameWatchAvailability(button, game) {
+    const key = gameSettingsKey(game);
+    button.dataset.gameKey = key;
+    const known = watchAvailabilityByGameKey.get(key);
+    button.classList.toggle('stream-available', known === true);
+    button.classList.toggle('stream-unavailable', known === false);
+    if (known === true) button.title = 'Playable stream source confirmed';
+    else if (known === false) button.title = 'No playable stream source currently available';
+    else button.title = 'Check available stream sources';
+  }
 
   let watchSelectedEventTitle = '';
 
@@ -2684,12 +2713,14 @@
           'Sports Streams · Rate limited'
         );
       } else {
+        setGameWatchAvailability(game, false);
         setWatchStatus(message, 'Sports Streams · No source');
       }
       return;
     }
 
     watchResolvedStreams = result.streams;
+    setGameWatchAvailability(game, watchResolvedStreams.length > 0);
     setWatchSourceOptions(watchResolvedStreams);
 
     if (els.watchSourceSelect) els.watchSourceSelect.value = '0';
@@ -8711,10 +8742,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if ((game.league === 'UFC' && game.state !== 'post') || (game.league !== 'UFC' && game.state === 'in')) {
       const watch = el('button', 'featured-watch', 'WATCH LIVE');
       watch.type = 'button';
-      watch.dataset.gameKey = gameSettingsKey(game);
+      applyGameWatchAvailability(watch, game);
       watch.disabled = false;
       watch.setAttribute('aria-disabled', 'false');
-      watch.title = 'Check available stream sources';
       watch.onclick = () => openWatchForGame(game);
       actions.append(watch);
     }
