@@ -12546,3 +12546,20 @@ html.pwa-installed body {
 }
 .team-logo-frame.team-logo-text-fallback .team-logo-fallback[hidden] { display: none !important; }
 
+/* Final override: legacy PWA/card selectors force logo images to display:block.
+   A failed logo must be fully removed so the text wordmark is unobstructed. */
+.card .team-logo-frame.team-logo-text-fallback > img.logo,
+.pwa-web .card .team-logo-frame.team-logo-text-fallback > img.logo,
+.card .team .abbr[hidden] {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 0 !important;
+  max-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
