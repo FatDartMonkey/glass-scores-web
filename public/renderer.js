@@ -7145,7 +7145,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     );
 
     const note = el('p', 'settings-footer-note',
-      'Settings are saved automatically on this device. Home shows games from your favorite sports, leagues, and teams.');
+      'Confirm your favorite sports and leagues to apply them to Home. Other settings are saved automatically.');
     content.append(note);
     body.append(content);
     settingsDrawerBuilt = true;
