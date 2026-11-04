@@ -13185,3 +13185,40 @@ html.pwa-installed body {
   .favorite-onboarding-actions { position:static; padding:0; background:none; }
   .favorite-onboarding-actions button { flex:1; }
 }
+
+
+/* Native Android date dialogs cannot inherit website styling. Use this
+   responsive, fully themed in-app calendar on every platform instead. */
+.custom-date-picker[hidden] { display:none !important; }
+.custom-date-picker { position:fixed; inset:0; z-index:10050; display:flex; align-items:center; justify-content:center; padding:18px; }
+.custom-date-picker-backdrop { position:absolute; inset:0; width:100%; height:100%; border:0; background:rgba(3,5,10,.76); backdrop-filter:blur(9px); -webkit-backdrop-filter:blur(9px); }
+.custom-date-dialog { position:relative; z-index:1; width:min(100%,390px); max-height:min(88dvh,680px); overflow:auto; padding:22px; border:1px solid var(--card-border,rgba(255,255,255,.12)); border-radius:24px; background:var(--panel, #171a20); color:var(--text,#f2f4f8); box-shadow:0 24px 80px rgba(0,0,0,.5); }
+.custom-date-header { padding:2px 2px 20px; }
+.custom-date-eyebrow { color:var(--muted,#9ba4b3); font-size:10px; font-weight:850; letter-spacing:.16em; }
+.custom-date-selected-label { margin-top:9px; color:var(--muted,#9ba4b3); font-size:13px; font-weight:650; }
+.custom-date-selected-value { margin-top:5px; font-size:clamp(23px,6vw,30px); line-height:1.2; font-weight:800; letter-spacing:-.04em; }
+.custom-date-month-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0 14px; border-top:1px solid var(--card-border,rgba(255,255,255,.09)); }
+.custom-date-month-label { padding:7px 0; color:var(--text,#f2f4f8); font-size:15px; font-weight:750; }
+.custom-date-nav { display:flex; gap:8px; }
+.custom-date-nav button { width:38px; height:38px; border:1px solid var(--card-border,rgba(255,255,255,.1)); border-radius:12px; color:var(--text,#f2f4f8); font-size:25px; line-height:1; }
+.custom-date-weekdays,.custom-date-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; text-align:center; }
+.custom-date-weekdays { padding:7px 0 9px; color:var(--muted,#9ba4b3); font-size:11px; font-weight:750; }
+.custom-date-day { position:relative; display:grid; place-items:center; width:100%; aspect-ratio:1; min-height:36px; border:1px solid transparent; border-radius:13px; color:var(--text,#f2f4f8); font-size:14px; font-weight:650; }
+.custom-date-day.outside-month { color:var(--faint,#657080); opacity:.48; }
+.custom-date-day.today:not(.selected) { border-color:var(--accent,#6688df); color:var(--accent,#8ba8ff); }
+.custom-date-day.selected { background:var(--accent,#647fce); color:#fff; box-shadow:0 5px 18px rgba(72,103,190,.3); }
+.custom-date-day:active,.custom-date-nav button:active { transform:scale(.95); }
+.custom-date-footer { display:flex; align-items:center; justify-content:space-between; margin-top:17px; padding-top:14px; border-top:1px solid var(--card-border,rgba(255,255,255,.09)); }
+.custom-date-footer button { padding:9px 12px; border-radius:11px; color:var(--text,#f2f4f8); font-size:13px; font-weight:750; }
+.custom-date-today { color:var(--accent,#8ba8ff) !important; }
+.custom-date-cancel { color:var(--muted,#9ba4b3) !important; }
+:root[data-theme="light"] .custom-date-dialog { background:#f7f8fb; border-color:rgba(25,35,55,.12); color:#202633; }
+:root[data-theme="light"] .custom-date-month-label,:root[data-theme="light"] .custom-date-nav button,:root[data-theme="light"] .custom-date-day,:root[data-theme="light"] .custom-date-footer button { color:#202633; }
+:root[data-theme="light"] .custom-date-day.selected { color:#fff; }
+@media(max-width:480px) {
+ .custom-date-picker { align-items:flex-end; padding:0; }
+ .custom-date-dialog { width:100%; max-width:none; max-height:min(82dvh,650px); padding:20px 19px calc(20px + env(safe-area-inset-bottom)); border-radius:25px 25px 0 0; animation:customCalendarRise .2s ease-out; }
+ .custom-date-day { min-height:39px; font-size:14px; border-radius:12px; }
+ .custom-date-weekdays,.custom-date-grid { gap:4px; }
+}
+@keyframes customCalendarRise { from { transform:translateY(22px); opacity:.6; } to { transform:translateY(0); opacity:1; } }
