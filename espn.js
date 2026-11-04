@@ -104,11 +104,28 @@ function normalizeTeam(c, league) {
   ];
   const hasExplicitLogo = suppliedLogoValues.some((value) => !!normalizeLogoUrl(value));
   const logos = teamLogoCandidates(team, league);
+  const abbreviation = String(team.abbreviation || team.abbr || '---');
+  const composedName = [team.location, team.name || team.nickname]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .filter((part, index, parts) => index === 0 || part.toLowerCase() !== parts[index - 1].toLowerCase())
+    .join(' ');
+  const nameCandidates = [
+    team.displayName,
+    team.fullName,
+    composedName,
+    team.shortDisplayName,
+    team.name,
+    abbreviation
+  ].map((value) => String(value || '').trim()).filter(Boolean);
+  const fullName = nameCandidates.find((value) =>
+    value !== abbreviation && !/[…]|\.\.\.$/.test(value) && value.length > 4
+  ) || nameCandidates[0] || abbreviation;
   return {
     id: String(team.id || ''),
-    abbr: team.abbreviation || '---',
-    name: team.shortDisplayName || team.displayName || '',
-    fullName: team.displayName || team.shortDisplayName || '',
+    abbr: abbreviation,
+    name: team.shortDisplayName || fullName,
+    fullName,
     color: team.color ? '#' + team.color : '#3b82f6',
     logo: logos[0] || '',
     logoCandidates: logos,
