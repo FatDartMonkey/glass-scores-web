@@ -844,9 +844,12 @@ function scoreboardFreshTtl(dateStr) {
   if (!/^\d{8}$/.test(value)) return SCOREBOARD_CACHE_TTL_MS;
 
   const now = new Date();
-  const today = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
-  if (value < today) return 24 * 60 * 60 * 1000;
-  if (value > today) return SCOREBOARD_CACHE_TTL_MS;
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const yesterdayDate = new Date(todayUtc - 24 * 60 * 60 * 1000);
+  const yesterday = `${yesterdayDate.getUTCFullYear()}${String(yesterdayDate.getUTCMonth() + 1).padStart(2, '0')}${String(yesterdayDate.getUTCDate()).padStart(2, '0')}`;
+  // Treat yesterday as active too, because users' local calendar day can lag
+  // UTC by up to a full day. Only older dates get the long completed-game TTL.
+  if (value < yesterday) return 24 * 60 * 60 * 1000;
   return SCOREBOARD_CACHE_TTL_MS;
 }
 
