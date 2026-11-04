@@ -1746,7 +1746,8 @@ ipcMain.handle('scores:warm-range', async (_event, requestedLeagues, soccerCompe
     for (const date of dates) {
       const comp = league === 'SOCCER' ? competition : undefined;
       const key = `${league}:${date}:${league === 'SOCCER' ? competition : ''}`;
-      if (scoreboardCache.has(key) || scoreboardWarmJobs.has(key)) continue;
+      const cachedEntry = scoreboardCache.get(key);
+      if ((cachedEntry && (cachedEntry.promise || cachedEntry.expiresAt > Date.now())) || scoreboardWarmJobs.has(key)) continue;
       jobs.push({ key, league, date, comp });
     }
   }
