@@ -6197,7 +6197,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function pbpActionLabel(play, game) {
-    const text = String((play && (play.type || play.text)) || '').toLowerCase();
+    const text = [play && play.type, play && play.text].filter(Boolean).join(' ').toLowerCase();
     if ((play && play.touchdown) || /touchdown/.test(text)) return 'TOUCHDOWN';
     if ((play && play.turnover) || /intercept|fumble|turnover/.test(text)) return 'TURNOVER';
     if (/sack/.test(text)) return 'SACK';
