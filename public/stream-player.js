@@ -79,9 +79,7 @@
     else if (!contentType) contentType = 'video/mp4';
     try {
       const mediaInfo = new chrome.cast.media.MediaInfo(source.url, contentType);
-      const sourceStreamType = String(source.streamType || '').toUpperCase();
-      const isVod = source.isLive === false || source.live === false || sourceStreamType === 'BUFFERED';
-      mediaInfo.streamType = isVod ? chrome.cast.media.StreamType.BUFFERED : chrome.cast.media.StreamType.LIVE;
+      mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
       metadata.title = title.textContent || 'Scores and Streams'; metadata.subtitle = source.name || 'Live sports stream';
       mediaInfo.metadata = metadata;
