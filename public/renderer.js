@@ -9985,7 +9985,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const result = await window.widget.fetchCalendarMonth(year, month, leagues, state.soccerCompetition);
       if (requestId !== customCalendarRequestSequence ||
           monthKey !== `${customCalendarMonth.getFullYear()}-${String(customCalendarMonth.getMonth() + 1).padStart(2, '0')}:${state.tab}:${state.soccerCompetition}`) return;
-      customCalendarDateKeys = new Set(Array.isArray(result && result.dates) ? result.dates : []);
+      customCalendarDateKeys = new Set((Array.isArray(result && result.eventTimes) ? result.eventTimes : [])
+        .map((value) => {
+          const date = new Date(value);
+          return Number.isFinite(date.getTime()) ? toEspnDateLocal(date) : '';
+        }).filter(Boolean));
       state.calendarDateKeys = customCalendarDateKeys;
       renderCustomDateCalendar();
     } catch (error) {
