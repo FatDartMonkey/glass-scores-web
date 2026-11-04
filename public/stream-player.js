@@ -13,6 +13,14 @@
   let remoteController = null;
   let castLoadInProgress = false;
   let airPlaySupported = typeof video.webkitShowPlaybackTargetPicker === 'function';
+  let playbackGeneration = 0;
+  let playbackStarted = false;
+  let playbackRetryAttempts = 0;
+  let playbackStartupTimer = null;
+  let playbackStallTimer = null;
+  let playbackRetryTimer = null;
+  let playbackStableTimer = null;
+  const MAX_PLAYBACK_RECOVERIES = 2;
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
   function showStatus(message) {
@@ -24,7 +32,22 @@
     status.hidden = true;
   }
 
+  function clearPlaybackHealthTimers() {
+    window.clearTimeout(playbackStartupTimer);
+    window.clearTimeout(playbackStallTimer);
+    window.clearTimeout(playbackRetryTimer);
+    window.clearTimeout(playbackStableTimer);
+    playbackStartupTimer = null;
+    playbackStallTimer = null;
+    playbackRetryTimer = null;
+    playbackStableTimer = null;
+  }
+
   function stopPlayback() {
+    playbackGeneration += 1;
+    clearPlaybackHealthTimers();
+    playbackStarted = false;
+    playbackRetryAttempts = 0;
     if (hls) {
       try { hls.destroy(); } catch (_) {}
       hls = null;
@@ -36,6 +59,79 @@
     try { video.pause(); } catch (_) {}
     video.removeAttribute('src');
     video.load();
+  }
+
+  function scheduleHlsRecovery(instance, reason) {
+    if (!instance || hls !== instance || playbackRetryTimer) return;
+    if (playbackRetryAttempts >= MAX_PLAYBACK_RECOVERIES) {
+      showStatus('This stream keeps losing its video segments. Try another source or a lower resolution.');
+      console.warn('[stream-player] Playback recovery limit reached.', { reason, attempts: playbackRetryAttempts });
+      return;
+    }
+
+    const attempt = ++playbackRetryAttempts;
+    const generation = playbackGeneration;
+    const delay = attempt === 1 ? 1200 : 3500;
+    showStatus(reason === 'media'
+      ? 'Recovering the video decoder…'
+      : `The stream stalled. Reconnecting video segments (${attempt}/${MAX_PLAYBACK_RECOVERIES})…`);
+
+    playbackRetryTimer = window.setTimeout(() => {
+      playbackRetryTimer = null;
+      if (generation !== playbackGeneration || hls !== instance) return;
+      try {
+        if (reason === 'media') instance.recoverMediaError();
+        else instance.startLoad(-1);
+      } catch (error) {
+        console.warn('[stream-player] HLS recovery attempt failed:', error);
+      }
+      if (!video.paused) video.play().catch(() => {});
+      if (!playbackStarted) armPlaybackStartupWatchdog(instance, 18000);
+      else armPlaybackStallWatchdog(instance, 10000);
+    }, delay);
+  }
+
+  function armPlaybackStartupWatchdog(instance, delay = 25000) {
+    window.clearTimeout(playbackStartupTimer);
+    const generation = playbackGeneration;
+    playbackStartupTimer = window.setTimeout(() => {
+      playbackStartupTimer = null;
+      if (generation !== playbackGeneration || hls !== instance || playbackStarted || video.paused || video.ended) return;
+      if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && video.currentTime > 0) return;
+      scheduleHlsRecovery(instance, 'startup');
+    }, delay);
+  }
+
+  function armPlaybackStallWatchdog(instance, delay = 10000) {
+    window.clearTimeout(playbackStallTimer);
+    const generation = playbackGeneration;
+    playbackStallTimer = window.setTimeout(() => {
+      playbackStallTimer = null;
+      if (generation !== playbackGeneration || hls !== instance || video.paused || video.ended) return;
+      if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return;
+      scheduleHlsRecovery(instance, 'stall');
+    }, delay);
+  }
+
+  function markPlaybackStarted() {
+    playbackStarted = true;
+    window.clearTimeout(playbackStartupTimer);
+    window.clearTimeout(playbackStallTimer);
+    window.clearTimeout(playbackRetryTimer);
+    playbackStartupTimer = null;
+    playbackStallTimer = null;
+    playbackRetryTimer = null;
+    hideStatus();
+
+    // Only reset the retry budget after playback has remained healthy for a
+    // while, so a rapid connect/buffer/connect loop cannot retry forever.
+    window.clearTimeout(playbackStableTimer);
+    const generation = playbackGeneration;
+    playbackStableTimer = window.setTimeout(() => {
+      if (generation === playbackGeneration && !video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+        playbackRetryAttempts = 0;
+      }
+    }, 45000);
   }
 
   function isHlsSource(source) {
@@ -418,9 +514,30 @@
       if (HlsLib && HlsLib.isSupported()) {
         const config = {
           enableWorker: true,
-          lowLatencyMode: true,
+          // These addon streams are regular HLS playlists, not guaranteed
+          // Low-Latency HLS. Avoid chasing the live edge too aggressively.
+          lowLatencyMode: false,
+          liveSyncDurationCount: 4,
+          liveMaxLatencyDurationCount: 12,
+          maxLiveSyncPlaybackRate: 1.03,
+          initialLiveManifestSize: 4,
+          maxBufferLength: 45,
+          maxMaxBufferLength: 90,
+          maxBufferHole: 0.5,
+          highBufferWatchdogPeriod: 2,
+          nudgeOnVideoHole: true,
           backBufferLength: 90,
-          liveSyncDurationCount: 3
+          // Bounded retry policy for intermittent CDN/segment failures.
+          manifestLoadingTimeOut: 15000,
+          manifestLoadingMaxRetry: 3,
+          manifestLoadingRetryDelay: 1000,
+          levelLoadingTimeOut: 15000,
+          levelLoadingMaxRetry: 4,
+          levelLoadingRetryDelay: 1000,
+          fragLoadingTimeOut: 25000,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 1000,
+          fragLoadingMaxRetryTimeout: 12000
         };
 
         if (hasHeaders) {
@@ -452,25 +569,33 @@
         hls = instance;
 
         instance.on(HlsLib.Events.ERROR, (_event, data) => {
-          if (!data || !data.fatal || hls !== instance) return;
+          if (!data || hls !== instance) return;
+
+          if (!data.fatal) {
+            // HLS.js normally retries transient segment/playlist errors itself.
+            // Keep the user informed without tearing down an otherwise healthy
+            // playback session or treating one dropped segment as a dead stream.
+            if (/FRAG_LOAD_(ERROR|TIMEOUT)|LEVEL_LOAD_(ERROR|TIMEOUT)|MANIFEST_LOAD_(ERROR|TIMEOUT)/.test(String(data.details || '')) &&
+                !video.paused && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+              showStatus('A stream segment is delayed. HLS is retrying…');
+            }
+            return;
+          }
+
+          console.warn('[stream-player] Fatal HLS error:', {
+            type: data.type,
+            details: data.details,
+            responseCode: data.response?.code || data.networkDetails?.status || null,
+            reason: data.reason || ''
+          });
 
           if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
-            showStatus(
-              'This HLS stream could not be reached. It may be offline, expired, or blocked by its CORS policy.'
-            );
+            scheduleHlsRecovery(instance, 'network');
           } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
-            try {
-              instance.recoverMediaError();
-            } catch (_) {
-              showStatus('The video decoder could not recover this HLS stream.');
-            }
+            scheduleHlsRecovery(instance, 'media');
           } else {
-            showStatus('This HLS source could not be played. Try another source.');
-
-            try {
-              instance.destroy();
-            } catch (_) {}
-
+            showStatus('This HLS source could not be decoded. Try another source.');
+            try { instance.destroy(); } catch (_) {}
             if (hls === instance) hls = null;
           }
         });
@@ -480,8 +605,15 @@
         });
 
         instance.on(HlsLib.Events.MANIFEST_PARSED, () => {
-          showStatus('HLS stream connected. Starting playback…');
-          video.play().catch(() => {});
+          if (hls !== instance) return;
+          showStatus('Playlist loaded. Waiting for video segments…');
+          video.play().then(() => {
+            if (hls === instance && !playbackStarted) armPlaybackStartupWatchdog(instance);
+          }).catch((error) => {
+            if (hls !== instance) return;
+            showStatus('Stream is ready. Press Play to begin playback.');
+            console.info('[stream-player] Browser requires a manual Play action:', String(error?.message || error));
+          });
         });
 
         instance.attachMedia(video);
@@ -571,10 +703,20 @@
     if (!Number.isInteger(index)) return;
     if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
-  video.addEventListener('playing', hideStatus);
-  video.addEventListener('waiting', () => showStatus('Buffering live stream…'));
+  video.addEventListener('playing', markPlaybackStarted);
+  video.addEventListener('waiting', () => {
+    if (video.paused || video.ended) return;
+    showStatus(playbackStarted ? 'Buffering live stream…' : 'Waiting for the first video segments…');
+    if (hls && !playbackRetryTimer) armPlaybackStallWatchdog(hls, playbackStarted ? 10000 : 25000);
+  });
+  video.addEventListener('stalled', () => {
+    if (video.paused || video.ended || !hls) return;
+    if (!status.hidden) return;
+    showStatus('The stream connection paused. Checking the video feed…');
+    armPlaybackStallWatchdog(hls, 10000);
+  });
   video.addEventListener('error', () => {
-    if (!hls) showStatus('The video element reported a playback error. Try another source.');
+    if (!hls) showStatus(video.error?.message || 'The video element reported a playback error. Try another source.');
   });
 
   // Do not intercept the video's native fullscreen button. Chromium owns that
