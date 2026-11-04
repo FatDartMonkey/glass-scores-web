@@ -787,6 +787,12 @@
       uniqueStreams.push(stream);
     }
     streams = uniqueStreams;
+    if (!streams.length) {
+      sourceSelect.replaceChildren();
+      sourceSelect.disabled = true;
+      showStatus('No playable stream sources were supplied for this game. Return to Scores and try again later.');
+      return;
+    }
     sourceSelect.replaceChildren();
     streams.forEach((stream, index) => {
       const option = document.createElement('option');
