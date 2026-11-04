@@ -8,6 +8,11 @@
   let streams = [];
   let hls = null;
   let dash = null;
+  let castContext = null;
+  let remotePlayer = null;
+  let remoteController = null;
+  const remotePlayPause = document.getElementById('remotePlayPause');
+  const castStop = document.getElementById('castStop');
   function showStatus(message) {
     status.textContent = message;
     status.hidden = false;
@@ -34,6 +39,55 @@
   function setFullscreen(value) {
     document.body.classList.toggle('fullscreen', !!value);
   }
+  function updateCastControls() {
+    const connected = !!(castContext && castContext.getCurrentSession());
+    remotePlayPause.hidden = !connected; castStop.hidden = !connected;
+    if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
+  }
+  function initializeCast() {
+    if (!window.cast || !window.cast.framework || castContext) return;
+    try {
+      castContext = cast.framework.CastContext.getInstance();
+      castContext.setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+      remotePlayer = new cast.framework.RemotePlayer();
+      remoteController = new cast.framework.RemotePlayerController(remotePlayer);
+      remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
+      castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
+      castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, updateCastControls);
+      updateCastControls();
+    } catch (error) { console.warn('Google Cast could not initialize:', error); }
+  }
+  async function castSelectedSource() {
+    if (!castContext || !castContext.getCurrentSession()) { showStatus('Choose a Chromecast or Google TV device using the Cast icon.'); return; }
+    const source = streams[Number(sourceSelect.value || 0)];
+    if (!source || !source.url) { showStatus('Select a valid stream before casting.'); return; }
+    const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
+    if (Object.keys(headers).length) { showStatus('This stream needs private request headers, so it cannot be sent directly to your TV. Choose a source without custom headers.'); return; }
+    if (!/^https?:\/\//i.test(source.url)) { showStatus('This stream does not have a TV-accessible web URL and cannot be cast directly.'); return; }
+    const type = String(source.type || '').toLowerCase();
+    const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(source.url);
+    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) || /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+    let contentType = source.mimeType || '';
+    if (isHls) contentType = 'application/x-mpegURL';
+    else if (isDash) contentType = 'application/dash+xml';
+    else if (!contentType) contentType = 'video/mp4';
+    try {
+      const mediaInfo = new chrome.cast.media.MediaInfo(source.url, contentType);
+      mediaInfo.streamType = chrome.cast.media.StreamType.LIVE;
+      const metadata = new chrome.cast.media.GenericMediaMetadata();
+      metadata.title = title.textContent || 'Scores and Streams'; metadata.subtitle = source.name || 'Live sports stream';
+      mediaInfo.metadata = metadata;
+      const request = new chrome.cast.media.LoadRequest(mediaInfo); request.autoplay = true;
+      await castContext.getCurrentSession().loadMedia(request);
+      stopPlayback(); showStatus('Casting to your TV. Use the controls here or your TV/Google Home controls.'); updateCastControls();
+    } catch (error) {
+      console.error('Cast media load failed:', error);
+      showStatus('The TV could not play this source. It may require browser-only access, custom headers, or a format the receiver does not support. Phone playback remains available.');
+    }
+  }
+  remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
+  castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
+
 
   /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
 
@@ -309,7 +363,8 @@
 
   sourceSelect.addEventListener('change', () => {
     const index = Number(sourceSelect.value);
-    if (Number.isInteger(index)) playSource(index);
+    if (!Number.isInteger(index)) return;
+    if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
   video.addEventListener('playing', hideStatus);
   video.addEventListener('waiting', () => showStatus('Buffering live stream…'));
@@ -329,6 +384,8 @@
     }
   });
 
+  window.addEventListener('scores-cast-api', initializeCast);
+  if (window.__scoresCastAvailable && window.cast && window.cast.framework) initializeCast();
   window.streamPlayer.onFullscreenChange(setFullscreen);
   window.streamPlayer.onLoad(receivePayload);
 })();
