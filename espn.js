@@ -532,7 +532,7 @@ function normalizePlay(p, teamsById, athletesById, league) {
   // An assist is only confirmed from an explicit ESPN participant role,
   // assist field, or commentary phrase. Do not assume a second participant
   // is the assister: it may be a defender or another player involved.
-  const explicitAssistPhrase = String(text || '').match(/\\b(?:assisted by|assist(?:ed)? by)\\s+([^.;(]+)/i);
+  const explicitAssistPhrase = String(text || '').match(/\b(?:assisted by|assist(?:ed)? by)\s+([^.;(]+)/i);
   const explicitAssistNames = [];
   if (explicitAssistPhrase && explicitAssistPhrase[1]) explicitAssistNames.push(explicitAssistPhrase[1].trim());
   const assistValues = []
@@ -552,9 +552,9 @@ function normalizePlay(p, teamsById, athletesById, league) {
       }
     }
   }
-  const assistRolePlayers = uniquePlayers.filter((player) => /\\bassist(?:er)?\\b/i.test(String(player.role || '')));
+  const assistRolePlayers = uniquePlayers.filter((player) => /\bassist(?:er|ed)?\b/i.test(String(player.role || '')));
   const normalizePlayerName = (value) => String(value || '').toLowerCase().normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const textMatchedAssists = explicitAssistNames.map((name) => {
     const normalized = normalizePlayerName(name);
     if (!normalized) return null;
@@ -571,7 +571,7 @@ function normalizePlay(p, teamsById, athletesById, league) {
       assistedBy.push(player);
     }
   }
-  const isUnassisted = /\\bunassisted\\b/i.test(String(text || '')) ||
+  const isUnassisted = /\bunassisted\b/i.test(String(text || '')) ||
     p.assisted === false || p.assist === false || p.assistCount === 0;
   const assistStatus = assistedBy.length ? 'assisted' : isUnassisted ? 'unassisted' : 'unknown';
 
