@@ -1606,8 +1606,20 @@ async function searchEspnPlayers(query, preferredLeague) {
         league: lg,
         position: it.position || (lg === 'UFC' ? 'UFC Fighter' : ''),
         jersey: it.jersey || '',
-        team: (it.teamRelationships && it.teamRelationships[0] && it.teamRelationships[0].core && it.teamRelationships[0].core.displayName) || it.subtitle || (lg === 'UFC' ? 'UFC' : ''),
-        teamAbbr: (it.teamRelationships && it.teamRelationships[0] && it.teamRelationships[0].core && it.teamRelationships[0].core.abbreviation) || '',
+        team: (() => {
+          const relationship = Array.isArray(it.teamRelationships) ? it.teamRelationships[0] : null;
+          const core = relationship && relationship.core;
+          const candidates = [core && core.displayName, core && core.shortDisplayName, core && core.name,
+            relationship && relationship.displayName, relationship && relationship.name,
+            typeof it.subtitle === 'string' ? it.subtitle : '', lg === 'UFC' ? 'UFC' : ''];
+          return candidates.find((value) => typeof value === 'string' && value.trim()) || '';
+        })(),
+        teamAbbr: (() => {
+          const relationship = Array.isArray(it.teamRelationships) ? it.teamRelationships[0] : null;
+          const core = relationship && relationship.core;
+          const value = core && (core.abbreviation || core.abbr) || relationship && (relationship.abbreviation || relationship.abbr);
+          return typeof value === 'string' ? value : '';
+        })(),
         headshot
       };
       registerPlayerInDatabase(playerObj);
