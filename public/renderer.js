@@ -9288,7 +9288,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (game.league === 'UFC' || summary || state.rightRailRequested.has(cacheKey)) return;
     state.rightRailRequested.add(cacheKey);
-    Promise.resolve(window.widget.fetchSummary(game.league, game.eventId || game.id))
+    Promise.resolve(window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId))
       .then((res) => {
         if (res && res.ok && res.summary) {
           state.summaryCache.set(cacheKey, res.summary);
@@ -9326,7 +9326,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const cacheKey = `${game.league}:${game.id}`;
       summaryLeaderPrimeInFlight.add(cacheKey);
       try {
-        const res = await window.widget.fetchSummary(game.league, game.eventId || game.id);
+        const res = await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
         if (res && res.ok && res.summary) {
           state.summaryCache.set(cacheKey, res.summary);
           const cardView = cards.get(cacheKey);
