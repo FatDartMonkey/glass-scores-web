@@ -517,8 +517,18 @@
     body.append(matchup);
     const meta = document.createElement('div'); meta.className = 'boxing-detail-meta';
     const profileSource = [...new Set([fight.away?.profile?.source, fight.home?.profile?.source].filter(Boolean))].join(' + ');
-    [['DATE', fmtDate(fight.date)], ['SCHEDULED TIME', fightTimeCaption(fight) ? fightTimeCaption(fight) + ' · ' + fightTimeLabel(fight) : fightTimeLabel(fight)], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['TIME SOURCE', fight.scheduleTimeSource || 'ESPN schedule data'], ['PROFILE DATA', profileSource || 'Scheduled bout information']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
-    body.append(meta); overlay.hidden = false;
+    [['DATE', fmtDate(fight.date)], ['SCHEDULED TIME', fightTimeCaption(fight) ? fightTimeCaption(fight) + ' · ' + fightTimeLabel(fight) : fightTimeLabel(fight)], ['BROADCAST START', fight.broadcastStartTimeLabel || 'Not listed'], ['CARD', fight.eventName || '—'], ['LOCATION', fight.location || fight.venue || '—'], ['BROADCAST', fight.broadcast || 'Not listed by ESPN'], ['WEIGHT CLASS', fight.weightClass || 'Not listed'], ['ROUNDS', fight.rounds ? String(fight.rounds) : 'Not listed'], ['TITLE', fight.title || (fight.titleFight ? 'Title fight' : 'Non-title bout')], ['TIME SOURCE', fight.scheduleTimeSource || 'ESPN schedule data'], ['PROFILE DATA', profileSource || 'Scheduled bout information']].forEach(([label, value]) => { const item = document.createElement('div'); item.className = 'boxing-detail-meta-card'; const l = document.createElement('span'); l.className = 'boxing-detail-meta-label'; l.textContent = label; const v = document.createElement('strong'); v.className = 'boxing-detail-meta-value'; v.textContent = value; item.append(l, v); meta.append(item); });
+    body.append(meta);
+    if (fight.scheduleSourceUrl && /^https:\/\/box\.live\/fights\/[a-z0-9-]+\/?$/i.test(fight.scheduleSourceUrl)) {
+      const sourceLink = document.createElement('a');
+      sourceLink.className = 'boxing-detail-source-link';
+      sourceLink.href = fight.scheduleSourceUrl;
+      sourceLink.target = '_blank';
+      sourceLink.rel = 'noopener noreferrer';
+      sourceLink.textContent = 'VIEW BOX.LIVE FIGHT DETAILS ↗';
+      body.append(sourceLink);
+    }
+    overlay.hidden = false;
   }
   function closeFightDetail() { const overlay = document.getElementById('boxingFightDetail'); if (overlay) overlay.hidden = true; state.selectedFight = null; }
 
