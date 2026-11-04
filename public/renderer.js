@@ -6809,10 +6809,154 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* ---------------------------------------------------------------- */
   /* Settings Drawer                                                   */
   /* ---------------------------------------------------------------- */
+  let settingsDrawerBuilt = false;
+
+  function buildSettingsDrawerUI() {
+    if (settingsDrawerBuilt || !els.settingsDrawer) return;
+    const body = els.settingsDrawer.querySelector('.overlay-body');
+    if (!body) return;
+    body.replaceChildren();
+    body.classList.add('settings-drawer-body');
+
+    const content = el('div', 'settings-content');
+    const intro = el('div', 'settings-intro');
+    intro.append(
+      el('div', 'settings-intro-kicker', 'PERSONALIZE YOUR EXPERIENCE'),
+      el('h2', 'settings-intro-title', 'Settings'),
+      el('p', 'settings-intro-copy', 'Customize your scoreboard, choose your favorite teams, and control how often scores refresh.')
+    );
+    content.append(intro);
+
+    const makeGroup = (title, hint) => {
+      const group = el('section', 'settings-group settings-panel-group');
+      group.setAttribute('aria-label', title);
+      group.append(el('h3', 'settings-group-title', title));
+      if (hint) group.append(el('p', 'settings-hint', hint));
+      content.append(group);
+      return group;
+    };
+
+    const makeSelectRow = (group, labelText, id, options, description) => {
+      const row = el('div', 'setting-row settings-select-row');
+      const copy = el('div', 'setting-copy');
+      copy.append(el('span', 'setting-label', labelText));
+      if (description) copy.append(el('span', 'setting-description', description));
+      const select = el('select', 'glass-select');
+      select.id = id;
+      select.setAttribute('aria-label', labelText);
+      for (const optionData of options) {
+        const option = el('option', '', optionData.label);
+        option.value = String(optionData.value);
+        select.append(option);
+      }
+      row.append(copy, select);
+      group.append(row);
+      return select;
+    };
+
+    const makeToggleRow = (group, labelText, id, description) => {
+      const row = el('label', 'setting-row toggle-row settings-toggle-row');
+      const copy = el('span', 'setting-copy');
+      copy.append(el('span', 'setting-label', labelText));
+      if (description) copy.append(el('span', 'setting-description', description));
+      const input = el('input', 'settings-toggle');
+      input.type = 'checkbox';
+      input.id = id;
+      input.setAttribute('aria-label', labelText);
+      row.append(copy, input);
+      group.append(row);
+      return input;
+    };
+
+    const appearance = makeGroup('Appearance', 'Choose the color theme used across the app.');
+    els.setTheme = makeSelectRow(appearance, 'Color theme', 'setTheme', [
+      { value: 'system', label: 'Use device setting' },
+      { value: 'dark', label: 'Dark' },
+      { value: 'light', label: 'Light' }
+    ], 'System follows your phone or computer preference.');
+
+    const scoreboard = makeGroup('Scoreboard', 'Control the live scoreboard layout and refresh behavior.');
+    els.setRefresh = makeSelectRow(scoreboard, 'Automatic refresh', 'setRefresh', [
+      { value: 0, label: 'Off' },
+      { value: 15, label: 'Every 15 seconds' },
+      { value: 30, label: 'Every 30 seconds' },
+      { value: 60, label: 'Every minute' },
+      { value: 120, label: 'Every 2 minutes' }
+    ], 'Turning this off stops automatic score refreshes.');
+    els.setDefaultTab = makeSelectRow(scoreboard, 'Default sport on launch', 'setDefaultTab',
+      TABS.map((tab) => ({
+        value: tab,
+        label: tab === 'LIVE' ? 'Home · Live feed' : ({
+          NBA: 'NBA', NFL: 'NFL', MLB: 'MLB', UFC: 'MMA',
+          SOCCER: 'Soccer', CBB: 'College Basketball', CFB: 'College Football'
+        }[tab] || tab)
+      })),
+      'Used the next time you open Scores and Streams.'
+    );
+    els.setCompact = makeToggleRow(scoreboard, 'Compact game cards', 'setCompact', 'Fit more games on the screen with tighter cards.');
+    els.setShowRecords = makeToggleRow(scoreboard, 'Show team records', 'setShowRecords', 'Display each team’s current record beside its name.');
+    els.setShowLeaders = makeToggleRow(scoreboard, 'Show quick player leaders', 'setShowLeaders', 'Show the leading player stats beneath game cards.');
+
+    const favorites = makeGroup('Favorite teams', 'Tap a team to add or remove it from your favorites. Search across supported leagues.');
+    const searchWrap = el('div', 'favorite-search-wrap settings-favorite-search');
+    const searchIcon = el('span', 'favorite-search-icon', '⌕');
+    searchIcon.setAttribute('aria-hidden', 'true');
+    els.favTeamSearchInput = el('input', '');
+    els.favTeamSearchInput.id = 'favTeamSearchInput';
+    els.favTeamSearchInput.type = 'search';
+    els.favTeamSearchInput.placeholder = 'Search teams or schools…';
+    els.favTeamSearchInput.autocomplete = 'off';
+    els.favTeamSearchInput.setAttribute('aria-label', 'Search favorite teams');
+    els.clearFavTeamSearch = el('button', '', '×');
+    els.clearFavTeamSearch.id = 'clearFavTeamSearch';
+    els.clearFavTeamSearch.type = 'button';
+    els.clearFavTeamSearch.title = 'Clear search';
+    els.clearFavTeamSearch.setAttribute('aria-label', 'Clear team search');
+    els.clearFavTeamSearch.hidden = true;
+    searchWrap.append(searchIcon, els.favTeamSearchInput, els.clearFavTeamSearch);
+    favorites.append(searchWrap);
+
+    els.favLeagueFilters = el('div', 'fav-league-filters');
+    els.favLeagueFilters.id = 'favLeagueFilters';
+    const leagueLabels = {
+      ALL: 'All', NBA: 'NBA', NFL: 'NFL', MLB: 'MLB',
+      SOCCER: 'Soccer', CBB: 'CBB', CFB: 'CFB'
+    };
+    for (const league of ['ALL', ...LEAGUES]) {
+      const button = el('button', 'fav-league-pill', leagueLabels[league] || league);
+      button.type = 'button';
+      button.dataset.favLeague = league;
+      button.setAttribute('aria-pressed', String(league === 'ALL'));
+      els.favLeagueFilters.append(button);
+    }
+    favorites.append(els.favLeagueFilters);
+
+    const favoritesMeta = el('div', 'settings-favorites-meta');
+    els.favoriteDirectoryCount = el('span', 'favorite-directory-count');
+    els.favoriteDirectoryCount.id = 'favoriteDirectoryCount';
+    favoritesMeta.append(els.favoriteDirectoryCount);
+    favorites.append(favoritesMeta);
+
+    els.teamChipGrid = el('div', 'team-chip-grid');
+    els.teamChipGrid.id = 'teamChipGrid';
+    els.teamChipGrid.setAttribute('aria-live', 'polite');
+    favorites.append(els.teamChipGrid);
+
+    const note = el('p', 'settings-footer-note',
+      'Settings are saved automatically on this device. Favorite teams are used to personalize the home feed.');
+    content.append(note);
+    body.append(content);
+    settingsDrawerBuilt = true;
+  }
+
   function openSettingsDrawer() {
+    buildSettingsDrawerUI();
+    els.settingsDrawer.hidden = false;
     els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
+    if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
+    applyVisualSettings();
     renderTeamChips();
     loadTeamDirectories();
   }
@@ -6821,6 +6965,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     els.settingsDrawer.hidden = true;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'true');
+    if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'false');
   }
 
   function normalizePickerText(value) {
@@ -9612,14 +9757,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   });
   if (els.closePlayerBtn) els.closePlayerBtn.addEventListener('click', closePlayerModal);
 
-  els.settingsBtn.addEventListener('click', openSettingsDrawer);
+  buildSettingsDrawerUI();
+  if (els.settingsBtn) els.settingsBtn.addEventListener('click', openSettingsDrawer);
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', () => {
       const current = document.documentElement.getAttribute('data-theme') || 'dark';
       updateSettings({ theme: current === 'dark' ? 'light' : 'dark' });
     });
   }
-  els.closeSettingsBtn.addEventListener('click', closeSettingsDrawer);
+  if (els.closeSettingsBtn) els.closeSettingsBtn.addEventListener('click', closeSettingsDrawer);
   // These legacy settings controls are not present in the web page markup.
   // Keep the renderer compatible with both Electron and web layouts.
   if (els.setTheme) els.setTheme.addEventListener('change', (e) => updateSettings({ theme: e.target.value }));
@@ -9790,8 +9936,9 @@ document.addEventListener(
     state.activeGame = null;
     state.activeStatsTeam = null;
     state.detailView = 'box';
-    state.tab = 'LIVE';
-    state.settings.defaultTab = 'LIVE';
+    const configuredDefaultTab = String(state.settings.defaultTab || 'LIVE').toUpperCase();
+    state.tab = TABS.includes(configuredDefaultTab) ? configuredDefaultTab : 'LIVE';
+    state.settings.defaultTab = state.tab;
     state.selectedDate = localTodayDate();
 
     for (const panel of [els.statsDrawer, els.settingsDrawer, els.playerModal]) {
