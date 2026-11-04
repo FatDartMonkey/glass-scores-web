@@ -420,6 +420,27 @@ function buildAthleteIndex(json, league) {
   for (const drive of allDrives) {
     for (const play of (drive && drive.plays) || []) addPlayParticipants(play);
   }
+  if (league === 'SOCCER') {
+    for (const roster of (json && json.rosters) || []) {
+      const teamAbbr = roster && roster.team && roster.team.abbreviation || '';
+      for (const entry of (roster && roster.roster) || []) {
+        addAthlete(entry && (entry.athlete || entry.player || entry), teamAbbr);
+      }
+    }
+    const soccerEvents = []
+      .concat(json && json.keyEvents || [])
+      .concat(json && json.scoringPlays || []);
+    for (const event of soccerEvents) {
+      const teamAbbr = event && event.team && event.team.abbreviation || '';
+      for (const participant of (event && event.participants) || []) {
+        const athlete = participant && (participant.athlete || participant.player || participant);
+        addAthlete(athlete, teamAbbr);
+      }
+      if (event && (event.athlete || event.player)) {
+        addAthlete(event.athlete || event.player, teamAbbr);
+      }
+    }
+  }
   return map;
 }
 
@@ -667,9 +688,89 @@ function normalizeDrives(json, teamsById, athletesById, league) {
   return out;
 }
 
+function normalizeSoccerPlay(event, teamsById, athletesById, index) {
+  if (!event) return null;
+  const rawType = event.type && (event.type.text || event.type.name || event.type.displayName) ||
+    event.typeText || event.kind || '';
+  const rawText = event.text || event.shortText || event.description || event.detail || rawType;
+  const combined = String(rawType || '') + ' ' + String(rawText || '');
+  const lower = combined.toLowerCase();
+  let soccerKind = 'event';
+  if (/own goal/.test(lower)) soccerKind = 'own-goal';
+  else if (/penalty.{0,20}(goal|scored)|penalty goal/.test(lower) || (event.scoringPlay && /penalty/.test(lower))) soccerKind = 'penalty-goal';
+  else if (event.scoringPlay || /\bgoal\b|scores?\b/.test(lower)) soccerKind = 'goal';
+  else if (/red card|second yellow/.test(lower)) soccerKind = 'red-card';
+  else if (/yellow card/.test(lower)) soccerKind = 'yellow-card';
+  else if (/substitution|substituted|comes on|replaced by/.test(lower)) soccerKind = 'sub';
+  else if (/var|video assistant/.test(lower)) soccerKind = 'var';
+  else if (/offside/.test(lower)) soccerKind = 'offside';
+  else if (/corner/.test(lower)) soccerKind = 'corner';
+  else if (/save|saved/.test(lower)) soccerKind = 'save';
+  else if (/shot|attempt/.test(lower)) soccerKind = 'shot';
+  else if (/foul|free kick/.test(lower)) soccerKind = 'foul';
+
+  const rawParticipants = Array.isArray(event.participants) ? event.participants.slice() : [];
+  if (!rawParticipants.length && event.athlete) rawParticipants.push({ athlete: event.athlete });
+  if (!rawParticipants.length && event.player && typeof event.player === 'object') rawParticipants.push({ athlete: event.player });
+  // ESPN's Soccer key-event payload places the scorer first and the assist
+  // provider second. Preserve this established ordering as an explicit role
+  // for goal events only; substitutions use their own on/off roles.
+  const participants = rawParticipants.map((participant, participantIndex) => {
+    if (soccerKind !== 'goal' || participantIndex !== 1) return participant;
+    const role = participant && (participant.role || participant.type || participant.participantType);
+    if (role) return participant;
+    return { ...participant, role: 'Assist' };
+  });
+  const clockValue = event.clock && (event.clock.displayValue || event.clock.value) ||
+    event.time || event.displayClock || event.clockText || '';
+  const periodValue = event.period && (event.period.number || event.period.value) || event.period || 0;
+  const typeText = typeof rawType === 'string' ? rawType : participantDisplayText(rawType);
+  const shaped = {
+    ...event,
+    type: event.type && typeof event.type === 'object' ? event.type : { text: typeText },
+    text: String(rawText || typeText || 'Match event'),
+    clock: { displayValue: String(clockValue || '') },
+    period: { number: num(periodValue) || 0 },
+    participants,
+    scoringPlay: soccerKind === 'goal' || soccerKind === 'own-goal' || soccerKind === 'penalty-goal' || event.scoringPlay === true
+  };
+  const play = normalizePlay(shaped, teamsById, athletesById, 'SOCCER');
+  if (!play) return null;
+
+  play.soccerKind = soccerKind;
+  play.kind = soccerKind;
+  play.scoring = ['goal', 'own-goal', 'penalty-goal'].includes(soccerKind);
+  play.touchdown = false;
+  play.shooting = soccerKind === 'shot' || soccerKind === 'save';
+  play.teamAbbr = (event.team && event.team.abbreviation) || play.teamAbbr || '';
+  play.teamLogo = teamsById[String(event.team && event.team.id || '')]?.logo || play.teamLogo || '';
+  play.assistedBy = soccerKind === 'goal' && Array.isArray(play.assistedBy) ? play.assistedBy : [];
+  play.assistStatus = play.assistedBy.length ? 'assisted' : 'unknown';
+  play.eventIndex = index;
+  return play;
+}
+
 function normalizePbp(json, league) {
   const teamsById = buildTeamIndex(json);
   const athletesById = buildAthleteIndex(json, league);
+
+  if (league === 'SOCCER') {
+    const rawEvents = Array.isArray(json && json.keyEvents) && json.keyEvents.length
+      ? json.keyEvents
+      : Array.isArray(json && json.scoringPlays) && json.scoringPlays.length
+        ? json.scoringPlays
+        : Array.isArray(json && json.plays) ? json.plays : [];
+    const seen = new Set();
+    const plays = rawEvents.map((event, index) => normalizeSoccerPlay(event, teamsById, athletesById, index))
+      .filter((play) => {
+        if (!play) return false;
+        const key = play.id || [play.clock, play.teamAbbr, play.text].join(':');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    return { kind: plays.length ? 'plays' : 'none', plays, drives: [], shots: [] };
+  }
 
   if (league === 'NFL' || league === 'CFB') {
     const drives = normalizeDrives(json, teamsById, athletesById, league);
