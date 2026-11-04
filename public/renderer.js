@@ -7011,8 +7011,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     done.type = 'button';
     done.addEventListener('click', () => { void finishFavoriteOnboarding(); });
     actions.append(skip, done);
-    banner.append(actions);
     content.prepend(banner);
+    favoriteGroup.append(actions);
     els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
