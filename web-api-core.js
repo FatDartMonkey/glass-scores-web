@@ -853,6 +853,10 @@ async function loadLeague(league, dateStr, competitionId) {
     params.set('limit', '1000');
   } else if (league === 'CFB') {
     params.set('limit', '500');
+  } else if (String(dateStr || '').includes('-')) {
+    // Month-range calendar requests need the full event list, not ESPN's
+    // small default page size.
+    params.set('limit', '1000');
   }
 
   params.set('_t', String(Date.now()));
@@ -1581,20 +1585,18 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   const promise = Promise.allSettled(leagues.map((league) =>
     loadLeague(league, `${start}-${end}`, league === 'SOCCER' ? competition : undefined)
   )).then((results) => {
-    const dates = new Set();
+    const eventTimes = new Set();
     const successfulLeagues = [];
     results.forEach((result, index) => {
       if (result.status !== 'fulfilled') return;
       successfulLeagues.push(leagues[index]);
       for (const game of result.value || []) {
-        const time = Date.parse(game && game.date || '');
-        if (!Number.isFinite(time)) continue;
-        const date = new Date(time);
-        const dateKey = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
-        if (dateKey >= start && dateKey <= end) dates.add(dateKey);
+        const value = String(game && game.date || '');
+        const time = Date.parse(value);
+        if (Number.isFinite(time)) eventTimes.add(new Date(time).toISOString());
       }
     });
-    return { dates: [...dates].sort(), leagues: successfulLeagues, year: y, month: m };
+    return { eventTimes: [...eventTimes].sort(), leagues: successfulLeagues, year: y, month: m };
   });
   calendarMonthCache.set(key, { promise, expiresAt: 0 });
   try {
