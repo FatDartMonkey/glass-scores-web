@@ -3881,15 +3881,32 @@ if (state.shotChartSignature.get(cachedShotKey) !== cachedShotSignature) {
 
     els.refreshStatsBtn.classList.add('spin');
     if (!state.summaryCache.has(cacheKey)) {
-      els.statsBody.replaceChildren(el('div', 'empty', 'Loading player stats & box score…'));
+      if (game.league === 'SOCCER') {
+        // Paint fixture details immediately from the scoreboard payload. The
+        // API enrichment fills in stats and match events when it arrives.
+        renderSoccerOverview(game, null);
+        els.soccerStatsBody.replaceChildren(el('div', 'empty', 'Loading match statistics…'));
+        els.soccerLineupsBody.replaceChildren(el('div', 'empty', 'Loading confirmed lineups…'));
+        els.soccerTimelineBody.replaceChildren(el('div', 'empty', 'Loading match timeline…'));
+        els.soccerPlayersBody.replaceChildren(el('div', 'empty', 'Loading player statistics…'));
+      } else {
+        els.statsBody.replaceChildren(el('div', 'empty', 'Loading player stats & box score…'));
+      }
       els.shotsBody.replaceChildren(el('div', 'empty', 'Loading shot chart…'));
       els.pbpBody.replaceChildren(el('div', 'empty', 'Loading play-by-play…'));
     }
 
     try {
-      const res = game.league === 'SOCCER'
-        ? await window.widget.fetchSoccerMatch(game, forceRefresh === true)
-        : await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
+      const request = game.league === 'SOCCER'
+        ? window.widget.fetchSoccerMatch(game, forceRefresh === true)
+        : window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
+      const res = await Promise.race([
+        request,
+        new Promise((_, reject) => window.setTimeout(
+          () => reject(new Error('Match details are taking too long to load. Please refresh to try again.')),
+          game.league === 'SOCCER' ? 15000 : 20000
+        ))
+      ]);
       if (res && res.ok && res.summary) {
         state.summaryCache.set(cacheKey, res.summary);
         if (res.summary.headerStatus && res.summary.headerStatus.state) {
@@ -5558,8 +5575,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     if (pbp) {
-      pbp.hidden = false;
+      // Soccer match events are already part of the Overview; avoid a duplicate tab.
+      pbp.hidden = isSoccer;
       pbp.textContent = 'Play-by-Play';
+    }
+
+    if (isSoccer && state.detailView === 'pbp') {
+      setDetailView('box');
     }
     if (prob) prob.hidden = isSoccer || game.league === 'UFC';
     if (watch) watch.hidden = false;
