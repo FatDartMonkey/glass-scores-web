@@ -903,10 +903,10 @@ async function loadSummary(league, eventId, competitionId) {
   return summary;
 }
 
-async function loadRosterSeasonStats(league, athleteId) {
-  const ep = ENDPOINTS[league];
+async function loadRosterSeasonStats(league, athleteId, competitionId) {
+  const ep = getLeagueConfig(league, competitionId);
   if (!ep || !ep.athleteOverview || !athleteId) return null;
-  const key = `${league}:${athleteId}`;
+  const key = `${league}:${competitionId || ''}:${athleteId}`;
   const cached = rosterSeasonStatsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
@@ -3090,7 +3090,7 @@ async function loadTeamCenterRoster(league, teamId, competitionId) {
       const index = cursor++;
       const player = roster[index];
       if (!player || !player.id) continue;
-      player.seasonStats = await loadRosterSeasonStats(safeLeague, player.id);
+      player.seasonStats = await loadRosterSeasonStats(safeLeague, player.id, competitionId);
     }
   });
 
