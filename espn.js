@@ -43,13 +43,32 @@ function teamLogoCandidates(team, league) {
     const url = normalizeLogoUrl(value);
     if (url && !candidates.includes(url)) candidates.push(url);
   };
+
+  // ESPN can expose several logo variants for one school. The standalone
+  // team.logo field is not consistently the best one, so prefer the explicit
+  // default/full entries from logos[] before trying legacy fields.
+  const logos = Array.isArray(team.logos) ? team.logos.slice() : [];
+  const relValues = (logo) => {
+    const rel = logo && logo.rel;
+    return (Array.isArray(rel) ? rel : rel ? [rel] : []).map((value) => String(value).toLowerCase());
+  };
+  const logoRank = (logo) => {
+    const rel = relValues(logo);
+    if (rel.includes('default')) return 0;
+    if (rel.includes('full')) return 1;
+    if (rel.some((value) => /scoreboard|primary/.test(value))) return 2;
+    if (rel.includes('light') || rel.includes('dark')) return 3;
+    return 4;
+  };
+  logos.sort((a, b) => logoRank(a) - logoRank(b));
+  for (const logo of logos) add(logo);
+
+  // Keep alternate ESPN fields as fallbacks, not as first choice: some
+  // scoreboard payloads return a placeholder/legacy image in team.logo.
   add(team.logo);
+  add(team.alternateLogo);
   add(team.logoDark);
   add(team.logoLight);
-  add(team.alternateLogo);
-  const logos = Array.isArray(team.logos) ? team.logos.slice() : [];
-  logos.sort((a, b) => Number(!!(b && (b.rel || []).includes?.('default'))) - Number(!!(a && (a.rel || []).includes?.('default'))));
-  for (const logo of logos) add(logo);
 
   const abbr = String(team.abbreviation || team.abbr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const id = String(team.id || '').replace(/[^0-9]/g, '');
