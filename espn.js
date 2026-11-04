@@ -529,6 +529,52 @@ function normalizePlay(p, teamsById, athletesById, league) {
     }
   }
 
+  // An assist is only confirmed from an explicit ESPN participant role,
+  // assist field, or commentary phrase. Do not assume a second participant
+  // is the assister: it may be a defender or another player involved.
+  const explicitAssistPhrase = String(text || '').match(/\\b(?:assisted by|assist(?:ed)? by)\\s+([^.;(]+)/i);
+  const explicitAssistNames = [];
+  if (explicitAssistPhrase && explicitAssistPhrase[1]) explicitAssistNames.push(explicitAssistPhrase[1].trim());
+  const assistValues = []
+    .concat(Array.isArray(p.assists) ? p.assists : (p.assists ? [p.assists] : []))
+    .concat(p.assistPlayer ? [p.assistPlayer] : [])
+    .concat(p.assistingPlayer ? [p.assistingPlayer] : [])
+    .concat(p.assistAthlete ? [p.assistAthlete] : []);
+  for (const value of assistValues) {
+    if (typeof value === 'string') explicitAssistNames.push(value.trim());
+    else if (value && typeof value === 'object') {
+      const candidate = value.athlete || value.player || value;
+      if (candidate && typeof candidate === 'object' &&
+          (candidate.id || candidate.athleteId || candidate.displayName || candidate.fullName || candidate.name)) {
+        const normalized = normalizePlayParticipant({ athlete: candidate, role: 'Assist' }, teamAbbr, athletesById, league);
+        if (normalized && !uniquePlayers.some((player) => player.id && player.id === normalized.id)) uniquePlayers.push(normalized);
+        if (normalized) explicitAssistNames.push(normalized.fullName || normalized.name);
+      }
+    }
+  }
+  const assistRolePlayers = uniquePlayers.filter((player) => /\\bassist(?:er)?\\b/i.test(String(player.role || '')));
+  const normalizePlayerName = (value) => String(value || '').toLowerCase().normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const textMatchedAssists = explicitAssistNames.map((name) => {
+    const normalized = normalizePlayerName(name);
+    if (!normalized) return null;
+    return uniquePlayers.find((player) => normalizePlayerName(player.fullName || player.name) === normalized) ||
+      uniquePlayers.find((player) => {
+        const candidate = normalizePlayerName(player.fullName || player.name);
+        return candidate && (candidate.endsWith(' ' + normalized) || normalized.endsWith(' ' + candidate));
+      }) || null;
+  }).filter(Boolean);
+  const assistedBy = [];
+  for (const player of assistRolePlayers.concat(textMatchedAssists)) {
+    const key = player.id || normalizePlayerName(player.fullName || player.name);
+    if (key && !assistedBy.some((existing) => (existing.id || normalizePlayerName(existing.fullName || existing.name)) === key)) {
+      assistedBy.push(player);
+    }
+  }
+  const isUnassisted = /\\bunassisted\\b/i.test(String(text || '')) ||
+    p.assisted === false || p.assist === false || p.assistCount === 0;
+  const assistStatus = assistedBy.length ? 'assisted' : isUnassisted ? 'unassisted' : 'unknown';
+
   // Preserve the legacy shooter fields used by the NBA shot chart.
   const primaryPlayer = uniquePlayers[0] || null;
   const shooterId = primaryPlayer ? primaryPlayer.id : '';
@@ -559,6 +605,8 @@ function normalizePlay(p, teamsById, athletesById, league) {
     made: shooting && !!p.scoringPlay,
     pointsAttempted,
     players: uniquePlayers,
+    assistedBy,
+    assistStatus,
     shooterId,
     shooterName,
     shooterHeadshot,
