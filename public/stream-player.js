@@ -131,11 +131,10 @@
     if (video.currentSrc === relayUrl || video.src === relayUrl) return;
 
     airPlaySwitching = true;
-    showStatus('Connecting the selected AirPlay device to the secure HLS stream…');
+    showStatus('Preparing native Safari video for AirPlay…');
 
-    // WebKit can initially open the picker while HLS.js is using Media Source
-    // Extensions. Once a target is selected, replace that MSE pipeline with a
-    // normal HLS URL that the AirPlay receiver can fetch itself.
+    // AirPlay must be offered while Safari owns a native HLS media pipeline.
+    // HLS.js uses Media Source Extensions, which can expose an audio-only route.
     if (hls) {
       const activeHls = hls;
       hls = null;
@@ -149,16 +148,19 @@
     video.onloadedmetadata = () => {
       video.onloadedmetadata = null;
       airPlaySwitching = false;
-      video.play().catch((error) => {
-        showStatus('AirPlay is selected. Press Play to start the stream on your device.');
-        console.warn('AirPlay playback could not start automatically:', error);
+      video.play().then(() => {
+        showStatus('Native HLS is ready. Tap AirPlay again to choose your television.');
+      }).catch((error) => {
+        showStatus('Native HLS is loaded. Press Play, then tap AirPlay to choose your television.');
+        console.warn('Native HLS playback could not start automatically:', error);
       });
+    };
+    video.onerror = () => {
+      airPlaySwitching = false;
+      showStatus('Safari could not load the secure HLS stream. Try another stream source.');
     };
     video.src = relayUrl;
     video.load();
-    video.play().catch(() => {
-      // Safari may wait for the selected AirPlay route to finish switching.
-    });
   }
 
   function initializeAirPlay() {
@@ -174,8 +176,7 @@
     video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
       const wireless = !!video.webkitCurrentPlaybackTargetIsWireless;
       if (wireless) {
-        showStatus('AirPlay device selected. Switching to the secure HLS stream…');
-        activateAirPlayRelay(selectedStream());
+        showStatus('AirPlay video connection selected. Waiting for the television to begin playback…');
       } else if (selectedStream() && selectedStream().airPlayRelayUrl) {
         showStatus('AirPlay disconnected. Playback is available on this device.');
       }
@@ -191,15 +192,33 @@
         delete source.airPlayRelayError;
         showStatus('Preparing a secure AirPlay connection…');
         prepareAirPlaySession(source).then(() => {
-          showStatus('AirPlay is ready. Tap AirPlay again to choose your TV.');
+          showStatus('Secure AirPlay stream prepared. Tap AirPlay again to continue.');
         }).catch((error) => {
           showStatus('AirPlay setup failed: ' + String(error && error.message || error));
         });
         return;
       }
+
+      const relayUrl = source.airPlayRelayUrl;
+      const nativeHlsReady = video.src === relayUrl &&
+        video.readyState >= HTMLMediaElement.HAVE_METADATA;
+
+      // First tap replaces HLS.js/MSE with Safari's native HLS pipeline.
+      // The next explicit tap opens the AirPlay picker while the native video
+      // is active; calling the picker against the old MSE pipeline can expose
+      // an audio-only route on some iPadOS versions.
+      if (!nativeHlsReady) {
+        activateAirPlayRelay(source);
+        return;
+      }
+
+      if (airPlaySwitching) {
+        showStatus('Safari is still preparing the native HLS video. Try AirPlay again in a moment.');
+        return;
+      }
+
       try {
-        // This must be invoked synchronously from the user's tap so WebKit can
-        // present its native AirPlay route picker.
+        // Keep this synchronous inside the second user tap for WebKit gesture policy.
         video.webkitShowPlaybackTargetPicker();
       } catch (error) {
         showStatus('Safari could not open the AirPlay picker: ' + String(error && error.message || error));
