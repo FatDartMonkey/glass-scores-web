@@ -108,6 +108,7 @@
     dateDisplayBtn: document.getElementById('dateDisplayBtn'),
     dateLabel: document.getElementById('dateLabel'),
     dateInput: document.getElementById('dateInput'),
+    soccerCompetitionSelect: document.getElementById('soccerCompetitionSelect'),
     // The blue Today shortcut has been intentionally removed from the UI.
     // Keep the reference null-safe for older index.html versions.
     todayBtn: document.getElementById('todayBtn'),
@@ -163,6 +164,7 @@
     tab: 'LIVE',
     homeView: 'scores',
     selectedDate: localTodayDate(),
+    soccerCompetition: 'eng.1',
     data: {
       NBA: { games: [], loaded: false, error: null },
       NFL: { games: [], loaded: false, error: null },
@@ -1041,7 +1043,8 @@
               if (leagues.length === 1) {
                 const result = await window.widget.fetchLeagueScores(
                   leagues[0],
-                  dateKey
+                  dateKey,
+                  leagues[0] === 'SOCCER' ? state.soccerCompetition : undefined
                 );
 
                 entries = [{ league: leagues[0], result }];
@@ -3664,7 +3667,7 @@ if (state.shotChartSignature.get(cachedShotKey) !== cachedShotSignature) {
     }
 
     try {
-      const res = await window.widget.fetchSummary(game.league, game.eventId || game.id);
+      const res = await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
       if (res && res.ok && res.summary) {
         state.summaryCache.set(cacheKey, res.summary);
         if (res.summary.headerStatus && res.summary.headerStatus.state) {
@@ -9377,6 +9380,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function paintTabs() {
     const index = Math.max(0, TABS.indexOf(state.tab));
     if (els.liveFilters) els.liveFilters.hidden = true;
+    if (els.soccerCompetitionSelect) {
+      els.soccerCompetitionSelect.hidden = state.tab !== 'SOCCER';
+      els.soccerCompetitionSelect.value = state.soccerCompetition;
+    }
     if (els.segmented) els.segmented.dataset.index = String(index);
     els.tabs.forEach((btn) => {
       const active = btn.dataset.tab === state.tab;
@@ -9490,7 +9497,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     await Promise.all(candidates.map(async (game) => {
       try {
-        const res = await window.widget.fetchSummary(game.league, game.id);
+        const res = await window.widget.fetchSummary(game.league, game.id, game.competitionId);
         if (!res || !res.ok || !res.summary) return;
         state.summaryCache.set(game.league + ':' + game.id, res.summary);
         const hs = res.summary.headerStatus;
@@ -9583,7 +9590,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const dateParam = toEspnDateLocal(state.selectedDate);
 
     try {
-      const [res] = await Promise.all([window.widget.fetchScores(dateParam), sleep(MIN_SPIN_MS)]);
+      const [res] = await Promise.all([window.widget.fetchScores(dateParam, state.soccerCompetition), sleep(MIN_SPIN_MS)]);
       for (const lg of SCORE_LEAGUES) {
         const result = res[lg];
         if (result && result.ok) {
@@ -9615,6 +9622,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
       schedule();
     }
+  }
+
+  if (els.soccerCompetitionSelect) {
+    els.soccerCompetitionSelect.value = state.soccerCompetition;
+    els.soccerCompetitionSelect.addEventListener('change', async () => {
+      const next = String(els.soccerCompetitionSelect.value || 'eng.1');
+      if (next === state.soccerCompetition) return;
+      state.soccerCompetition = next;
+      state.data.SOCCER = { games: [], loaded: false, error: null };
+      for (const key of Array.from(state.summaryCache.keys())) {
+        if (key.startsWith('SOCCER:')) state.summaryCache.delete(key);
+      }
+      state.fetchedAt = null;
+      cards.clear();
+      renderList();
+      await refresh();
+    });
   }
 
   els.tabs.forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
