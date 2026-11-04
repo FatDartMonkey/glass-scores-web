@@ -236,7 +236,8 @@
       pinFavoritesFirst: true,
       pinnedGameKey: '',
       compactCards: false,
-      favorites: []
+      favorites: [],
+      favoriteSetupComplete: false
     }
   };
 
@@ -6817,6 +6818,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* Settings Drawer                                                   */
   /* ---------------------------------------------------------------- */
   let settingsDrawerBuilt = false;
+  let favoriteOnboardingActive = false;
+  let favoriteOnboardingHiddenNodes = [];
 
   function buildSettingsDrawerUI() {
     if (settingsDrawerBuilt || !els.settingsDrawer) return;
@@ -6973,7 +6976,60 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     loadTeamDirectories();
   }
 
+  async function finishFavoriteOnboarding() {
+    if (!favoriteOnboardingActive) return;
+    favoriteOnboardingActive = false;
+    for (const node of favoriteOnboardingHiddenNodes) node.hidden = false;
+    favoriteOnboardingHiddenNodes = [];
+    const banner = document.getElementById('favoriteOnboardingBanner');
+    if (banner) banner.remove();
+    await updateSettings({ favoriteSetupComplete: true });
+    closeSettingsDrawer();
+  }
+
+  function openFavoriteOnboarding() {
+    buildSettingsDrawerUI();
+    const body = els.settingsDrawer && els.settingsDrawer.querySelector('.overlay-body');
+    const content = body && body.querySelector('.settings-content');
+    const favoriteGroup = body && body.querySelector('[aria-label="Favorite teams"]');
+    if (!body || !content || !favoriteGroup) return;
+    favoriteOnboardingActive = true;
+    favoriteOnboardingHiddenNodes = Array.from(content.children).filter((node) => node !== favoriteGroup);
+    favoriteOnboardingHiddenNodes.forEach((node) => { node.hidden = true; });
+    const banner = el('section', 'favorite-onboarding-banner');
+    banner.id = 'favoriteOnboardingBanner';
+    banner.append(
+      el('span', 'favorite-onboarding-kicker', 'WELCOME TO SCORES & STREAMS'),
+      el('h2', 'favorite-onboarding-title', 'Choose your favorite teams'),
+      el('p', 'favorite-onboarding-copy', 'Pick the teams you follow. We’ll highlight their games and make your scoreboard feel like yours. You can change your favorites anytime in Settings.')
+    );
+    const actions = el('div', 'favorite-onboarding-actions');
+    const skip = el('button', 'favorite-onboarding-skip', 'Maybe later');
+    skip.type = 'button';
+    skip.addEventListener('click', () => { void finishFavoriteOnboarding(); });
+    const done = el('button', 'favorite-onboarding-done', 'Continue');
+    done.type = 'button';
+    done.addEventListener('click', () => { void finishFavoriteOnboarding(); });
+    actions.append(skip, done);
+    banner.append(actions);
+    content.prepend(banner);
+    els.settingsDrawer.hidden = false;
+    syncSearchBarVisibility();
+    els.settingsDrawer.setAttribute('aria-hidden', 'false');
+    if (els.settingsBtn) els.settingsBtn.setAttribute('aria-expanded', 'true');
+    renderTeamChips();
+    loadTeamDirectories();
+    requestAnimationFrame(() => {
+      favoriteGroup.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      els.favTeamSearchInput?.focus({ preventScroll: true });
+    });
+  }
+
   function closeSettingsDrawer() {
+    if (favoriteOnboardingActive) {
+      void finishFavoriteOnboarding();
+      return;
+    }
     els.settingsDrawer.hidden = true;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'true');
@@ -10070,6 +10126,9 @@ document.addEventListener(
     renderFeaturedGame();
     renderRightRail();
     if (state.settings.favorites.length) loadFavoriteNextGames();
+    if (state.settings.favoriteSetupComplete !== true) {
+      openFavoriteOnboarding();
+    }
     refresh();
   }
 
