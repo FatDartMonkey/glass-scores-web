@@ -842,7 +842,7 @@ async function loadLeague(league, dateStr, competitionId) {
   // event list, which makes the Live page incomplete even though team
   // schedule search can still find those same games.
   const params = new URLSearchParams();
-  if (dateStr && /^\d{8}$/.test(dateStr)) params.set('dates', dateStr);
+  if (dateStr && /^\d{8}(?:-\d{8})?$/.test(dateStr)) params.set('dates', dateStr);
 
   // ESPN's men's college basketball scoreboard defaults to a narrower event
   // group and can omit Division I matchups such as LSU vs. New Orleans.
@@ -1550,6 +1550,61 @@ ipcMain.handle('scores:fetch', async (_event, dateStr, soccerCompetitionId) => {
   const payload = { fetchedAt: Date.now(), dateStr: dateStr || null };
   SCORE_LEAGUES.forEach((league, index) => { payload[league] = pack(results[index]); });
   return payload;
+});
+
+const calendarMonthCache = new Map();
+const CALENDAR_MONTH_TTL_MS = 5 * 60 * 1000;
+
+ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeagues, soccerCompetitionId) => {
+  const y = Number(year);
+  const m = Number(month);
+  if (!Number.isInteger(y) || y < 2000 || y > 2100 || !Number.isInteger(m) || m < 1 || m > 12) {
+    throw new Error('A valid calendar month is required.');
+  }
+
+  const leagues = [...new Set((Array.isArray(requestedLeagues) ? requestedLeagues : [])
+    .map((value) => String(value || '').toUpperCase())
+    .filter((value) => SCORE_LEAGUES.includes(value)))];
+  if (!leagues.length) return { dates: [], leagues: [], year: y, month: m };
+
+  const competition = leagues.includes('SOCCER') &&
+    Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, soccerCompetitionId)
+    ? soccerCompetitionId : DEFAULT_SOCCER_COMPETITION;
+  const key = `${y}-${String(m).padStart(2, '0')}:${leagues.slice().sort().join(',')}:${competition}`;
+  const cached = calendarMonthCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (cached && cached.promise) return cached.promise;
+
+  const start = `${y}${String(m).padStart(2, '0')}01`;
+  const lastDay = new Date(y, m, 0).getDate();
+  const end = `${y}${String(m).padStart(2, '0')}${String(lastDay).padStart(2, '0')}`;
+  const promise = Promise.allSettled(leagues.map((league) =>
+    loadLeague(league, `${start}-${end}`, league === 'SOCCER' ? competition : undefined)
+  )).then((results) => {
+    const dates = new Set();
+    const successfulLeagues = [];
+    results.forEach((result, index) => {
+      if (result.status !== 'fulfilled') return;
+      successfulLeagues.push(leagues[index]);
+      for (const game of result.value || []) {
+        const time = Date.parse(game && game.date || '');
+        if (!Number.isFinite(time)) continue;
+        const date = new Date(time);
+        const dateKey = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
+        if (dateKey >= start && dateKey <= end) dates.add(dateKey);
+      }
+    });
+    return { dates: [...dates].sort(), leagues: successfulLeagues, year: y, month: m };
+  });
+  calendarMonthCache.set(key, { promise, expiresAt: 0 });
+  try {
+    const value = await promise;
+    calendarMonthCache.set(key, { value, expiresAt: Date.now() + CALENDAR_MONTH_TTL_MS });
+    return value;
+  } catch (error) {
+    calendarMonthCache.delete(key);
+    throw error;
+  }
 });
 
 ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitionId) => {
