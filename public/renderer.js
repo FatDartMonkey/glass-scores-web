@@ -7114,10 +7114,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const deduped = new Map();
     for (const team of teams) {
-      const key = `${team.league}:${team.competitionId || ''}:${team.id || team.abbr}`;
-      if (!deduped.has(key)) deduped.set(key, team);
+      // ESPN can list a club in both its domestic league and UEFA competition.
+      // In Favorites it should appear once, with the first (domestic) league label.
+      const identity = team.league === 'SOCCER'
+        ? (team.id ? 'SOCCER:ID:' + team.id : 'SOCCER:ABBR:' + String(team.abbr || '').toUpperCase())
+        : `${team.league}:${team.id || team.abbr}`;
+      if (!deduped.has(identity)) deduped.set(identity, team);
     }
-    const filtered = [...deduped.values()].filter((team) => {
+    const allUniqueTeams = [...deduped.values()];
+    const filtered = allUniqueTeams.filter((team) => {
       if (!query) return true;
       const haystack = normalizePickerText([
         team.name, team.fullName, team.shortName, team.location,
@@ -7127,9 +7132,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }).sort((a, b) => a.league.localeCompare(b.league) || String(a.name).localeCompare(String(b.name)));
 
     if (els.favoriteDirectoryCount) {
-      const total = LEAGUES.reduce((sum, league) => sum + (state.teamDirectories[league] || []).length, 0);
-      if (els.favoriteDirectoryCount) els.favoriteDirectoryCount.textContent = total
-        ? `${filtered.length.toLocaleString()} shown · ${total.toLocaleString()} teams`
+      const total = allUniqueTeams.length;
+      els.favoriteDirectoryCount.textContent = total
+        ? `${filtered.length.toLocaleString()} shown · ${total.toLocaleString()} unique teams`
         : (state.teamDirectoryLoading ? 'Loading teams…' : 'Team directory unavailable');
     }
 
