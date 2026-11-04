@@ -1603,7 +1603,7 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
   // YYYYMM is the supported month query; fall back to individual dates only
   // when a league rejects the month request.
   const monthKey = `${y}${String(m).padStart(2, '0')}`;
-  const promise = Promise.all(leagues.map(async (league) => {
+  const promise = Promise.allSettled(leagues.map(async (league) => {
     const leagueCompetition = league === 'SOCCER' ? competition : undefined;
     try {
       return { league, games: await loadLeague(league, monthKey, leagueCompetition), source: 'month' };
@@ -1632,11 +1632,12 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
     const eventTimes = new Set();
     const successfulLeagues = [];
     const failedLeagues = [];
-    results.forEach((result) => {
-      if (!result || !Array.isArray(result.games)) {
-        if (result && result.league) failedLeagues.push(result.league);
+    results.forEach((settled, index) => {
+      if (settled.status !== 'fulfilled' || !settled.value || !Array.isArray(settled.value.games)) {
+        failedLeagues.push(leagues[index]);
         return;
       }
+      const result = settled.value;
       successfulLeagues.push(result.league);
       for (const game of result.games) {
         const value = String(game && game.date || '');
