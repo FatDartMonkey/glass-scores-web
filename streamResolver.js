@@ -824,21 +824,17 @@ async function resolveAddonCatalogItem(catalogId, catalogType, metaId, options =
 function sourceHeaders(stream) {
   const hints = stream && stream.behaviorHints && stream.behaviorHints.proxyHeaders;
   const raw = (hints && hints.request) || stream.headers || stream.requestHeaders || {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { player: {}, cast: {} };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { player: {}, relay: {} };
   const player = {};
-  const cast = {};
+  const relay = {};
   for (const [key, value] of Object.entries(raw).slice(0, 24)) {
-    if (typeof value !== 'string' || value.length > 2048) continue;
-    if (/^(host|content-length|connection|accept-encoding|sec-|access-control-)/i.test(key)) continue;
+    if (typeof value !== 'string' || value.length > 2048 || /[\r\n]/.test(value)) continue;
+    if (/^(host|content-length|connection|accept-encoding|transfer-encoding|sec-|access-control-|proxy-)/i.test(key)) continue;
     if (!/^[a-z0-9-]{1,80}$/i.test(key)) continue;
-    // Browser-managed and session-cookie headers are deliberately excluded
-    // from Cast customData. Keep only the app's existing custom request headers.
-    if (!/^(origin|referer|cookie|user-agent)$/i.test(key)) {
-      cast[key] = value;
-      player[key] = value;
-    }
+    relay[key] = value;
+    if (!/^(origin|referer|cookie|user-agent)$/i.test(key)) player[key] = value;
   }
-  return { player, cast };
+  return { player, relay };
 }
 
 function validateHlsUrl(value) {
@@ -1069,7 +1065,7 @@ const candidateUrl =
         resolution: inferStreamResolution(item, name, url),
         description: String(item.description || item.title || '').slice(0, 240),
         headers: requestHeaders.player,
-        castHeaders: requestHeaders.cast
+        relayHeaders: requestHeaders.relay
       });
     } catch (_) {
       // Invalid URLs and unsafe protocols remain excluded.
