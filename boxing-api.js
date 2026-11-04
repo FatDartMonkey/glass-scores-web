@@ -304,7 +304,7 @@ async function fetchFightNewsSchedule(forceRefresh = false) {
         Accept: 'text/html,application/xhtml+xml',
         'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
       },
-      signal: AbortSignal.timeout(9000)
+      signal: AbortSignal.timeout(5000)
     });
     if (!response.ok) throw new BoxingApiError('FightNews boxing schedule returned HTTP ' + response.status + '.', response.status, 'fightnews_http_error');
     const html = await response.text();
@@ -834,6 +834,6 @@ async function getUpcoming(days = 30, forceRefresh = false) {
 async function getStatus() {
   return { ok: true, configured: true, provider: 'ESPN', sourceUrl: ESPN_BOXING_SCHEDULE_URL, cached: !!cache.value && cache.expiresAt > Date.now(), updatedAt: cache.value?.updatedAt || null };
 }
-function clearCache() { cache.value = null; cache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
+function clearCache() { cache.value = null; cache.expiresAt = 0; fightNewsCache.value = null; fightNewsCache.expiresAt = 0; fighterProfileCache.clear(); rankingsCache.value = null; rankingsCache.expiresAt = 0; }
 
 module.exports = { BoxingApiError, isConfigured: () => true, getDashboard, getUpcoming, getStatus, clearCache, parseSchedule, parseFightNewsSchedule, mergeFightNewsSchedule, getRankings, parseDivisionalRankings, getFighterProfiles };
