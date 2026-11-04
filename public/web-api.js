@@ -157,7 +157,7 @@
   const widget = {
     fetchScores: (dateStr, soccerCompetitionId) => callApi('scores:fetch', [dateStr, soccerCompetitionId]),
     fetchLeagueScores: (league, dateStr, competitionId) => callApi('scores:fetch-league', [league, dateStr, competitionId]),
-    fetchStandings: (league, forceRefresh) => callApi('standings:fetch', [league, forceRefresh === true]),
+    fetchStandings: (league, forceRefresh, competitionId) => callApi('standings:fetch', [league, forceRefresh === true, competitionId]),
     fetchMotorsportsF1: (forceRefresh) => callApi('motorsports:f1:fetch', [forceRefresh === true]),
     fetchWinProbability: (league, eventId) => callApi('winprobability:fetch', [league, eventId]),
     fetchSummary: (league, eventId, competitionId) => callApi('summary:fetch', [league, eventId, competitionId]),
