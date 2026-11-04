@@ -2028,7 +2028,7 @@
     }
     if (state.tab === 'LIVE') {
       const loaded = SCORE_LEAGUES.some((league) => state.data[league].loaded);
-      if (!loaded) return state.fetchedAt ? ['Can’t reach ESPN', 'Retrying automatically…'] : ['Loading scores…', ''];
+      if (!loaded) return ['Loading scores…', ''];
       return ['No live events right now', 'Check NBA, NFL, MLB, MMA, Soccer, college basketball, or college football for live and upcoming events.'];
     }
     if (state.tab === 'UFC') {
