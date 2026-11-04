@@ -9322,6 +9322,57 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
+  let postScoreRefreshPromise = null;
+
+  function renderAfterBackgroundGameUpdates() {
+    renderHeader();
+    renderList();
+    renderFeaturedGame();
+    renderRightRail();
+    primeVisibleCardLeaders();
+    if (state.homeView === 'scores') {
+      window.setTimeout(() => { checkVisibleLiveGameStreams(); }, 0);
+    }
+  }
+
+  async function runPostScoreRefreshTasks() {
+    if (postScoreRefreshPromise) return postScoreRefreshPromise;
+    const dateAtStart = toEspnDateLocal(state.selectedDate);
+    postScoreRefreshPromise = (async () => {
+      try {
+        // Provider catalog reconciliation can be slow. Keep it out of the
+        // critical path so the ESPN scoreboard is visible immediately.
+        await syncProviderLiveGames();
+        if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
+        renderAfterBackgroundGameUpdates();
+
+        // Play-by-play enrichment is also optional and must never delay the
+        // first paint of the scores list.
+        await primeStartedGamePlayByPlay();
+        if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
+        renderAfterBackgroundGameUpdates();
+
+        if (state.activeGame && !els.statsDrawer.hidden) {
+          const updatedGame = allGamesCombined().find(
+            (game) => game.league === state.activeGame.league && game.id === state.activeGame.id
+          );
+          if (updatedGame) {
+            state.activeGame = updatedGame;
+            renderStatsHero(updatedGame);
+          }
+          if (state.activeGame.state === 'in' && state.activeGame.league !== 'UFC') {
+            await loadAndRenderStats(state.activeGame, true);
+          }
+        }
+      } catch (error) {
+        console.warn('Background game enrichment failed:', error);
+      } finally {
+        postScoreRefreshPromise = null;
+      }
+    })();
+    return postScoreRefreshPromise;
+  }
+
   async function refresh() {
     if (state.loading) return;
     state.loading = true;
@@ -9332,36 +9383,18 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     try {
       const [res] = await Promise.all([window.widget.fetchScores(dateParam), sleep(MIN_SPIN_MS)]);
       for (const lg of SCORE_LEAGUES) {
-        const r = res[lg];
-        if (r && r.ok) {
-          state.data[lg] = { games: r.games, loaded: true, error: null };
+        const result = res[lg];
+        if (result && result.ok) {
+          state.data[lg] = { games: result.games, loaded: true, error: null };
         } else {
-          state.data[lg].error = (r && r.error) || 'Unknown error';
+          state.data[lg].error = (result && result.error) || 'Unknown error';
         }
       }
-      if (SCORE_LEAGUES.some((lg) => state.data[lg].loaded)) state.fetchedAt = res.fetchedAt;
-
-      // Provider Live Now is authoritative for stream availability. Reconcile
-      // it against ESPN schedules so streamed games omitted from the scoreboard
-      // still appear in the Live category.
-      await syncProviderLiveGames();
-
-      await primeStartedGamePlayByPlay();
-
-      if (state.activeGame && !els.statsDrawer.hidden) {
-        const updatedGame = allGamesCombined().find(
-          (g) => g.league === state.activeGame.league && g.id === state.activeGame.id
-        );
-        if (updatedGame) {
-          state.activeGame = updatedGame;
-          renderStatsHero(updatedGame);
-        }
-        if (state.activeGame.state === 'in' && state.activeGame.league !== 'UFC') {
-          await loadAndRenderStats(state.activeGame, true);
-        }
-      }
+      if (SCORE_LEAGUES.some((league) => state.data[league].loaded)) state.fetchedAt = res.fetchedAt;
     } catch (err) {
-      for (const lg of SCORE_LEAGUES) state.data[lg].error = String((err && err.message) || err);
+      for (const league of SCORE_LEAGUES) {
+        state.data[league].error = String((err && err.message) || err);
+      }
     } finally {
       state.loading = false;
       renderHeader();
@@ -9370,10 +9403,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       renderRightRail();
       primeVisibleCardLeaders();
       if (state.homeView === 'standings') loadStandingsForView();
-      // Start provider checks only after cards have rendered. This is a
-      // background task: score refresh and navigation remain responsive.
+
+      // Start all nonessential enrichment only after the first scoreboard
+      // paint. None of these tasks blocks navigation or the next score poll.
       if (state.homeView === 'scores') {
-        window.setTimeout(() => { checkVisibleLiveGameStreams(); }, 0);
+        window.setTimeout(() => {
+          void runPostScoreRefreshTasks();
+          void checkVisibleLiveGameStreams();
+        }, 0);
       }
       schedule();
     }
