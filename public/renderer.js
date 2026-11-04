@@ -2339,6 +2339,116 @@
     });
   }
 
+  const liveStreamCheckCache = new Map();
+  let liveStreamCheckQueueRunning = false;
+  let liveStreamProviderRetryAt = 0;
+
+  function liveStreamCheckPayload(game) {
+    return {
+      id: String(game.id || ''),
+      league: game.league,
+      name: game.name || game.eventName || '',
+      date: game.date || null,
+      state: game.state,
+      away: {
+        abbr: game.away?.abbr,
+        name: game.away?.name,
+        fullName: game.away?.fullName
+      },
+      home: {
+        abbr: game.home?.abbr,
+        name: game.home?.name,
+        fullName: game.home?.fullName
+      }
+    };
+  }
+
+  function liveStreamCheckDelay(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  async function checkLiveGameStreamAvailability(game) {
+    const key = gameSettingsKey(game);
+    if (!key || !window.widget || typeof window.widget.resolveLiveStream !== 'function') return 'unknown';
+    const now = Date.now();
+    const cached = liveStreamCheckCache.get(key);
+    if (cached && now - cached.checkedAt < (cached.available ? 90000 : 180000)) {
+      setGameWatchAvailability(game, cached.available);
+      return cached.available ? 'available' : 'unavailable';
+    }
+
+    const inFlight = cached && cached.promise;
+    if (inFlight) return inFlight;
+
+    const promise = (async () => {
+      try {
+        const result = await window.widget.resolveLiveStream(liveStreamCheckPayload(game));
+        if (result && result.ok && Array.isArray(result.streams) && result.streams.length > 0) {
+          liveStreamCheckCache.set(key, { available: true, checkedAt: Date.now() });
+          setGameWatchAvailability(game, true);
+          return 'available';
+        }
+        if (result && result.reason === 'RATE_LIMITED') {
+          liveStreamProviderRetryAt = Math.max(
+            Date.now() + 60000,
+            Number(result.retryAt || result.retryAfter || 0)
+          );
+          return 'rate-limited';
+        }
+        if (result && ['NO_EVENT_MATCH', 'NO_HLS_STREAM', 'NO_STREAMS', 'GAME_FINISHED'].includes(result.reason)) {
+          liveStreamCheckCache.set(key, { available: false, checkedAt: Date.now() });
+          setGameWatchAvailability(game, false);
+          return 'unavailable';
+        }
+        // Network, configuration, and provider errors are unknown—not proof
+        // that the event has no stream. Leave the button neutral.
+        return 'unknown';
+      } catch (error) {
+        console.warn('Automatic stream availability check failed:', error);
+        return 'unknown';
+      } finally {
+        const current = liveStreamCheckCache.get(key);
+        if (current && current.promise === promise) {
+          liveStreamCheckCache.set(key, {
+            available: current.available,
+            checkedAt: current.checkedAt
+          });
+        }
+      }
+    })();
+
+    liveStreamCheckCache.set(key, {
+      available: cached ? cached.available : null,
+      checkedAt: cached ? cached.checkedAt : 0,
+      promise
+    });
+    return promise;
+  }
+
+  async function checkVisibleLiveGameStreams() {
+    if (liveStreamCheckQueueRunning || Date.now() < liveStreamProviderRetryAt) return;
+    if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') return;
+    liveStreamCheckQueueRunning = true;
+    try {
+      const unique = new Map();
+      for (const game of allGamesCombined()) {
+        if (!game || game.state !== 'in' || game.league === 'F1') continue;
+        const key = gameSettingsKey(game);
+        if (key) unique.set(key, game);
+      }
+      // Check serially to protect the shared provider quota. Results update
+      // each card immediately; games are not blocked behind opening details.
+      for (const game of unique.values()) {
+        if (Date.now() < liveStreamProviderRetryAt) break;
+        const result = await checkLiveGameStreamAvailability(game);
+        if (result === 'rate-limited') break;
+        await liveStreamCheckDelay(650);
+      }
+    } finally {
+      liveStreamCheckQueueRunning = false;
+    }
+  }
+
   function applyGameWatchAvailability(button, game) {
     const key = gameSettingsKey(game);
     button.dataset.gameKey = key;
@@ -9252,6 +9362,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       renderRightRail();
       primeVisibleCardLeaders();
       if (state.homeView === 'standings') loadStandingsForView();
+      // Start provider checks only after cards have rendered. This is a
+      // background task: score refresh and navigation remain responsive.
+      if (state.homeView === 'scores') {
+        window.setTimeout(() => { checkVisibleLiveGameStreams(); }, 0);
+      }
       schedule();
     }
   }
