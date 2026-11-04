@@ -13064,3 +13064,99 @@ html.pwa-installed body {
 @media (max-width: 760px) {
   .soccer-competition-select { flex: 1 1 100%; width: 100%; max-width: none; min-height: 36px; }
 }
+
+
+/* Custom Soccer competition picker */
+.soccer-competition-picker {
+  position: relative;
+  flex: 0 1 218px;
+  min-width: 172px;
+  max-width: 235px;
+  z-index: 40;
+}
+.soccer-competition-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 12px;
+  border: 1px solid rgba(150, 170, 205, .22);
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(39, 48, 65, .92), rgba(21, 26, 37, .96));
+  color: var(--text, #f4f6fb);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 5px 18px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.055);
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.soccer-competition-trigger:hover,
+.soccer-competition-picker.open .soccer-competition-trigger {
+  border-color: rgba(111, 157, 255, .62);
+  box-shadow: 0 0 0 3px rgba(91, 135, 255, .10), 0 8px 24px rgba(0,0,0,.22);
+}
+.soccer-picker-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 31px;
+  width: 31px;
+  height: 31px;
+  border-radius: 10px;
+  background: rgba(92, 139, 255, .14);
+  font-size: 16px;
+}
+.soccer-picker-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.soccer-picker-kicker { color: var(--muted, #9aa6b9); font-size: 8px; font-weight: 850; letter-spacing: .13em; line-height: 1; }
+.soccer-picker-copy strong { overflow: hidden; color: var(--text, #f4f6fb); font-size: 12px; font-weight: 800; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.soccer-picker-chevron { width: 17px; height: 17px; flex: 0 0 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .72; transition: transform .18s ease; }
+.soccer-competition-picker.open .soccer-picker-chevron { transform: rotate(180deg); }
+.soccer-competition-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1000;
+  width: min(290px, calc(100vw - 32px));
+  max-height: min( min(62vh, 520px), calc(100dvh - 150px) );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 7px;
+  border: 1px solid rgba(151, 169, 204, .22);
+  border-radius: 16px;
+  background: rgba(18, 22, 31, .98);
+  box-shadow: 0 18px 48px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.045);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(145, 161, 190, .38) transparent;
+}
+.soccer-competition-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 43px;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text, #edf1f8);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.soccer-competition-option:hover,
+.soccer-competition-option:focus-visible { outline: none; background: rgba(255,255,255,.075); border-color: rgba(255,255,255,.07); }
+.soccer-competition-option.active { background: linear-gradient(100deg, rgba(77, 125, 245, .22), rgba(77, 125, 245, .09)); border-color: rgba(105, 149, 255, .24); color: #fff; }
+.soccer-competition-option-check { display: grid; place-items: center; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; color: #a9c2ff; font-size: 13px; font-weight: 900; }
+.soccer-competition-select { display: none !important; }
+@media (max-width: 760px) {
+  .soccer-competition-picker { flex: 1 1 100%; width: 100%; max-width: none; }
+  .soccer-competition-trigger { min-height: 44px; }
+  .soccer-competition-menu { left: 0; right: auto; width: 100%; max-height: min(55dvh, 430px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .soccer-competition-trigger, .soccer-picker-chevron, .soccer-competition-option { transition: none; }
+}
