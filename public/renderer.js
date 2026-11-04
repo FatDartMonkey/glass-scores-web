@@ -9369,15 +9369,18 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const dateAtStart = toEspnDateLocal(state.selectedDate);
     postScoreRefreshPromise = (async () => {
       try {
-        // Provider catalog reconciliation can be slow. Keep it out of the
-        // critical path so the ESPN scoreboard is visible immediately.
+        // Start stream checks immediately after the first scoreboard paint.
+        // The resolver and Live Now reconciliation share the same catalog
+        // request cache, so they can reuse the in-flight sports_live response
+        // instead of making users wait for the full reconciliation pass.
+        void checkVisibleLiveGameStreams();
+
+        // Provider catalog reconciliation can recover omitted games, but it
+        // may page through many events and search missing matchups. Keep it
+        // independent of stream checks and never make WATCH wait for it.
         await syncProviderLiveGames();
         if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
         renderAfterBackgroundGameUpdates();
-
-        // Begin provider resolution after the Live Now catalog reconciliation
-        // has finished, avoiding two competing bursts against the same service.
-        void checkVisibleLiveGameStreams();
 
         // Play-by-play enrichment is also optional and must never delay the
         // first paint of the scores list.
