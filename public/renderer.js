@@ -13,7 +13,22 @@
 
   const MIN_SPIN_MS = 400;
   const TABS = ['NBA', 'NFL', 'MLB', 'UFC', 'SOCCER', 'CBB', 'CFB', 'LIVE'];
-  const FAVORITE_LEAGUE_OPTIONS = [['NBA','NBA'],['NFL','NFL'],['MLB','MLB'],['UFC','MMA / UFC'],['SOCCER','Soccer'],['CBB','College Basketball'],['CFB','College Football']];
+  const FAVORITE_LEAGUE_OPTIONS = [
+    { sport: 'BASKETBALL', label: 'Basketball', leagues: [['NBA', 'NBA'], ['CBB', 'College Basketball']] },
+    { sport: 'FOOTBALL', label: 'Football', leagues: [['NFL', 'NFL'], ['CFB', 'College Football']] },
+    { sport: 'BASEBALL', label: 'Baseball', leagues: [['MLB', 'MLB']] },
+    { sport: 'SOCCER', label: 'Soccer', leagues: [
+      ['SOCCER:eng.1', 'Premier League'], ['SOCCER:eng.2', 'EFL Championship'],
+      ['SOCCER:esp.1', 'La Liga'], ['SOCCER:ger.1', 'Bundesliga'],
+      ['SOCCER:ita.1', 'Serie A'], ['SOCCER:fra.1', 'Ligue 1'],
+      ['SOCCER:usa.1', 'MLS'], ['SOCCER:mex.1', 'Liga MX'],
+      ['SOCCER:uefa.champions', 'Champions League'], ['SOCCER:uefa.europa', 'Europa League'],
+      ['SOCCER:ned.1', 'Eredivisie'], ['SOCCER:por.1', 'Primeira Liga'],
+      ['SOCCER:sco.1', 'Scottish Premiership'], ['SOCCER:bra.1', 'Brasileirão'],
+      ['SOCCER:conmebol.libertadores', 'Copa Libertadores'], ['SOCCER:usa.nwsl', 'NWSL']
+    ] },
+    { sport: 'MMA', label: 'MMA', leagues: [['UFC', 'MMA / UFC']] }
+  ];
   const FAVORITE_SPORT_OPTIONS = [
     { key: 'BASKETBALL', label: 'Basketball', icon: '🏀', leagues: ['NBA', 'CBB'] },
     { key: 'FOOTBALL', label: 'Football', icon: '🏈', leagues: ['NFL', 'CFB'] },
@@ -2012,7 +2027,9 @@
   }
 
   function getHomeFavoriteLeagues() {
-    const leagues = new Set((state.settings.favoriteLeagues || []).map(v => String(v).toUpperCase()).filter(v => SCORE_LEAGUES.includes(v)));
+    const leagues = new Set((state.settings.favoriteLeagues || [])
+      .map(value => String(value).toUpperCase())
+      .filter(value => SCORE_LEAGUES.includes(value)));
     const favoriteSports = new Set(state.settings.favoriteSports || []);
     for (const sport of FAVORITE_SPORT_OPTIONS) {
       if (favoriteSports.has(sport.key)) sport.leagues.forEach(league => leagues.add(league));
@@ -2022,6 +2039,13 @@
       if (SCORE_LEAGUES.includes(league)) leagues.add(league);
     }
     return [...leagues];
+  }
+
+  function getHomeFavoriteSoccerCompetitions() {
+    return new Set((state.settings.favoriteLeagues || [])
+      .map(value => String(value))
+      .filter(value => value.startsWith('SOCCER:'))
+      .map(value => value.slice('SOCCER:'.length)));
   }
   function isFavoriteSetupEmpty() {
     return !getHomeFavoriteLeagues().length && !(state.settings.favorites || []).length;
@@ -2065,7 +2089,13 @@
     // Home shows all games from selected leagues plus games featuring starred teams.
     if (state.tab === 'LIVE') {
       const leagues = getHomeFavoriteLeagues();
-      const games = allGamesCombined().filter(game => leagues.includes(game.league) || isGameFavorite(game, favorites));
+      const soccerCompetitions = getHomeFavoriteSoccerCompetitions();
+      const games = allGamesCombined().filter(game => {
+        if (isGameFavorite(game, favorites)) return true;
+        if (game.league !== 'SOCCER') return leagues.includes(game.league);
+        if (soccerCompetitions.size) return soccerCompetitions.has(String(game.competitionId || ''));
+        return leagues.includes('SOCCER');
+      });
       return prioritizePinnedGame(orderGames(games, favorites, true));
     }
 
@@ -7032,15 +7062,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const sportPickerGrid = el('div', 'fav-league-filters favorite-sport-grid');
     sportPickerGrid.id = 'favoriteSportGrid';
     favoriteSports.append(sportPickerLabel, sportPickerHint, sportPickerGrid);
-    const leaguePickerLabel = el('div', 'settings-group-title favorite-sport-section-label', 'Or choose individual leagues');
+    const leaguePickerLabel = el('div', 'settings-group-title favorite-sport-section-label', 'Choose individual leagues');
     favoriteSports.append(leaguePickerLabel);
+    const leagueSportSelect = el('select', 'glass-select favorite-league-sport-select');
+    leagueSportSelect.id = 'favoriteLeagueSportSelect';
+    leagueSportSelect.setAttribute('aria-label', 'Choose a sport to view its leagues');
+    for (const sport of FAVORITE_LEAGUE_OPTIONS) {
+      const option = el('option', '', sport.label);
+      option.value = sport.sport;
+      leagueSportSelect.append(option);
+    }
+    leagueSportSelect.value = 'SOCCER';
+    leagueSportSelect.addEventListener('change', renderFavoriteLeaguePills);
+    favoriteSports.append(leagueSportSelect);
     const favoriteLeagueGrid = el('div', 'fav-league-filters favorite-sport-grid');
     favoriteLeagueGrid.id = 'favoriteLeagueGrid';
-    for (const [code, label] of FAVORITE_LEAGUE_OPTIONS) {
-      const button = el('button', 'fav-league-pill', label); button.type = 'button'; button.dataset.favoriteLeague = code;
-      button.addEventListener('click', async () => { const selected = new Set(state.settings.favoriteLeagues || []); if (selected.has(code)) selected.delete(code); else selected.add(code); await updateSettings({ favoriteLeagues: [...selected] }); renderFavoriteLeaguePills(); });
-      favoriteLeagueGrid.append(button);
-    }
     favoriteSports.append(favoriteLeagueGrid);
     const favorites = makeGroup('Favorite teams', 'Tap a team to add or remove it from your favorites. Search across supported leagues.');
     const searchWrap = el('div', 'favorite-search-wrap settings-favorite-search');
@@ -7226,8 +7262,25 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function renderFavoriteLeaguePills() {
+    const grid = document.getElementById('favoriteLeagueGrid');
+    if (!grid) return;
+    const sportSelect = document.getElementById('favoriteLeagueSportSelect');
+    const sport = FAVORITE_LEAGUE_OPTIONS.find(item => item.sport === (sportSelect && sportSelect.value)) || FAVORITE_LEAGUE_OPTIONS[0];
     const selected = new Set(state.settings.favoriteLeagues || []);
-    document.querySelectorAll('[data-favorite-league]').forEach(button => { const active = selected.has(button.dataset.favoriteLeague); button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
+    grid.replaceChildren();
+    for (const [code, label] of sport.leagues) {
+      const button = el('button', 'fav-league-pill' + (selected.has(code) ? ' active' : ''), label);
+      button.type = 'button';
+      button.dataset.favoriteLeague = code;
+      button.setAttribute('aria-pressed', String(selected.has(code)));
+      button.addEventListener('click', async () => {
+        const next = new Set(state.settings.favoriteLeagues || []);
+        if (next.has(code)) next.delete(code); else next.add(code);
+        await updateSettings({ favoriteLeagues: [...next] });
+        renderFavoriteLeaguePills();
+      });
+      grid.append(button);
+    }
   }
 
   function renderTeamChips() {
