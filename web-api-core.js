@@ -832,8 +832,9 @@ function normalizeUfcFightHistory(sources, athleteId, athleteName) {
   return rows.slice(0, 75);
 }
 
-async function loadLeague(league, dateStr) {
-  const base = ENDPOINTS[league] && ENDPOINTS[league].scoreboard;
+async function loadLeague(league, dateStr, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
+  const base = config && config.scoreboard;
   if (!base) throw new Error('Unknown league: ' + league);
 
   // College scoreboards can contain far more fixtures than pro leagues on a
@@ -858,12 +859,18 @@ async function loadLeague(league, dateStr) {
 
   const json = await fetchJson(base + '?' + params.toString());
   const games = normalizeScoreboard(json, league);
+  if (league === 'SOCCER') {
+    const id = config.leagueSlug;
+    const competition = SOCCER_COMPETITIONS[id];
+    for (const game of games) { game.competitionId = id; game.competitionName = competition ? competition.name : 'Soccer'; }
+  }
   indexPlayersFromGames(games, league);
   return games;
 }
 
-async function loadSummary(league, eventId) {
-  const base = ENDPOINTS[league] && ENDPOINTS[league].summary;
+async function loadSummary(league, eventId, competitionId) {
+  const config = getLeagueConfig(league, competitionId);
+  const base = config && config.summary;
   if (!base) throw new Error('Unknown league: ' + league);
   const url = `${base}?event=${encodeURIComponent(eventId)}&_t=${Date.now()}`;
   const json = await fetchJson(url);
@@ -1537,8 +1544,8 @@ function pack(result) {
     : { ok: false, error: String((result.reason && result.reason.message) || result.reason || 'Network error') };
 }
 
-ipcMain.handle('scores:fetch', async (_event, dateStr) => {
-  const results = await Promise.allSettled(SCORE_LEAGUES.map((league) => loadLeague(league, dateStr)));
+ipcMain.handle('scores:fetch', async (_event, dateStr, soccerCompetitionId) => {
+  const results = await Promise.allSettled(SCORE_LEAGUES.map((league) => loadLeague(league, dateStr, league === 'SOCCER' ? soccerCompetitionId : undefined)));
   const payload = { fetchedAt: Date.now(), dateStr: dateStr || null };
   SCORE_LEAGUES.forEach((league, index) => { payload[league] = pack(results[index]); });
   return payload;
@@ -1566,9 +1573,9 @@ ipcMain.handle('scores:fetch-league', async (_event, league, dateStr, competitio
     };
   }
 });
-ipcMain.handle('summary:fetch', async (_event, league, eventId) => {
+ipcMain.handle('summary:fetch', async (_event, league, eventId, competitionId) => {
   try {
-    const data = await loadSummary(league, eventId);
+    const data = await loadSummary(String(league || '').toUpperCase(), eventId, competitionId);
     return { ok: true, summary: data };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err || 'Summary fetch error') };
@@ -1909,8 +1916,9 @@ function normalizeUfcRankingsFromBoards(officialBoard, metaBoard) {
   };
 }
 
-async function loadStandings(league, force = false) {
-  const cached = standingsCache.get(league);
+async function loadStandings(league, force = false, competitionId) {
+  const cacheKey = league === 'SOCCER' ? 'SOCCER:' + (competitionId || DEFAULT_SOCCER_COMPETITION) : league;
+  const cached = standingsCache.get(cacheKey);
 
   if (league === 'UFC') {
     const apiKey = String(process.env.UFCAL_API_KEY || '').trim();
@@ -1940,7 +1948,7 @@ async function loadStandings(league, force = false) {
     return value;
   }
 
-  const config = ENDPOINTS[league];
+  const config = getLeagueConfig(league, competitionId);
   if (!config || !config.standings) {
     throw new Error(`${league} standings are not available from ESPN.`);
   }
@@ -1957,7 +1965,7 @@ async function loadStandings(league, force = false) {
     throw new Error('ESPN returned no standings for this league yet.');
   }
 
-  standingsCache.set(league, {
+  standingsCache.set(cacheKey, {
     value,
     expiresAt: Date.now() + STANDINGS_TTL_MS
   });
@@ -1965,10 +1973,10 @@ async function loadStandings(league, force = false) {
   return value;
 }
 
-ipcMain.handle('standings:fetch', async (_event, league, forceRefresh = false) => {
+ipcMain.handle('standings:fetch', async (_event, league, forceRefresh = false, competitionId) => {
   try {
     const key = String(league || '').toUpperCase();
-    const standings = await loadStandings(key, forceRefresh === true);
+    const standings = await loadStandings(key, forceRefresh === true, competitionId);
     return { ok: true, standings };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err || 'Standings fetch error') };
