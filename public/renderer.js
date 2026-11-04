@@ -79,6 +79,9 @@
     motorsportsCalendar: document.getElementById('motorsportsCalendar'),
     motorsportsCalendarMeta: document.getElementById('motorsportsCalendarMeta'),
     streamsRefreshBtn: document.getElementById('streamsRefreshBtn'),
+    streamsTestBtn: document.getElementById('streamsTestBtn'),
+    streamCatalogHeading: document.getElementById('streamCatalogHeading'),
+    streamCatalogDescription: document.getElementById('streamCatalogDescription'),
     streamCatalogSearch: document.getElementById('streamCatalogSearch'),
     streamTypeFilters: document.getElementById('streamTypeFilters'),
     streamCatalogStatus: document.getElementById('streamCatalogStatus'),
@@ -7300,6 +7303,70 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     finally { hub.forcedLiveSyncPromise = null; }
   }
 
+  function createChromecastTestStreamItems() {
+    const definitions = [
+      {
+        id: 'test-hls-mux',
+        title: 'Big Buck Bunny · HLS Test',
+        description: 'Adaptive HLS sample · Mux public test stream · VOD',
+        stream: { name: 'Mux Big Buck Bunny HLS', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', type: 'hls', mimeType: 'application/x-mpegURL', resolution: 'Adaptive bitrate', streamType: 'BUFFERED', isLive: false }
+      },
+      {
+        id: 'test-hls-apple',
+        title: 'Apple BipBop · HLS Test',
+        description: 'Apple HLS compatibility sample · VOD',
+        stream: { name: 'Apple BipBop HLS', url: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8', type: 'hls', mimeType: 'application/x-mpegURL', resolution: 'Adaptive bitrate', streamType: 'BUFFERED', isLive: false }
+      },
+      {
+        id: 'test-dash-akamai',
+        title: 'Big Buck Bunny · DASH Test',
+        description: 'MPEG-DASH sample · Akamai test asset · VOD',
+        stream: { name: 'Akamai Big Buck Bunny DASH', url: 'https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd', type: 'dash', mimeType: 'application/dash+xml', resolution: 'Adaptive bitrate', streamType: 'BUFFERED', isLive: false }
+      },
+      {
+        id: 'test-mp4-google',
+        title: 'Big Buck Bunny · MP4 Test',
+        description: 'Direct MP4 sample · Google video test asset · VOD',
+        stream: { name: 'Google Big Buck Bunny MP4', url: 'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', type: 'file', mimeType: 'video/mp4', resolution: '1080p', streamType: 'BUFFERED', isLive: false }
+      }
+    ];
+    return definitions.map((definition) => ({
+      id: definition.id,
+      key: 'test:' + definition.id,
+      title: definition.title,
+      description: definition.description,
+      sportLabel: 'Chromecast Test',
+      isTestStream: true,
+      sourcesLoaded: true,
+      sourcesLoading: false,
+      unsupportedCount: 0,
+      streams: [Object.assign({}, definition.stream)]
+    }));
+  }
+
+  function showChromecastTestStreams() {
+    const hub = state.streamsHub;
+    if (!hub.categories.some((category) => category && category.key === 'test-streams')) {
+      hub.categories.push({ key: 'test-streams', label: 'Test Streams', icon: '🧪', catalogs: [], kind: 'test' });
+    }
+    hub.categoryKey = 'test-streams';
+    hub.items = createChromecastTestStreamItems();
+    hub.error = '';
+    hub.loading = false;
+    hub.expandedKey = '';
+    hub.search = '';
+    hub.typeFilter = 'all';
+    if (els.streamCatalogSearch) els.streamCatalogSearch.value = '';
+    if (els.streamTypeFilters) {
+      els.streamTypeFilters.querySelectorAll('[data-stream-type]').forEach((button) => {
+        const active = button.dataset.streamType === 'all';
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    }
+    renderStreamHub();
+  }
+
   function streamHubCategory() {
     return state.streamsHub.categories.find((category) =>
       category.key === state.streamsHub.categoryKey
@@ -7328,13 +7395,25 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!els.streamCatalogGrid) return;
     renderStreamCategoryNav();
 
+    const testMode = state.streamsHub.categoryKey === 'test-streams';
+    if (els.streamCatalogHeading) els.streamCatalogHeading.textContent = testMode ? 'Chromecast Test Streams' : 'Live Formula 1 Streams';
+    if (els.streamCatalogDescription) els.streamCatalogDescription.textContent = testMode
+      ? 'Public sample media in HLS, MPEG-DASH and MP4 formats. Use these to test player playback and Chromecast independently of sports providers.'
+      : 'Live Formula 1 events and compatible streams from your configured addon.';
+    if (els.streamsTestBtn) {
+      els.streamsTestBtn.textContent = testMode ? 'Back to Live F1' : 'Test Streams';
+      els.streamsTestBtn.setAttribute('aria-pressed', String(testMode));
+    }
+
     if (els.streamCatalogStatus) {
       els.streamCatalogStatus.textContent = state.streamsHub.error ||
         (state.streamsHub.loading
           ? 'Loading addon catalog entries…'
-          : (streamHubCategory() && streamHubCategory().key === 'always-on'
-            ? state.streamsHub.items.length + ' always-on channels.'
-            : state.streamsHub.items.length + ' events confirmed in the addon Live Now feed.'));
+          : (streamHubCategory() && streamHubCategory().key === 'test-streams'
+            ? state.streamsHub.items.length + ' public sample streams for testing phone playback and Chromecast.'
+            : (streamHubCategory() && streamHubCategory().key === 'always-on'
+              ? state.streamsHub.items.length + ' always-on channels.'
+              : state.streamsHub.items.length + ' events confirmed in the addon Live Now feed.')));
     }
 
     els.streamCatalogGrid.replaceChildren();
@@ -7381,7 +7460,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       const copy = el('div', 'stream-catalog-card-copy');
       const badges = el('div', 'stream-catalog-badges');
       const sport = item.sportLabel || inferStreamSportLabel(item).label;
-      if (item.is24x7) {
+      if (item.isTestStream) {
+        badges.append(el('span', 'stream-catalog-badge always-on', 'TEST STREAM'));
+      } else if (item.is24x7) {
         badges.append(el('span', 'stream-catalog-badge always-on', '24/7'));
       } else {
         badges.append(
@@ -7552,7 +7633,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   async function loadStreamHubCategory(categoryKey, append = false) {
     const hub = state.streamsHub;
-    const category = hub.categories.find((item) => item.key === categoryKey);
+    let category = hub.categories.find((item) => item.key === categoryKey);
+    if (categoryKey === 'test-streams') {
+      if (!category) {
+        category = { key: 'test-streams', label: 'Test Streams', icon: '🧪', catalogs: [], kind: 'test' };
+        hub.categories.push(category);
+      }
+      if (hub.loading) return;
+      hub.categoryKey = 'test-streams';
+      hub.items = createChromecastTestStreamItems();
+      hub.error = '';
+      hub.expandedKey = '';
+      hub.loading = false;
+      renderStreamHub();
+      return;
+    }
     if (!category || isExcludedStreamCategory(category) || hub.loading) return;
     if (!append) {
       hub.categoryKey = categoryKey;
@@ -7600,6 +7695,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           const response = await window.widget.fetchStreamCatalog(
             catalog.id, catalog.type || 'sport', skip, ''
           );
+          if (hub.categoryKey === 'test-streams') return;
           if (!response || !response.ok) {
             if (response && response.reason === 'RATE_LIMITED') {
               throw new Error(response.message || 'The Sports Streams provider rate limit was reached.');
@@ -7782,7 +7878,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (state.homeView !== 'motorsports') return;
       const streamHub = state.streamsHub;
       const jobs = [loadMotorsportsPage(true)];
-      if (streamHub.categoriesLoaded && streamHub.categoryKey && !streamHub.loading &&
+      if (streamHub.categoriesLoaded && streamHub.categoryKey &&
+          streamHub.categoryKey !== 'test-streams' && !streamHub.loading &&
           !streamHub.categoriesLoading) {
         streamHub.liveNowFetchedAt = 0;
         jobs.push(loadStreamHubCategory(streamHub.categoryKey, false));
@@ -9657,6 +9754,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     state.streamsHub.liveNowKeys = new Set();
     state.streamsHub.liveNowFetchedAt = 0;
     void loadStreamHubCategories(true, 'motorsports');
+  });
+  if (els.streamsTestBtn) els.streamsTestBtn.addEventListener('click', () => {
+    if (state.streamsHub.categoryKey === 'test-streams') {
+      void loadStreamHubCategories(false, 'motorsports');
+    } else {
+      showChromecastTestStreams();
+    }
   });
   if (els.streamCatalogSearch) els.streamCatalogSearch.addEventListener('input', () => {
     state.streamsHub.search = els.streamCatalogSearch.value || '';
