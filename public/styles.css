@@ -12609,3 +12609,12 @@ html.pwa-installed body {
   box-shadow: none !important;
 }
 
+/* A previous no-source result is informational, not a permanent lockout.
+   Keep the featured button clickable so users can re-check later. */
+.featured-watch.stream-unavailable {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
