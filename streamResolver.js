@@ -96,9 +96,32 @@ function normalizeText(value) {
 
 function teamAliases(team, league) {
   const configured = (TEAM_ALIASES[league] && TEAM_ALIASES[league][team.abbr]) || [];
-  return [...new Set([team.fullName, team.name, ...configured, team.abbr]
-    .map(normalizeText)
-    .filter((value) => value && (value.length >= 3 || value === team.abbr.toLowerCase())))]
+  const sourceNames = [team.fullName, team.name, ...configured, team.abbr];
+  const aliases = new Set();
+
+  for (const sourceName of sourceNames) {
+    const normalized = normalizeText(sourceName);
+    if (!normalized) continue;
+
+    if (normalized.length >= 3 || normalized === team.abbr.toLowerCase()) {
+      aliases.add(normalized);
+    }
+
+    // College team names frequently combine a school abbreviation/location
+    // with a mascot, while streaming catalogs shorten the same event to the
+    // location (for example "LSU New Orleans Privateers" -> "New Orleans").
+    // Add contiguous two-or-more-word fragments so both naming styles match
+    // without weakening matching to arbitrary single-word overlaps.
+    const words = normalized.split(' ').filter(Boolean);
+    for (let start = 0; start < words.length; start += 1) {
+      for (let end = start + 2; end <= words.length; end += 1) {
+        aliases.add(words.slice(start, end).join(' '));
+      }
+    }
+  }
+
+  return [...aliases]
+    .filter((value) => value && (value.length >= 3 || value === team.abbr.toLowerCase()))
     .sort((a, b) => b.length - a.length);
 }
 
