@@ -1613,11 +1613,13 @@ async function resolveStreamUncached(gameInput, options = {}) {
 
 // Process-wide game resolution cache. All visitors on this server instance
 // share completed results and in-flight promises for the same matchup.
+const crypto = require('node:crypto');
 const gameResolutionCache = new Map();
 const gameResolutionInFlight = new Map();
 const GAME_RESOLUTION_SUCCESS_TTL_MS = 90 * 1000;
 const GAME_RESOLUTION_NEGATIVE_TTL_MS = 12 * 1000;
 const GAME_RESOLUTION_CACHE_MAX = 500;
+const SHARED_CACHE_PREFIX = 'scores-streams:game-resolution:v1:';
 
 function gameResolutionKey(game, options = {}) {
   const manifestIdentity = String(options.defaultManifestUrl || options.configPath || 'configured-addon');
@@ -1629,6 +1631,45 @@ function gameResolutionKey(game, options = {}) {
     game.away.abbr || game.away.fullName,
     game.home.abbr || game.home.fullName
   ].map((part) => String(part || '').trim().toLowerCase()).join('|');
+}
+
+function sharedCacheConfig(options = {}) {
+  const url = String(options.sharedCacheUrl || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/$/, '');
+  const token = String(options.sharedCacheToken || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return null;
+    return { url, token };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function sharedCacheCommand(options, command) {
+  const config = sharedCacheConfig(options);
+  if (!config) return null;
+  try {
+    const response = await (options.fetchImpl || globalThis.fetch)(config.url, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + config.token,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(1800)
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return payload && !payload.error ? payload.result : null;
+  } catch (_) {
+    // Redis is an optimization, never a hard dependency for stream playback.
+    return null;
+  }
+}
+
+function sharedCacheStorageKey(key) {
+  return SHARED_CACHE_PREFIX + crypto.createHash('sha256').update(key).digest('hex');
 }
 
 function copyResolutionResult(result) {
@@ -1644,8 +1685,6 @@ function copyResolutionResult(result) {
 function isCacheableGameResolution(result) {
   if (!result || typeof result !== 'object') return false;
   if (result.ok === true && Array.isArray(result.streams) && result.streams.length > 0) return true;
-  // Cache only definitive matchup/source misses briefly. Provider timeouts,
-  // network failures, and rate limits must remain retryable.
   return ['NO_EVENT_MATCH', 'NO_HLS_STREAM', 'NO_STREAMS', 'GAME_FINISHED'].includes(result.reason);
 }
 
@@ -1666,25 +1705,40 @@ async function resolveStream(gameInput, options = {}) {
   }
 
   const key = gameResolutionKey(normalized, options);
+  const storageKey = sharedCacheStorageKey(key);
   const now = Date.now();
   const cached = gameResolutionCache.get(key);
-  if (cached && cached.expiresAt > now) {
-    return copyResolutionResult(cached.result);
-  }
+  if (cached && cached.expiresAt > now) return copyResolutionResult(cached.result);
   if (cached) gameResolutionCache.delete(key);
 
   const pending = gameResolutionInFlight.get(key);
   if (pending) return copyResolutionResult(await pending);
+
+  // Consult the shared Redis cache before contacting the stream provider.
+  const sharedValue = await sharedCacheCommand(options, ['GET', storageKey]);
+  if (typeof sharedValue === 'string') {
+    try {
+      const entry = JSON.parse(sharedValue);
+      if (entry && entry.result && Number(entry.expiresAt) > Date.now()) {
+        gameResolutionCache.set(key, { result: entry.result, expiresAt: Number(entry.expiresAt) });
+        return copyResolutionResult(entry.result);
+      }
+    } catch (_) {}
+  }
+
+  // A second request may have completed while Redis was being checked.
+  const secondLook = gameResolutionCache.get(key);
+  if (secondLook && secondLook.expiresAt > Date.now()) return copyResolutionResult(secondLook.result);
 
   const request = resolveStreamUncached(gameInput, options);
   gameResolutionInFlight.set(key, request);
   try {
     const result = await request;
     if (isCacheableGameResolution(result)) {
-      const ttl = result.ok
-        ? GAME_RESOLUTION_SUCCESS_TTL_MS
-        : GAME_RESOLUTION_NEGATIVE_TTL_MS;
-      gameResolutionCache.set(key, { result: copyResolutionResult(result), expiresAt: Date.now() + ttl });
+      const ttl = result.ok ? GAME_RESOLUTION_SUCCESS_TTL_MS : GAME_RESOLUTION_NEGATIVE_TTL_MS;
+      const expiresAt = Date.now() + ttl;
+      const safeResult = copyResolutionResult(result);
+      gameResolutionCache.set(key, { result: safeResult, expiresAt });
       if (gameResolutionCache.size > GAME_RESOLUTION_CACHE_MAX) {
         for (const [entry, value] of gameResolutionCache) {
           if (value.expiresAt <= Date.now() || gameResolutionCache.size > GAME_RESOLUTION_CACHE_MAX) {
@@ -1692,12 +1746,19 @@ async function resolveStream(gameInput, options = {}) {
           }
         }
       }
+      // Persist the actual playable stream URLs (not the video itself).
+      // Redis applies its own TTL so expired signed URLs are not reused.
+      await sharedCacheCommand(options, [
+        'SET',
+        storageKey,
+        JSON.stringify({ result: safeResult, expiresAt }),
+        'PX',
+        String(ttl)
+      ]);
     }
     return result;
   } finally {
-    if (gameResolutionInFlight.get(key) === request) {
-      gameResolutionInFlight.delete(key);
-    }
+    if (gameResolutionInFlight.get(key) === request) gameResolutionInFlight.delete(key);
   }
 }
 
