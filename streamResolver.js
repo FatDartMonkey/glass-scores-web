@@ -831,8 +831,12 @@ function sourceHeaders(stream) {
     if (typeof value !== 'string' || value.length > 2048) continue;
     if (/^(host|content-length|connection|accept-encoding|sec-|access-control-)/i.test(key)) continue;
     if (!/^[a-z0-9-]{1,80}$/i.test(key)) continue;
-    cast[key] = value;
-    if (!/^(origin|referer|cookie|user-agent)$/i.test(key)) player[key] = value;
+    // Browser-managed and session-cookie headers are deliberately excluded
+    // from Cast customData. Keep only the app's existing custom request headers.
+    if (!/^(origin|referer|cookie|user-agent)$/i.test(key)) {
+      cast[key] = value;
+      player[key] = value;
+    }
   }
   return { player, cast };
 }
