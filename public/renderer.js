@@ -1287,6 +1287,11 @@
 
   function updateTeam(row, team, league, isLead, showScore, bumped, game) {
     const fav = isTeamFav(league, team.abbr);
+    // CBB/CFB can receive ID-derived ESPN CDN URLs even when ESPN did not
+    // provide a real team logo. Treat that case as a text fallback rather
+    // than trusting a generic placeholder image that loads successfully.
+    const isCollegeLeague = league === 'CBB' || league === 'CFB';
+    const missingCollegeLogo = isCollegeLeague && team.hasExplicitLogo === false;
     row.root.dataset.teamId = team.id || '';
     row.root.dataset.teamLeague = league || '';
     row.root.dataset.teamName = team.name || team.abbr || '';
@@ -1306,8 +1311,9 @@
     };
 
     applyTeamLogo(row.logo, row.logoFallback, team, league, (usingTextFallback) => {
-      row.root.classList.toggle('team-no-logo', usingTextFallback);
-      if (usingTextFallback) {
+      const useFullName = usingTextFallback || missingCollegeLogo;
+      row.root.classList.toggle('team-no-logo', useFullName);
+      if (useFullName) {
         row.logoFrame.style.setProperty('display', 'none', 'important');
         row.abbr.hidden = false;
         row.abbr.textContent = String(team.fullName || team.name || team.shortName || team.abbr || 'Team');
@@ -1317,7 +1323,9 @@
         row.abbr.textContent = team.abbr;
       }
     });
-    if (row.logo.dataset.logoFailed === '1') {
+    // applyTeamLogo may see an already-loaded cached placeholder and skip
+    // callbacks. Reapply the source-data decision after every card update.
+    if (row.logo.dataset.logoFailed === '1' || missingCollegeLogo) {
       row.root.classList.add('team-no-logo');
       row.logoFrame.style.setProperty('display', 'none', 'important');
       row.abbr.hidden = false;
