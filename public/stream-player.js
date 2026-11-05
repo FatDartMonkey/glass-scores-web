@@ -11,6 +11,7 @@
   const durationLabel = document.getElementById('videoDuration');
   const fullscreenButton = document.getElementById('videoFullscreen');
   const videoStage = document.querySelector('.video-stage');
+  const playerHeader = document.getElementById('playerHeader');
   let controlsHideTimer = null;
   let seekingFromControl = false;
   let streams = [];
@@ -856,18 +857,24 @@
   }
 
   function hidePlayerControls(force = false) {
-    if (!videoStage) return;
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
     if (!force && (video.paused || video.ended)) return;
-    videoStage.classList.add('controls-hidden');
-    videoStage.classList.remove('controls-visible');
+    videoStage?.classList.add('controls-hidden');
+    videoStage?.classList.remove('controls-visible');
+    if (playerHeader) {
+      playerHeader.style.maxHeight = '0px';
+      document.body.classList.add('player-chrome-hidden');
+    }
   }
 
   function showPlayerControls() {
-    if (!videoStage) return;
-    videoStage.classList.remove('controls-hidden');
-    videoStage.classList.add('controls-visible');
+    videoStage?.classList.remove('controls-hidden');
+    videoStage?.classList.add('controls-visible');
+    if (playerHeader) {
+      document.body.classList.remove('player-chrome-hidden');
+      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
+    }
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
     if (video.paused || video.ended) return;
@@ -879,36 +886,37 @@
     controlsHideTimer = null;
     videoStage?.classList.remove('controls-hidden');
     videoStage?.classList.add('controls-visible');
+    if (playerHeader) {
+      document.body.classList.remove('player-chrome-hidden');
+      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
+    }
   }
 
   if (videoStage) {
-    // Pointer activity inside the player reveals the controls temporarily.
     ['pointermove', 'pointerdown', 'touchstart', 'mousemove'].forEach((eventName) => {
-      videoStage.addEventListener(eventName, showPlayerControls, { passive: true });
+      document.addEventListener(eventName, showPlayerControls, { passive: true });
     });
-
-    // Leaving the player or switching to another app/window hides controls
-    // immediately instead of starting another visibility timer.
     videoStage.addEventListener('pointerleave', () => hidePlayerControls(true));
+    playerHeader?.addEventListener('pointerleave', () => hidePlayerControls(true));
     window.addEventListener('blur', () => hidePlayerControls(true));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) hidePlayerControls(true);
     });
-
-    // Clicking anywhere outside the video player/control bar dismisses it.
     document.addEventListener('pointerdown', (event) => {
-      if (!videoStage.contains(event.target)) hidePlayerControls(true);
+      if (!videoStage.contains(event.target) && !playerHeader?.contains(event.target)) hidePlayerControls(true);
     }, true);
-
     videoStage.addEventListener('focusin', showPlayerControls);
-    videoStage.addEventListener('focusout', () => {
+    playerHeader?.addEventListener('focusin', showPlayerControls);
+    const handleChromeFocusOut = () => {
       window.setTimeout(() => {
-        if (!videoStage.contains(document.activeElement)) {
+        if (!videoStage.contains(document.activeElement) && !playerHeader?.contains(document.activeElement)) {
           if (video.paused || video.ended) keepPlayerControlsVisible();
           else showPlayerControls();
         }
       }, 0);
-    });
+    };
+    videoStage.addEventListener('focusout', handleChromeFocusOut);
+    playerHeader?.addEventListener('focusout', handleChromeFocusOut);
     video.addEventListener('click', showPlayerControls);
     video.addEventListener('playing', showPlayerControls);
     video.addEventListener('pause', keepPlayerControlsVisible);
