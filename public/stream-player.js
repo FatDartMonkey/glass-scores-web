@@ -10,6 +10,8 @@
   const currentTimeLabel = document.getElementById('videoCurrentTime');
   const durationLabel = document.getElementById('videoDuration');
   const fullscreenButton = document.getElementById('videoFullscreen');
+  const volumeControl = document.getElementById('videoVolume');
+  const muteButton = document.getElementById('videoMute');
   const videoStage = document.querySelector('.video-stage');
   const playerHeader = document.getElementById('playerHeader');
   let controlsHideTimer = null;
@@ -837,6 +839,30 @@
     const whole = Math.floor(seconds);
     return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
   }
+
+  function updateVolumeControls() {
+    if (volumeControl) volumeControl.value = video.muted ? '0' : String(video.volume);
+    if (muteButton) {
+      const muted = video.muted || video.volume === 0;
+      muteButton.textContent = muted ? '🔇' : (video.volume < 0.5 ? '🔉' : '🔊');
+      muteButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+      muteButton.title = muted ? 'Unmute' : 'Mute';
+    }
+  }
+
+  if (volumeControl) volumeControl.addEventListener('input', () => {
+    const nextVolume = Math.max(0, Math.min(1, Number(volumeControl.value)));
+    video.volume = nextVolume;
+    video.muted = nextVolume === 0;
+    updateVolumeControls();
+  });
+  if (muteButton) muteButton.addEventListener('click', () => {
+    video.muted = !video.muted;
+    if (!video.muted && video.volume === 0) video.volume = 0.5;
+    updateVolumeControls();
+  });
+  video.addEventListener('volumechange', updateVolumeControls);
+  updateVolumeControls();
 
   function updatePlayerControls() {
     if (playPauseButton) {
