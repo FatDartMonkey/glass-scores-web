@@ -38,3 +38,24 @@ test('failed jobs do not stall later work', async () => {
   await assert.rejects(q.run(async()=>{throw new Error('upstream');}),/upstream/);
   assert.equal(await q.run(async()=>42),42);
 });
+
+test('queue allows parallel requests while maintaining global start spacing', async () => {
+  const q = createProviderQueue({ concurrency: 3, minIntervalMs: 25, maxQueued: 20 });
+  let active = 0;
+  let peak = 0;
+  const starts = [];
+  const jobs = Array.from({ length: 6 }, () => q.run(async () => {
+    starts.push(Date.now());
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    active -= 1;
+  }));
+  await Promise.all(jobs);
+  assert.ok(peak > 1, 'more than one provider request should overlap');
+  assert.ok(peak <= 3, 'configured concurrency must be respected');
+  for (let i = 1; i < starts.length; i += 1) {
+    assert.ok(starts[i] - starts[i - 1] >= 20, 'global request spacing should be maintained');
+  }
+  q.close();
+});
