@@ -4,10 +4,10 @@ const fs = require('node:fs/promises');
 
 const MANIFEST_CACHE_MS = 5 * 60 * 1000;
 const CATALOG_CACHE_MS = 3 * 60 * 1000;
-const LIVE_CATALOG_CACHE_MS = 30 * 1000;
+const LIVE_CATALOG_CACHE_MS = 2 * 60 * 1000;
 const STREAM_CACHE_MS = 3 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
-const MAX_CANDIDATES_TO_TRY = 3;
+const MAX_CANDIDATES_TO_TRY = 1;
 const RATE_LIMIT_BASE_MS = 60 * 1000;
 const RATE_LIMIT_MAX_MS = 15 * 60 * 1000;
 const cache = new Map();
@@ -16,6 +16,9 @@ const cache = new Map();
 // Retry-After (or a conservative fallback backoff) expires.
 let providerRateLimitUntil = 0;
 let providerRateLimitStreak = 0;
+let providerRequestQueue = Promise.resolve();
+let lastProviderRequestAt = 0;
+const MIN_PROVIDER_REQUEST_INTERVAL_MS = 1800;
 
 const TEAM_ALIASES = {
   NBA: {
@@ -281,35 +284,50 @@ function payloadHasRateLimitMessage(payload) {
 }
 
 async function fetchJson(url, fetchImpl) {
-  assertProviderAvailable();
-
   const fetcher = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
   if (typeof fetcher !== 'function') throw new Error('This Electron/Node runtime does not provide fetch().');
 
-  const response = await fetcher(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-  });
+  // Serialize requests across all visitors handled by this server process.
+  // The delay is between request starts, not after every response.
+  const previous = providerRequestQueue;
+  let release;
+  providerRequestQueue = new Promise((resolve) => { release = resolve; });
+  await previous.catch(() => {});
 
-  if (response && response.status === 429) {
-    throw activateRateLimit(response);
+  try {
+    assertProviderAvailable();
+    const waitMs = Math.max(0, MIN_PROVIDER_REQUEST_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    assertProviderAvailable();
+    lastProviderRequestAt = Date.now();
+
+    const response = await fetcher(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+
+    if (response && response.status === 429) {
+      throw activateRateLimit(response);
+    }
+
+    if (!response || !response.ok) {
+      const status = response && response.status ? ` (HTTP ${response.status})` : '';
+      const error = new Error(`Sports Streams request failed${status}.`);
+      error.status = response && response.status || 0;
+      throw error;
+    }
+
+    const payload = await response.json();
+    if (payloadHasRateLimitMessage(payload)) {
+      throw activateRateLimit(null);
+    }
+
+    providerRateLimitStreak = 0;
+    return payload;
+  } finally {
+    release();
   }
-
-  if (!response || !response.ok) {
-    const status = response && response.status ? ` (HTTP ${response.status})` : '';
-    const error = new Error(`Sports Streams request failed${status}.`);
-    error.status = response && response.status || 0;
-    throw error;
-  }
-
-  const payload = await response.json();
-  if (payloadHasRateLimitMessage(payload)) {
-    throw activateRateLimit(null);
-  }
-
-  providerRateLimitStreak = 0;
-  return payload;
 }
 
 const transientFetchFailures = new Map();
@@ -1501,17 +1519,29 @@ async function resolveStreamUncached(gameInput, options = {}) {
       return await resolveAnyLiveCatalogStreams(manifest, base, options, configPath);
     }
 
-    const catalogs = preferredCatalogs(manifest, game.league);
-    if (!catalogs.length) {
+    const preferred = preferredCatalogs(manifest, game.league);
+    if (!preferred.length) {
       return { ok: false, reason: 'CATALOG_MISSING', message: `The addon manifest does not list the ${game.league} catalog. Check its sport filters.`, configPath };
     }
 
+    // Keep one matchup lookup lean: use the live/today feed plus the
+    // sport-specific catalog as a single fallback. Do not scan all feeds.
+    const liveCatalog = preferred.find((item) => item.id === 'sports_live');
+    const todayCatalog = preferred.find((item) => item.id === 'sports_today');
+    const sportCatalogId = ({
+      NBA: 'sports_basketball', CBB: 'sports_basketball',
+      NFL: 'sports_american_football', CFB: 'sports_american_football',
+      MLB: 'sports_baseball', SOCCER: 'sports_football', UFC: 'sports_fight'
+    })[game.league];
+    const sportCatalog = preferred.find((item) => item.id === sportCatalogId);
+    const catalogQueue = (game.state === 'in'
+      ? [liveCatalog, sportCatalog]
+      : [todayCatalog, sportCatalog])
+      .filter((item, index, all) => item && all.findIndex((other) => other && other.id === item.id) === index);
+    const catalogs = catalogQueue.length ? catalogQueue : [preferred[preferred.length - 1]];
+
     const candidateMap = new Map();
 
-    // For an in-progress game, sports_live is the authoritative first
-    // lookup. If it already contains a valid matchup, do not wait on the
-    // sports_today and league catalogs before checking the actual stream.
-    // Those catalogs remain fallbacks when the live catalog has no match.
     for (const catalog of catalogs) {
       try {
         const metas = await fetchCatalog(base, catalog, options.fetchImpl);
@@ -1532,34 +1562,8 @@ async function resolveStreamUncached(gameInput, options = {}) {
       }
     }
 
-    // Use the optional Stremio catalog search parameter when an unfiltered
-    // catalog page did not contain a clear team-name match.
-    if (!candidateMap.size) {
-      const searchTerms = [...new Set([
-        game.away.fullName || game.away.name,
-        game.home.fullName || game.home.name
-      ].map((value) => String(value || '').trim()).filter((value) => value.length >= 4))];
-
-      // The sport-specific catalog is last in preferredCatalogs(). Search it
-      // only, and cap the fallback to two sequential team-name requests.
-      const fallbackCatalog = catalogs[catalogs.length - 1];
-      for (const term of searchTerms.slice(0, 2)) {
-        try {
-          const metas = await fetchCatalog(base, fallbackCatalog, options.fetchImpl, term);
-          for (const meta of metas) {
-            const match = matchCandidate(
-              meta,
-              game,
-              fallbackCatalog.id,
-              fallbackCatalog.priority
-            );
-            if (match) candidateMap.set(String(meta.id), match);
-          }
-        } catch (error) {
-          if (error && error.code === 'RATE_LIMITED') throw error;
-        }
-      }
-    }
+    // Avoid extra per-team search requests when a catalog page has no match.
+    // The next user-initiated retry will use the normal cache/limit protections.
 
     const candidates = [...candidateMap.values()].sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES_TO_TRY);
     if (!candidates.length) {
