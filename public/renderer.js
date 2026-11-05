@@ -709,9 +709,9 @@
       const upcoming = games.filter((game) => game.state === 'pre')
         .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0)).slice(0, 10);
 
-      if (live.length) appendSearchSection('LIVE', live.map((value) => ({ kind: 'game', value })));
-      if (recent.length) appendSearchSection('RECENT GAMES', recent.map((value) => ({ kind: 'game', value })));
+      if (live.length) appendSearchSection('LIVE NOW', live.map((value) => ({ kind: 'game', value })));
       if (upcoming.length) appendSearchSection('UPCOMING GAMES', upcoming.map((value) => ({ kind: 'game', value })));
+      if (recent.length) appendSearchSection('RECENT GAMES', recent.map((value) => ({ kind: 'game', value })));
       if (!live.length && !recent.length && !upcoming.length) {
         els.searchResults.append(el('div', 'search-empty', 'No recent or upcoming games were returned for this team.'));
       }
@@ -894,8 +894,9 @@
         );
         item.append(meta, el('span', 'search-badge search-team-badge', 'Team'));
         item.onclick = () => {
-          clearSearch();
-          openTeamCenter(t.league, t.id, t);
+          // Keep the search dropdown open and show this team's schedule.
+          // The schedule view puts live and upcoming games ahead of history.
+          showTeamScheduleInSearch(t);
         };
       } else {
         const g = itemData.value;
