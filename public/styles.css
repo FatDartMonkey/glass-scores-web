@@ -3621,6 +3621,84 @@ body:not(.game-detail-open) #list {
 }
 
 
+/* Search team cards: separate Team Center and inline games actions. */
+.search-team-result {
+  width: 100%;
+  margin: 2px 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.search-team-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.search-team-row:hover {
+  background: var(--hover);
+}
+.search-team-main {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 6px 7px;
+  border-radius: 9px;
+}
+.search-team-main:hover {
+  background: transparent;
+}
+.search-team-games-toggle {
+  flex: 0 0 auto;
+  margin-right: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  color: var(--muted);
+  background: rgba(255,255,255,.045);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.search-team-games-toggle:hover,
+.search-team-games-toggle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--hover);
+}
+.search-team-games-panel {
+  margin: 0 5px 7px 42px;
+  padding: 5px 0 2px;
+  border-top: 1px solid var(--glass-border);
+}
+.search-team-games-panel[hidden] {
+  display: none !important;
+}
+.search-team-games-heading {
+  padding: 7px 4px 3px;
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 850;
+  letter-spacing: .09em;
+}
+.search-team-games-panel .search-game-card-result {
+  min-height: 132px;
+  margin: 4px 0 7px;
+  padding: 10px;
+}
+.search-team-games-panel .search-game-card-result .featured-matchup {
+  min-height: 58px;
+}
+@media (max-width: 520px) {
+  .search-team-games-panel {
+    margin-left: 8px;
+  }
+}
+
 /* Team-first search results and drill-down schedule view */
 .search-team-logo,
 .search-team-header-logo {
