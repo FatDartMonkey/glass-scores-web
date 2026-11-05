@@ -689,7 +689,6 @@
       el('span', '', headingText)
     );
     if (game.boutClass) heading.append(el('span', 'featured-meta', game.boutClass));
-    else if (game.league) heading.append(el('span', 'featured-meta', game.league));
 
     const matchup = el('div', 'featured-matchup');
     const makeSide = (team, sideName) => {
