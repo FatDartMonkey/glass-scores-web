@@ -10,6 +10,8 @@
   const currentTimeLabel = document.getElementById('videoCurrentTime');
   const durationLabel = document.getElementById('videoDuration');
   const fullscreenButton = document.getElementById('videoFullscreen');
+  const videoStage = document.querySelector('.video-stage');
+  let controlsHideTimer = null;
   let seekingFromControl = false;
   let streams = [];
   let hls = null;
@@ -851,6 +853,44 @@
       seekControl.disabled = !duration;
       seekControl.value = duration ? String(Math.round(video.currentTime / duration * 1000)) : '0';
     }
+  }
+
+  function showPlayerControls(keepVisible = false) {
+    if (!videoStage) return;
+    videoStage.classList.remove('controls-hidden');
+    videoStage.classList.add('controls-visible');
+    if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+    if (keepVisible || video.paused || video.ended) return;
+    controlsHideTimer = window.setTimeout(() => {
+      const focused = videoStage.contains(document.activeElement);
+      if (!video.paused && !video.ended && !focused) {
+        videoStage.classList.add('controls-hidden');
+        videoStage.classList.remove('controls-visible');
+      }
+    }, 2600);
+  }
+
+  function keepPlayerControlsVisible() {
+    if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+    videoStage?.classList.remove('controls-hidden');
+    videoStage?.classList.add('controls-visible');
+  }
+
+  if (videoStage) {
+    ['pointermove', 'pointerdown', 'touchstart', 'mousemove'].forEach((eventName) => {
+      videoStage.addEventListener(eventName, () => showPlayerControls(), { passive: true });
+    });
+    videoStage.addEventListener('pointerleave', () => {
+      if (!video.paused && !video.ended) showPlayerControls();
+    });
+    videoStage.addEventListener('focusin', keepPlayerControlsVisible);
+    videoStage.addEventListener('focusout', () => showPlayerControls());
+    video.addEventListener('click', () => showPlayerControls());
+    video.addEventListener('playing', () => showPlayerControls());
+    video.addEventListener('pause', keepPlayerControlsVisible);
+    video.addEventListener('ended', keepPlayerControlsVisible);
   }
 
   if (playPauseButton) playPauseButton.addEventListener('click', () => {
