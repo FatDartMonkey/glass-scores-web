@@ -547,6 +547,87 @@ async function fetchJson(url) {
 }
 
 
+const wikipediaPlayerPhotoCache = new Map();
+const WIKIPEDIA_PLAYER_PHOTO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function normalizePlayerPhotoName(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/ +/g, ' ');
+}
+
+async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
+  const name = String(playerName || '').trim();
+  if (!name || name.length < 4) return '';
+
+  const normalizedName = normalizePlayerPhotoName(name);
+  const cacheKey = normalizedName + '|' + normalizePlayerPhotoName(teamName);
+  const cached = wikipediaPlayerPhotoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.url || '';
+
+  const titleCandidates = [...new Set([
+    name,
+    name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''),
+    name.replace(/\\s+/g, ' ').trim()
+  ].filter(Boolean))];
+
+  let imageUrl = '';
+  for (const title of titleCandidates) {
+    try {
+      const pageTitle = encodeURIComponent(title.replace(/\\s+/g, '_'));
+      const url = 'https://en.wikipedia.org/api/rest_v1/page/summary/' + pageTitle;
+      const response = await net.fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'ScoresAndStreams/1.0 (player profile image lookup)'
+        },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!response.ok) continue;
+
+      const page = await response.json();
+      if (!page || page.type === 'disambiguation') continue;
+
+      const returnedTitle = normalizePlayerPhotoName(
+        page.titles && (page.titles.normalized || page.titles.canonical) || page.title
+      );
+      const requestedTokens = normalizedName.split(' ').filter((token) => token.length > 1);
+      const returnedTokens = returnedTitle.split(' ');
+      const exactMatch = returnedTitle === normalizedName;
+      const strongTokenMatch = requestedTokens.length >= 2 &&
+        requestedTokens.every((token) => returnedTokens.includes(token));
+      if (!exactMatch && !strongTokenMatch) continue;
+
+      const description = String(page.description || '').toLowerCase();
+      const extract = String(page.extract || '').toLowerCase();
+      const sportContext = /footballer|football player|soccer|association football|athlete|sportsperson/.test(description + ' ' + extract);
+      if (!sportContext && !exactMatch) continue;
+
+      const candidates = [
+        page.originalimage && page.originalimage.source,
+        page.thumbnail && page.thumbnail.source
+      ].filter((value) => typeof value === 'string' && /^https:\/\/(?:upload|thumb)\\.wikimedia\\.org\\//i.test(value));
+
+      if (candidates.length) {
+        imageUrl = candidates[0];
+        break;
+      }
+    } catch (_) {
+      // Continue to the next title variant; photo lookup must never block stats.
+    }
+  }
+
+  wikipediaPlayerPhotoCache.set(cacheKey, {
+    url: imageUrl,
+    expiresAt: Date.now() + (imageUrl ? WIKIPEDIA_PLAYER_PHOTO_TTL_MS : 60 * 60 * 1000)
+  });
+  return imageUrl;
+}
+
 async function resolveCoreApiLink(value) {
   if (!value || typeof value !== 'object') return value;
   const ref = String(value.$ref || value.href || '').trim();
@@ -1489,6 +1570,19 @@ async function loadPlayerOverview(league, athleteId) {
 
   for (const candidate of athleteHeadshotCandidates({}, safeLeague, athleteId)) {
     if (!headshotCandidates.includes(candidate)) headshotCandidates.push(candidate);
+  }
+
+  // Resolve missing soccer portraits server-side through the exact Wikipedia
+  // page-summary endpoint. This avoids browser CORS/security restrictions and
+  // handles accented player names such as Kylian Mbappé.
+  if (safeLeague === 'SOCCER') {
+    const profileName = bio.displayName || bio.fullName || coreBio.displayName || dbEntry.name || '';
+    const profileTeam = (bio.team && bio.team.displayName) ||
+      (bio.defaultTeam && bio.defaultTeam.displayName) || dbEntry.team || '';
+    const wikipediaPhoto = await lookupWikipediaPlayerPhoto(profileName, profileTeam);
+    if (wikipediaPhoto && !headshotCandidates.includes(wikipediaPhoto)) {
+      headshotCandidates.push(wikipediaPhoto);
+    }
   }
 
   const headshot = headshotCandidates[0] || buildDefaultHeadshotUrl(safeLeague, athleteId);
