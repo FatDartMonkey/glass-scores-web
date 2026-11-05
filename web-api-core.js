@@ -553,7 +553,7 @@ const WIKIPEDIA_PLAYER_PHOTO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 function normalizePlayerPhotoName(value) {
   return String(value || '')
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
@@ -571,8 +571,8 @@ async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
 
   const titleCandidates = [...new Set([
     name,
-    name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''),
-    name.replace(/\\s+/g, ' ').trim()
+    name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+    name.replace(/\s+/g, ' ').trim()
   ].filter(Boolean))];
 
   let imageUrl = '';
@@ -610,7 +610,7 @@ async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
       const candidates = [
         page.originalimage && page.originalimage.source,
         page.thumbnail && page.thumbnail.source
-      ].filter((value) => typeof value === 'string' && /^https:\/\/(?:upload|thumb)\\.wikimedia\\.org\\//i.test(value));
+      ].filter((value) => typeof value === 'string' && /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//i.test(value));
 
       if (candidates.length) {
         imageUrl = candidates[0];
