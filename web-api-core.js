@@ -578,7 +578,7 @@ async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
   let imageUrl = '';
   for (const title of titleCandidates) {
     try {
-      const pageTitle = encodeURIComponent(title.replace(/\\s+/g, '_'));
+      const pageTitle = encodeURIComponent(title.replace(/\s+/g, '_'));
       const url = 'https://en.wikipedia.org/api/rest_v1/page/summary/' + pageTitle;
       const response = await net.fetch(url, {
         headers: {
