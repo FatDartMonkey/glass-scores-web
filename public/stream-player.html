@@ -16,9 +16,16 @@
     .brand span { color: #a8b1c1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .controls { display: flex; align-items: center; gap: 8px; }
     google-cast-launcher { width: 36px; height: 36px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; flex: 0 0 auto; }
-    .video-cast-controls { position: absolute; z-index: 5; right: 14px; bottom: 58px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; background: rgba(20,24,32,.88); box-shadow: 0 4px 18px rgba(0,0,0,.4); }
-    .video-cast-controls google-cast-launcher { width: 40px; height: 40px; }
-    .video-cast-controls[hidden] { display: none; }
+    .video-controls-bar { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.88)); }
+    .video-control-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 38px; width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
+    .video-control-button:hover { background: rgba(255,255,255,.22); }
+    .video-time { flex: 0 0 auto; min-width: 42px; color: #e9edf5; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+    .video-seek { flex: 1 1 auto; min-width: 36px; accent-color: #238cff; height: 24px; margin: 0; }
+    .video-controls-bar google-cast-launcher { display: block; flex: 0 0 38px; width: 38px; height: 38px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; }
+    .video-controls-bar[hidden] { display: none; }
+    .video-stage video { padding-bottom: 0; }
+    body.fullscreen .video-controls-bar { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    body.video-element-fullscreen .video-controls-bar { display: none; }
     select, button { min-height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: #1b2230; color: #f5f7fb; padding: 0 10px; font: inherit; font-size: 12px; }
     select { max-width: min(34vw, 260px); }
     button { cursor: pointer; font-weight: 700; }
@@ -59,9 +66,14 @@
     </div>
   </header>
   <main class="video-stage">
-    <video id="playerVideo" controls autoplay playsinline x-webkit-airplay="allow" airplay="allow"></video>
-    <div class="video-cast-controls" id="videoCastControls" title="Cast to TV">
+    <video id="playerVideo" autoplay playsinline x-webkit-airplay="allow" airplay="allow"></video>
+    <div class="video-controls-bar" id="videoControlsBar" aria-label="Video controls">
+      <button class="video-control-button" id="videoPlayPause" type="button" aria-label="Play">▶</button>
+      <span class="video-time" id="videoCurrentTime">0:00</span>
+      <input class="video-seek" id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="Seek video">
+      <span class="video-time" id="videoDuration">LIVE</span>
       <google-cast-launcher id="castButton" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+      <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
     </div>
     <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing live stream…</div>
   </main>
@@ -70,6 +82,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=cast-control-mobile-20261104-1"></script>
+  <script src="/stream-player.js?v=integrated-cast-controls-20261104-1"></script>
 </body>
 </html>
