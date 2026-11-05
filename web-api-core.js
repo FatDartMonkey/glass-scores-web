@@ -23,7 +23,8 @@ const {
   normalizeRoster,
   normalizeRosterSeasonStats,
   normalizePlayerOverview,
-  normalizeTeamDirectory
+  normalizeTeamDirectory,
+  athleteHeadshotCandidates
 } = require('./espn');
 const { ensureStreamConfig, resolveStream } = require('./streamResolver');
 const { scoreTeamMatch, splitMatchupQuery, gameIncludesTeam, normalizeTeamSearchText } = require('./team-search');
@@ -1463,11 +1464,34 @@ async function loadPlayerOverview(league, athleteId) {
     } catch (_) {}
   }
 
-  const headshot = (bio.headshot && bio.headshot.href)
-    || (typeof bio.headshot === 'string' ? bio.headshot : '')
-    || (coreBio.headshot && coreBio.headshot.href)
-    || dbEntry.headshot
-    || buildDefaultHeadshotUrl(safeLeague, athleteId);
+  // ESPN soccer athlete records do not all expose the same image shape.
+  // Collect every provider-supplied headshot/photo first, then add the direct
+  // and image-combiner CDN URLs as fallbacks. The renderer can try each URL
+  // rather than leaving a broken image when one CDN variant is missing.
+  const imageSources = [
+    bio,
+    rawBio && rawBio.athlete,
+    rawBio,
+    ov && ov.athlete,
+    coreBio
+  ].filter((source) => source && typeof source === 'object');
+
+  const headshotCandidates = [];
+  for (const source of imageSources) {
+    for (const candidate of athleteHeadshotCandidates({ ...source, id: '' }, safeLeague, '')) {
+      if (!headshotCandidates.includes(candidate)) headshotCandidates.push(candidate);
+    }
+  }
+
+  if (dbEntry.headshot && !headshotCandidates.includes(dbEntry.headshot)) {
+    headshotCandidates.push(dbEntry.headshot);
+  }
+
+  for (const candidate of athleteHeadshotCandidates({}, safeLeague, athleteId)) {
+    if (!headshotCandidates.includes(candidate)) headshotCandidates.push(candidate);
+  }
+
+  const headshot = headshotCandidates[0] || buildDefaultHeadshotUrl(safeLeague, athleteId);
 
   const meta = {
     id: String(athleteId),
@@ -1485,6 +1509,7 @@ async function loadPlayerOverview(league, athleteId) {
       || (safeLeague === 'UFC' ? 'UFC' : ''),
     teamAbbr: (bio.team && bio.team.abbreviation) || dbEntry.teamAbbr || '',
     headshot,
+    headshotCandidates,
     heightWeight: [bio.displayHeight || coreBio.displayHeight, bio.displayWeight || coreBio.displayWeight, bio.displayReach ? `Reach ${bio.displayReach}` : ''].filter(Boolean).join(' · '),
     age: (bio.age || coreBio.age) ? `Age ${bio.age || coreBio.age}` : '',
     college: (bio.college && bio.college.name) || '',

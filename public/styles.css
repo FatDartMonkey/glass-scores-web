@@ -1469,12 +1469,22 @@ body.hide-leaders .card-leaders,
   border: 1px solid var(--card-border);
 }
 
-.player-headshot {
+.player-headshot,
+.player-headshot-fallback {
   width: 52px;
   height: 52px;
+  flex: 0 0 52px;
   border-radius: 50%;
   object-fit: cover;
   background: rgba(255, 255, 255, 0.08);
+}
+.player-headshot-fallback {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border: 1px solid var(--card-border);
+  font-size: 15px;
+  font-weight: 850;
 }
 
 .player-bio-name {

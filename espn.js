@@ -321,6 +321,7 @@ function normalizeHeadshotUrl(value) {
   if (!url) return '';
   if (url.startsWith('//')) url = 'https:' + url;
   else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+  else if (url.startsWith('/')) url = 'https://a.espncdn.com' + url;
   return /^https:\/\//i.test(url) ? url : '';
 }
 
@@ -335,8 +336,15 @@ function athleteHeadshotCandidates(athlete, league, athleteId) {
     add(athlete.headshot);
     add(athlete.photo);
     add(athlete.image);
-    for (const image of athlete.images || []) add(image);
-    for (const link of athlete.links || []) {
+    add(athlete.picture);
+    add(athlete.portrait);
+
+    const images = []
+      .concat(Array.isArray(athlete.images) ? athlete.images : [])
+      .concat(Array.isArray(athlete.headshots) ? athlete.headshots : []);
+    for (const image of images) add(image);
+
+    for (const link of Array.isArray(athlete.links) ? athlete.links : []) {
       const rel = Array.isArray(link && link.rel) ? link.rel.map(String) : [String(link && link.rel || '')];
       if (rel.some((value) => /headshot|photo|image|playercard/i.test(value))) add(link && link.href);
     }
@@ -1305,5 +1313,6 @@ module.exports = {
   normalizeRoster,
   normalizeRosterSeasonStats,
   normalizePlayerOverview,
-  normalizeTeamDirectory
+  normalizeTeamDirectory,
+  athleteHeadshotCandidates
 };

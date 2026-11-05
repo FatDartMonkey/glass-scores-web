@@ -7591,11 +7591,38 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     // 1. Spacious Player Bio Header Card
     const hero = el('div', 'player-bio-card');
-    if (m.headshot) {
+    const imageCandidates = [...new Set(
+      [m.headshot, ...(Array.isArray(m.headshotCandidates) ? m.headshotCandidates : [])]
+        .filter((value) => typeof value === 'string' && /^https:\/\//i.test(value))
+    )];
+    const imageFallback = el(
+      'div',
+      'player-headshot-fallback',
+      playerInitials(m.name || 'Player')
+    );
+
+    if (imageCandidates.length) {
       const img = el('img', 'player-headshot');
-      img.src = m.headshot;
+      img.alt = (m.name || 'Player') + ' headshot';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+
+      let candidateIndex = 0;
+      img.addEventListener('error', () => {
+        if (!img.isConnected) return;
+        candidateIndex += 1;
+        if (candidateIndex < imageCandidates.length) {
+          img.src = imageCandidates[candidateIndex];
+        } else {
+          img.replaceWith(imageFallback);
+        }
+      });
       hero.append(img);
+      img.src = imageCandidates[candidateIndex];
+    } else {
+      hero.append(imageFallback);
     }
+
     const info = el('div', 'player-bio-info');
     info.append(
       el('div', 'player-bio-name', `${m.name || 'Player'} ${m.jersey ? '#' + m.jersey : ''}`),
