@@ -59,7 +59,7 @@
   async function registerServiceWorker(){
     if(!('serviceWorker'in navigator)||!window.isSecureContext)return null;
     try{
-      const registration=await navigator.serviceWorker.register('/service-worker.js?v=89',{scope:'/'});
+      const registration=await navigator.serviceWorker.register('/service-worker.js?v=90',{scope:'/'});
       await navigator.serviceWorker.ready;
       if(registration.waiting)registration.waiting.postMessage({type:'SKIP_WAITING'});
       registration.update().catch(()=>{});
