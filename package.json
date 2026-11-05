@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node --require=./boxing-hook.js web-server.js",
     "check": "node scripts/check-syntax.js",
-    "test": "node --test"
+    "test": "node --test",
+    "stream:load": "node scripts/stream-load-test.js"
   },
   "dependencies": {
     "hls.js": "^1.7.4"

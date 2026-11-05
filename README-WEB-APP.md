@@ -61,3 +61,14 @@ This does not prove a 300–500 user capacity target. It addresses duplicate dis
 
 
 **Playable URL sharing safety:** Cross-instance cache storage of successful stream URLs is disabled by default. Set `STREAM_SHARE_PLAYABLE_URLS=true` only after confirming with the stream provider that resolved URLs, tokens, cookies, and required headers are not bound to individual users, devices, IP addresses, or sessions. Otherwise, only negative resolution outcomes are shared; each app instance resolves its own playable URL.
+
+
+## Provider queue and multi-instance playback
+
+The addon metadata queue is bounded per process and schedules in-progress game lookups ahead of catalog browsing. Equal-priority work is rotated by client identifier. With Upstash configured, a shared provider-slot lease and cooldown coordinate addon metadata requests across instances; without Upstash, the process-local queue and provider cooldown remain active.
+
+Successful playable URLs are not cached across users by default. Stream endpoint payloads are scoped to the requester and retained only while a matching request is in flight. Set `STREAM_SHARE_PLAYABLE_URLS=true` only after confirming that provider URLs, tokens, cookies and required headers are not user/device/IP/session-bound.
+
+The cast relay applies backpressure using `STREAM_RELAY_MAX_CONCURRENT` (default 500). Its source and playback-session registry remains process-local, so horizontal deployments require sticky/session-affine routing for playlist and segment requests. The protected diagnostics endpoint reports `relay.sessionAffinityRequired=true`. Cross-instance casting is not ready until relay sessions are externalized.
+
+Run `npm run stream:load` for mock-only simulations at 1, 25, 100, 300 and 500 virtual users. These results do not measure real provider quotas, media bandwidth or hosting capacity.
