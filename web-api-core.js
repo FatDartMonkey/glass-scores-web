@@ -2997,8 +2997,47 @@ async function getEspnTeamDirectory(league, competitionId) {
         }])
       ).values()];
     }
-    const json = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
-    return normalizeTeamDirectory(json, league);
+    // Prefer ESPN's full team directory, but do not let a failed/empty
+    // directory erase team search. Standings are a reliable secondary source
+    // and already include team IDs, display names, abbreviations and logos.
+    let directoryTeams = [];
+    let directoryError = null;
+
+    try {
+      const json = await fetchJson(`${config.teams}?limit=400&_t=${Date.now()}`);
+      directoryTeams = normalizeTeamDirectory(json, league);
+    } catch (error) {
+      directoryError = error;
+    }
+
+    if (directoryTeams.length) return directoryTeams;
+
+    try {
+      const standings = await loadStandings(league, false, competitionId);
+      const rows = (standings.groups || []).flatMap((group) => group.rows || []);
+      const fallbackTeams = rows
+        .filter((team) => team && team.id && team.name)
+        .map((team) => ({
+          id: String(team.id),
+          league,
+          name: team.name,
+          fullName: team.name,
+          shortName: team.name,
+          location: '',
+          nickname: team.name,
+          abbr: team.abbr || '',
+          logo: team.logo || '',
+          logoCandidates: team.logo ? [team.logo] : [],
+          color: '#3b82f6'
+        }));
+
+      if (fallbackTeams.length) return fallbackTeams;
+      throw new Error('ESPN standings did not contain any teams.');
+    } catch (standingsError) {
+      const reason = standingsError && standingsError.message ||
+        (directoryError && directoryError.message);
+      throw new Error(`Unable to load ${league} teams${reason ? ': ' + reason : '.'}`);
+    }
   })();
 
   teamDirectoryCache.set(cacheKey, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
