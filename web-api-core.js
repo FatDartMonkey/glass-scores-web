@@ -3463,6 +3463,7 @@ async function loadTeamStandingRecord(league, teamId, competitionId) {
       gamesPlayed,
       pct: String(found.pct || ""),
       points: found.points ?? null,
+      gamesBehind: found.gb ?? null,
       pointsFor: found.pointsFor ?? null,
       pointsAgainst: found.pointsAgainst ?? null,
       goalDifference: found.diff ?? null,

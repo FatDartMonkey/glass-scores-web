@@ -3487,226 +3487,220 @@ async function openWatchPlayerWindow() {
 
 
   function appendTeamRecordAndRoster(body, team, payload, createSection) {
-    const recordSection = createSection('TEAM RECORD');
+    const league = String(team && team.league || '').toUpperCase();
+    const isSoccer = league === 'SOCCER';
+    const isBasketball = ['NBA', 'CBB'].includes(league);
+    const isFootball = ['NFL', 'CFB'].includes(league);
+    const isBaseball = league === 'MLB';
+    const recordSection = createSection(isSoccer ? 'TEAM RECORD' : 'SEASON RECORD');
     const record = payload && payload.teamRecord;
 
     if (record && record.display) {
       const recordGrid = el('div', 'team-center-record-grid');
-
       const recordItems = [
-        { label: 'LEAGUE RECORD', value: record.display, emphasis: true },
-        { label: 'PLAYED', value: record.gamesPlayed },
-        { label: 'WINS', value: record.wins },
-        { label: 'DRAWS', value: record.ties || 0 },
-        { label: 'LOSSES', value: record.losses }
+        { label: isSoccer ? 'LEAGUE RECORD' : 'RECORD', value: record.display, emphasis: true },
+        { label: isSoccer ? 'PLAYED' : 'GAMES PLAYED', value: record.gamesPlayed },
+        { label: 'WINS', value: record.wins }
       ];
-      if (record.rank !== null && record.rank !== undefined) recordItems.push({ label: 'POSITION', value: '#' + record.rank });
-      if (record.points !== null && record.points !== undefined && String(record.points) !== '') recordItems.push({ label: 'POINTS', value: record.points });
-      if (record.pointsFor !== null && record.pointsFor !== undefined && String(record.pointsFor) !== '') recordItems.push({ label: 'GOALS FOR', value: record.pointsFor });
-      if (record.pointsAgainst !== null && record.pointsAgainst !== undefined && String(record.pointsAgainst) !== '') recordItems.push({ label: 'GOALS AGAINST', value: record.pointsAgainst });
-      if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') recordItems.push({ label: 'GOAL DIFF.', value: record.goalDifference });
-      if (record.streak) recordItems.push({ label: 'FORM / STREAK', value: record.streak });
 
-      if (record.pct) {
-        recordItems.push({
-          label: 'WIN %',
-          value: record.pct
-        });
+      if (isSoccer || (!isBasketball && Number(record.ties) > 0)) {
+        recordItems.push({ label: isSoccer ? 'DRAWS' : 'TIES', value: record.ties || 0 });
+      }
+      recordItems.push({ label: 'LOSSES', value: record.losses });
+
+      if (record.rank !== null && record.rank !== undefined) {
+        recordItems.push({ label: isSoccer ? 'POSITION' : 'RANK', value: '#' + record.rank });
       }
 
-      for (const item of recordItems) {
-        const card = el(
-          'div',
-          'team-center-record-card' + (item.emphasis ? ' featured' : '')
-        );
+      if (isSoccer && record.points !== null && record.points !== undefined && String(record.points) !== '') {
+        recordItems.push({ label: 'LEAGUE POINTS', value: record.points });
+      }
 
+      if (isBasketball || isFootball) {
+        if (record.pointsFor !== null && record.pointsFor !== undefined && String(record.pointsFor) !== '') {
+          recordItems.push({ label: 'POINTS FOR', value: record.pointsFor });
+        }
+        if (record.pointsAgainst !== null && record.pointsAgainst !== undefined && String(record.pointsAgainst) !== '') {
+          recordItems.push({ label: 'POINTS AGAINST', value: record.pointsAgainst });
+        }
+        if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') {
+          recordItems.push({ label: 'POINT DIFF.', value: record.goalDifference });
+        }
+        if (record.gamesBehind !== null && record.gamesBehind !== undefined && String(record.gamesBehind) !== '') {
+          recordItems.push({ label: 'GAMES BACK', value: record.gamesBehind });
+        }
+      } else if (isBaseball) {
+        if (record.pointsFor !== null && record.pointsFor !== undefined && String(record.pointsFor) !== '') {
+          recordItems.push({ label: 'RUNS FOR', value: record.pointsFor });
+        }
+        if (record.pointsAgainst !== null && record.pointsAgainst !== undefined && String(record.pointsAgainst) !== '') {
+          recordItems.push({ label: 'RUNS AGAINST', value: record.pointsAgainst });
+        }
+        if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') {
+          recordItems.push({ label: 'RUN DIFF.', value: record.goalDifference });
+        }
+        if (record.gamesBehind !== null && record.gamesBehind !== undefined && String(record.gamesBehind) !== '') {
+          recordItems.push({ label: 'GAMES BACK', value: record.gamesBehind });
+        }
+      } else if (isSoccer) {
+        if (record.pointsFor !== null && record.pointsFor !== undefined && String(record.pointsFor) !== '') {
+          recordItems.push({ label: 'GOALS FOR', value: record.pointsFor });
+        }
+        if (record.pointsAgainst !== null && record.pointsAgainst !== undefined && String(record.pointsAgainst) !== '') {
+          recordItems.push({ label: 'GOALS AGAINST', value: record.pointsAgainst });
+        }
+        if (record.goalDifference !== null && record.goalDifference !== undefined && String(record.goalDifference) !== '') {
+          recordItems.push({ label: 'GOAL DIFF.', value: record.goalDifference });
+        }
+      }
+
+      if (record.streak) recordItems.push({ label: isSoccer ? 'FORM' : 'STREAK', value: record.streak });
+      if (record.pct) recordItems.push({ label: 'WIN %', value: record.pct });
+
+      for (const item of recordItems) {
+        const card = el('div', 'team-center-record-card' + (item.emphasis ? ' featured' : ''));
         card.append(
           el('span', 'team-center-record-label', item.label),
-          el(
-            'strong',
-            'team-center-record-value',
-            String(item.value ?? '?')
-          )
+          el('strong', 'team-center-record-value', String(item.value ?? '?'))
         );
-
         recordGrid.append(card);
       }
 
       recordSection.append(recordGrid);
-      recordSection.append(
-        el('div', 'team-center-data-source', record.source || 'ESPN')
-      );
+      recordSection.append(el('div', 'team-center-data-source', record.source || 'ESPN'));
     } else {
-      recordSection.append(
-        el(
-          'div',
-          'empty',
-          'Current team record is not available from ESPN standings.'
-        )
-      );
+      recordSection.append(el('div', 'empty', 'Current team record is not available from ESPN standings.'));
     }
 
     body.append(recordSection);
 
-    // TEAM ROSTER
-    const roster = Array.isArray(payload && payload.roster)
-      ? payload.roster
-      : [];
-
-    const rosterSection = createSection(
-      'TEAM ROSTER (' + roster.length + ')'
-    );
+    const roster = Array.isArray(payload && payload.roster) ? payload.roster : [];
+    const rosterSection = createSection('TEAM ROSTER (' + roster.length + ')');
 
     if (!roster.length) {
-      rosterSection.append(
-        el(
-          'div',
-          'empty',
-          payload && payload.errors && payload.errors.roster
-            ? 'ESPN could not load this team roster.'
-            : 'No roster players were returned by ESPN.'
-        )
-      );
-    } else {
-      const seasonLabels = roster
-        .map((player) => player.seasonStats && player.seasonStats.seasonLabel)
-        .filter(Boolean);
-
-      const seasonLabel = seasonLabels[0] || 'Current season';
-
-      rosterSection.append(
-        el(
-          'div',
-          'team-center-roster-subtitle',
-          seasonLabel + ' · Appearances / Goals / Assists'
-        )
-      );
-
-      const wrap = el('div', 'team-center-roster-wrap');
-      const table = el('table', 'team-center-roster-table');
-      const thead = el('thead');
-      const header = el('tr');
-
-      header.append(
-        el('th', '', 'PLAYER'),
-        el('th', '', 'POSITION'),
-        el('th', '', 'APP'),
-        el('th', '', 'G'),
-        el('th', '', 'A')
-      );
-
-      thead.append(header);
-      table.append(thead);
-
-      const tbody = el('tbody');
-
-      for (const player of roster) {
-        const row = el(
-          'tr',
-          player.id
-            ? 'team-center-roster-row clickable-row'
-            : 'team-center-roster-row'
-        );
-
-        const playerCell = el('td', 'team-center-roster-player');
-
-        if (player.headshot) {
-          const image = el('img', 'team-center-roster-headshot');
-          image.src = player.headshot;
-          image.alt = '';
-          image.loading = 'lazy';
-          image.referrerPolicy = 'strict-origin-when-cross-origin';
-          image.addEventListener(
-            'error',
-            () => image.remove(),
-            { once: true }
-          );
-
-          playerCell.append(image);
-        }
-
-        const playerCopy = el('span', 'team-center-roster-player-copy');
-        const playerName = player.fullName || player.name || 'Player';
-        const jersey = player.jersey ? ' #' + player.jersey : '';
-
-        playerCopy.append(
-          el('strong', '', playerName + jersey)
-        );
-
-        const details = [
-          player.experience,
-          player.college
-        ].filter(Boolean).join(' | ');
-
-        if (details) {
-          playerCopy.append(el('span', '', details));
-        }
-
-        playerCell.append(playerCopy);
-        row.append(playerCell);
-
-        row.append(
-          el(
-            'td',
-            'team-center-roster-position',
-            player.position || '?'
-          )
-        );
-
-        let gamesPlayed = '?';
-
-        if (typeof getRosterSeasonValue === 'function') {
-          gamesPlayed = getRosterSeasonValue(player, [
-            'GP',
-            'GAMES',
-            'GAMESPLAYED',
-            'APP',
-            'APPS',
-            'APPEARANCES',
-            'MATCHES',
-            'MATCHESPLAYED'
-          ]);
-        }
-
-        if (gamesPlayed === '?') {
-          const directValue =
-            player.gamesPlayed ??
-            player.gp ??
-            player.appearances;
-
-          if (
-            directValue !== undefined &&
-            directValue !== null &&
-            String(directValue).trim()
-          ) {
-            gamesPlayed = String(directValue);
-          }
-        }
-
-        const goals = typeof getRosterSeasonValue === 'function' ? getRosterSeasonValue(player, ['G', 'GOALS', 'TOTALGOALS']) : '?';
-        const assists = typeof getRosterSeasonValue === 'function' ? getRosterSeasonValue(player, ['A', 'AST', 'ASSISTS', 'TOTALASSISTS']) : '?';
-        row.append(
-          el('td', 'team-center-roster-gp', gamesPlayed),
-          el('td', 'team-center-roster-gp', goals),
-          el('td', 'team-center-roster-gp', assists)
-        );
-
-        if (player.id) {
-          row.title = 'View ' + playerName + ' player profile';
-
-          row.addEventListener('click', () => {
-            openPlayerModal(team.league, player.id, playerName);
-          });
-        }
-
-        tbody.append(row);
-      }
-
-      table.append(tbody);
-      wrap.append(table);
-      rosterSection.append(wrap);
+      rosterSection.append(el(
+        'div',
+        'empty',
+        payload && payload.errors && payload.errors.roster
+          ? 'ESPN could not load this team roster.'
+          : 'No roster players were returned by ESPN.'
+      ));
+      body.append(rosterSection);
+      return;
     }
 
+    const rosterColumns = isBasketball ? [
+      { label: 'GP', key: 'GP', aliases: ['GP', 'GAMESPLAYED', 'GAMES'] },
+      { label: 'PTS', aliases: ['PTS', 'PPG', 'POINTSPERGAME', 'POINTS'] },
+      { label: 'REB', aliases: ['REB', 'RPG', 'REBOUNDSPERGAME', 'REBOUNDS'] },
+      { label: 'AST', aliases: ['AST', 'APG', 'ASSISTSPERGAME', 'ASSISTS'] },
+      { label: 'FG%', aliases: ['FG%', 'FGPCT', 'FIELDGOALPCT', 'FIELDGOALPERCENTAGE'] },
+      { label: '3P%', aliases: ['3P%', '3PT%', '3PCT', 'THREEPOINTPCT', 'THREEPOINTFIELDGOALPCT'] },
+      { label: 'FT%', aliases: ['FT%', 'FTPCT', 'FREETHROWPCT', 'FREETHROWPERCENTAGE'] },
+      { label: 'STL', aliases: ['STL', 'STEALS', 'STEALSPERGAME'] },
+      { label: 'BLK', aliases: ['BLK', 'BLOCKS', 'BLOCKSPERGAME'] }
+    ] : isFootball ? [
+      { label: 'GP', key: 'GP', aliases: ['GP', 'GAMESPLAYED', 'GAMES'] },
+      { label: 'PASS YDS', aliases: ['PASSYDS', 'PASSINGYARDS', 'PYDS'] },
+      { label: 'PASS TD', aliases: ['PASSTD', 'PASSINGTOUCHDOWNS', 'PTD'] },
+      { label: 'RUSH YDS', aliases: ['RUSHYDS', 'RUSHINGYARDS', 'RYDS'] },
+      { label: 'RUSH TD', aliases: ['RUSHTD', 'RUSHINGTOUCHDOWNS', 'RTD'] },
+      { label: 'REC YDS', aliases: ['RECYDS', 'RECEIVINGYARDS'] },
+      { label: 'REC TD', aliases: ['RECTD', 'RECEIVINGTOUCHDOWNS'] },
+      { label: 'TACKLES', aliases: ['TOT', 'TOTALTACKLES', 'TACKLES'] },
+      { label: 'SACKS', aliases: ['SACK', 'SACKS'] },
+      { label: 'INT', aliases: ['INT', 'INTERCEPTIONS'] }
+    ] : isBaseball ? [
+      { label: 'GP', key: 'GP', aliases: ['GP', 'GAMESPLAYED', 'GAMES'] },
+      { label: 'AVG', aliases: ['AVG', 'BATTINGAVERAGE'] },
+      { label: 'HR', aliases: ['HR', 'HOMERUNS'] },
+      { label: 'RBI', aliases: ['RBI', 'RUNSBATTEDIN'] },
+      { label: 'R', aliases: ['R', 'RUNS'] },
+      { label: 'H', aliases: ['H', 'HITS'] },
+      { label: 'SB', aliases: ['SB', 'STOLENBASES'] },
+      { label: 'OPS', aliases: ['OPS', 'ONBASEPLUSSLUGGING'] }
+    ] : [
+      { label: 'APP', key: 'APP', aliases: ['APP', 'APPS', 'APPEARANCES', 'MATCHES', 'MATCHESPLAYED', 'GP'] },
+      { label: 'G', aliases: ['G', 'GOALS', 'TOTALGOALS'] },
+      { label: 'A', aliases: ['A', 'AST', 'ASSISTS', 'TOTALASSISTS'] },
+      { label: 'MIN', aliases: ['MIN', 'MINUTES', 'MINUTESPLAYED'] }
+    ];
+
+    const seasonLabels = roster
+      .map((player) => player.seasonStats && player.seasonStats.seasonLabel)
+      .filter(Boolean);
+    const seasonLabel = seasonLabels[0] || 'Current season';
+    const rosterDescription = isBasketball
+      ? 'Games / Points / Rebounds / Assists'
+      : isFootball
+        ? 'Games and key passing, rushing, receiving, and defensive stats'
+        : isBaseball
+          ? 'Games / Batting average / Home runs / RBI'
+          : 'Appearances / Goals / Assists';
+
+    rosterSection.append(el(
+      'div',
+      'team-center-roster-subtitle',
+      seasonLabel + ' · ' + rosterDescription
+    ));
+
+    const wrap = el('div', 'team-center-roster-wrap');
+    const table = el('table', 'team-center-roster-table');
+    const thead = el('thead');
+    const header = el('tr');
+    header.append(el('th', '', 'PLAYER'), el('th', '', 'POSITION'));
+    for (const column of rosterColumns) header.append(el('th', '', column.label));
+    thead.append(header);
+    table.append(thead);
+
+    const tbody = el('tbody');
+    for (const player of roster) {
+      const row = el(
+        'tr',
+        player.id ? 'team-center-roster-row clickable-row' : 'team-center-roster-row'
+      );
+      const playerCell = el('td', 'team-center-roster-player');
+
+      if (player.headshot) {
+        const image = el('img', 'team-center-roster-headshot');
+        image.src = player.headshot;
+        image.alt = '';
+        image.loading = 'lazy';
+        image.referrerPolicy = 'strict-origin-when-cross-origin';
+        image.addEventListener('error', () => image.remove(), { once: true });
+        playerCell.append(image);
+      }
+
+      const playerCopy = el('span', 'team-center-roster-player-copy');
+      const playerName = player.fullName || player.name || 'Player';
+      const jersey = player.jersey ? ' #' + player.jersey : '';
+      playerCopy.append(el('strong', '', playerName + jersey));
+      const details = [player.experience, player.college].filter(Boolean).join(' | ');
+      if (details) playerCopy.append(el('span', '', details));
+      playerCell.append(playerCopy);
+      row.append(playerCell, el('td', 'team-center-roster-position', player.position || '?'));
+
+      for (const column of rosterColumns) {
+        let value = typeof getRosterSeasonValue === 'function'
+          ? getRosterSeasonValue(player, column.aliases)
+          : '—';
+        if ((value === '—' || value === '?') && column.key === 'GP') {
+          const direct = player.gamesPlayed ?? player.gp ?? player.appearances;
+          if (direct !== undefined && direct !== null && String(direct).trim()) value = String(direct);
+        }
+        row.append(el('td', 'team-center-roster-gp', value));
+      }
+
+      if (player.id) {
+        row.title = 'View ' + playerName + ' player profile';
+        row.addEventListener('click', () => openPlayerModal(team.league, player.id, playerName));
+      }
+      tbody.append(row);
+    }
+
+    table.append(tbody);
+    wrap.append(table);
+    rosterSection.append(wrap);
     body.append(rosterSection);
   }
 
