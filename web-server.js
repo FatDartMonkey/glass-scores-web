@@ -15,7 +15,8 @@ const {
   getAddonCatalogItems,
   resolveAddonCatalogItem,
   clearResolverCache,
-  getStreamResolverDiagnostics
+  getStreamResolverDiagnostics,
+  withProviderRequestContext
 } = require('./streamResolver');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -334,7 +335,10 @@ async function handleApi(req, res, url) {
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
       const forceRefresh = url.searchParams.get('force') === '1';
       if (forceRefresh) clearResolverCache();
-      const result = await listAddonCatalogs({ ...streamOptions, forceRefresh });
+      const result = await withProviderRequestContext(
+        { clientId: getClientKey(req), priority: 5 },
+        () => listAddonCatalogs({ ...streamOptions, forceRefresh })
+      );
       json(res, 200, result);
     } catch (error) {
       json(res, 200, { ok: false, reason: 'CATALOGS_UNAVAILABLE', message: String(error?.message || 'Could not load Sports Streams catalogs.') });
@@ -351,12 +355,15 @@ async function handleApi(req, res, url) {
     try {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
-      const result = await getAddonCatalogItems(
-        body.catalogId,
-        body.catalogType || 'sport',
-        body.skip || 0,
-        body.search || '',
-        streamOptions
+      const result = await withProviderRequestContext(
+        { clientId: getClientKey(req), priority: 5 },
+        () => getAddonCatalogItems(
+          body.catalogId,
+          body.catalogType || 'sport',
+          body.skip || 0,
+          body.search || '',
+          streamOptions
+        )
       );
       json(res, 200, result);
     } catch (error) {
@@ -374,11 +381,14 @@ async function handleApi(req, res, url) {
     try {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
-      const result = await resolveAddonCatalogItem(
-        body.catalogId,
-        body.catalogType || 'sport',
-        body.metaId,
-        streamOptions
+      const result = await withProviderRequestContext(
+        { clientId: getClientKey(req), priority: 7 },
+        () => resolveAddonCatalogItem(
+          body.catalogId,
+          body.catalogType || 'sport',
+          body.metaId,
+          streamOptions
+        )
       );
       json(res, 200, castRelay.registerSources(result));
     } catch (error) {
@@ -409,6 +419,7 @@ async function handleApi(req, res, url) {
         configPath: CONFIG_PATH,
         defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
         allowAnyLiveFallback: false,
+        clientId: getClientKey(req),
         fetchImpl: (target, init) => fetch(target, init)
       });
       const registered = castRelay.registerSources(result);
