@@ -73,13 +73,52 @@
     finally { accessFlow = null; }
   }
 
+  let streamClientId = '';
+
+  function getStreamClientId() {
+    if (streamClientId) return streamClientId;
+    const storageKey = 'scores-and-streams-stream-client-id';
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored && /^[a-zA-Z0-9_-]{16,128}$/.test(stored)) {
+        streamClientId = stored;
+        return streamClientId;
+      }
+    } catch (_) {}
+
+    let created = '';
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        created = window.crypto.randomUUID().replace(/-/g, '');
+      } else if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(24);
+        window.crypto.getRandomValues(bytes);
+        created = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (_) {}
+    if (!created) created = (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 48);
+
+    streamClientId = created;
+    try { window.localStorage.setItem(storageKey, streamClientId); } catch (_) {}
+    return streamClientId;
+  }
+
   async function fetchWithAccess(url, options) {
     await ensureAccess();
 
-    const send = () => fetch(
-      url,
-      Object.assign({}, options || {}, { credentials: 'same-origin' })
-    );
+    const send = () => {
+      const requestOptions = Object.assign({}, options || {}, { credentials: 'same-origin' });
+      if (typeof Headers !== 'undefined') {
+        const headers = new Headers(requestOptions.headers || {});
+        headers.set('X-Stream-Client-Id', getStreamClientId());
+        requestOptions.headers = headers;
+      } else {
+        requestOptions.headers = Object.assign({}, requestOptions.headers || {}, {
+          'X-Stream-Client-Id': getStreamClientId()
+        });
+      }
+      return fetch(url, requestOptions);
+    };
 
     let response = await send();
 
