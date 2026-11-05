@@ -6,7 +6,7 @@ test('shared lock uses NX lease and token-checked release', async () => {
   const store=new Map();
   const command=async args=>{
     if(args[0]==='SET'){if(store.has(args[1]))return null;store.set(args[1],args[2]);return 'OK';}
-    if(args[0]==='EVAL'){if(store.get(args[4])===args[5])store.delete(args[4]);return 1;}
+    if(args[0]==='EVAL'){if(store.get(args[3])===args[4])store.delete(args[3]);return 1;}
     return null;
   };
   const lock=await acquireSharedLock({command,key:'game-a',waitMs:0});
