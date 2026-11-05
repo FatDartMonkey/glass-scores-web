@@ -23,6 +23,9 @@
     .video-control-button:hover { background: rgba(255,255,255,.22); }
     .video-time { flex: 0 0 auto; min-width: 42px; color: #e9edf5; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
     .video-seek { flex: 1 1 auto; min-width: 36px; accent-color: #238cff; height: 24px; margin: 0; }
+    .video-volume-button { flex: 0 0 34px; width: 34px; min-width: 34px; padding: 0; background: transparent; border: 0; color: #fff; font-size: 17px; }
+    .video-volume { flex: 0 1 92px; width: 92px; min-width: 58px; max-width: 120px; height: 24px; margin: 0; accent-color: #238cff; }
+    @media (max-width: 480px) { .video-controls-bar { gap: 6px; padding-left: 8px; padding-right: 8px; } .video-volume { flex-basis: 62px; width: 62px; min-width: 48px; } .video-time { min-width: 36px; font-size: 10px; } }
     .video-controls-bar google-cast-launcher { display: block; flex: 0 0 38px; width: 38px; height: 38px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; }
     .video-controls-bar[hidden] { display: none; }
     .video-controls-bar { opacity: 1; transform: translateY(0); transition: opacity .22s ease, transform .22s ease; }
@@ -79,6 +82,8 @@
       <span class="video-time" id="videoCurrentTime">0:00</span>
       <input class="video-seek" id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="Seek video">
       <span class="video-time" id="videoDuration">LIVE</span>
+      <button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute">🔊</button>
+      <input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
       <google-cast-launcher id="castButton" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
       <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
     </div>
@@ -89,6 +94,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=header-autohide-20261104-1"></script>
+  <script src="/stream-player.js?v=volume-slider-20261104-1"></script>
 </body>
 </html>
