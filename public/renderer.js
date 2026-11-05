@@ -10372,9 +10372,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     renderFeaturedGame();
     renderRightRail();
     primeVisibleCardLeaders();
-    if (state.homeView === 'scores') {
-      window.setTimeout(() => { checkVisibleLiveGameStreams(); }, 0);
-    }
+    // Stream availability is checked only when the user presses WATCH.
+    // Background probing every live matchup consumes the shared addon quota.
   }
 
   async function runPostScoreRefreshTasks() {
@@ -10382,11 +10381,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const dateAtStart = toEspnDateLocal(state.selectedDate);
     postScoreRefreshPromise = (async () => {
       try {
-        // Start stream checks immediately after the first scoreboard paint.
-        // The resolver and Live Now reconciliation share the same catalog
-        // request cache, so they can reuse the in-flight sports_live response
-        // instead of making users wait for the full reconciliation pass.
-        void checkVisibleLiveGameStreams();
+        // Do not probe every live game automatically. Resolve only on explicit WATCH
+        // so opening the scoreboard does not burn the provider's shared request quota.
 
         // Provider catalog reconciliation can recover omitted games, but it
         // may page through many events and search missing matchups. Keep it
