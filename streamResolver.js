@@ -1832,6 +1832,23 @@ async function resolveStream(gameInput, options = {}) {
     throw error;
   }
 
+  if (lock) {
+    const completedValue = await sharedCacheCommand(options, ['GET', storageKey]);
+    if (typeof completedValue === 'string') {
+      try {
+        const completedEntry = JSON.parse(completedValue);
+        if (completedEntry && completedEntry.result && Number(completedEntry.expiresAt) > Date.now()) {
+          gameResolutionCache.set(key, {
+            result: completedEntry.result,
+            expiresAt: Number(completedEntry.expiresAt)
+          });
+          await lock.release();
+          return copyResolutionResult(completedEntry.result);
+        }
+      } catch (_) {}
+    }
+  }
+
   const request = resolveStreamUncached(gameInput, options);
   gameResolutionInFlight.set(key, request);
   try {
@@ -1850,13 +1867,20 @@ async function resolveStream(gameInput, options = {}) {
       }
       // Persist the actual playable stream URLs (not the video itself).
       // Redis applies its own TTL so expired signed URLs are not reused.
-      await sharedCacheCommand(options, [
-        'SET',
-        storageKey,
-        JSON.stringify({ result: safeResult, expiresAt }),
-        'PX',
-        String(ttl)
-      ]);
+      const maySharePlayableUrls =
+        process.env.STREAM_SHARE_PLAYABLE_URLS === 'true' ||
+        options.sharePlayableUrls === true;
+      const mayShareThisResult = !result.ok || maySharePlayableUrls;
+
+      if (mayShareThisResult) {
+        await sharedCacheCommand(options, [
+          'SET',
+          storageKey,
+          JSON.stringify({ result: safeResult, expiresAt }),
+          'PX',
+          String(ttl)
+        ]);
+      }
     }
     return result;
   } finally {

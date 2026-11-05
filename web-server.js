@@ -196,11 +196,6 @@ async function handleApi(req, res, url) {
     return castRelay.handleRequest(req, res, url);
   }
 
-  if (url.pathname === '/api/stream/diagnostics' && req.method === 'GET') {
-    json(res, 200, { ok: true, ...getStreamResolverDiagnostics() });
-    return true;
-  }
-
   if (url.pathname === '/api/health' && req.method === 'GET') {
     let configExists = false;
     try { configExists = fs.existsSync(CONFIG_PATH); } catch (_) {}
@@ -286,6 +281,11 @@ async function handleApi(req, res, url) {
     json(res, 401, { ok: false, error: 'Sign in to use Glass Scores.' });
     return true;
   }
+  if (url.pathname === '/api/stream/diagnostics' && req.method === 'GET') {
+    json(res, 200, { ok: true, ...getStreamResolverDiagnostics() });
+    return true;
+  }
+
   if (url.pathname === '/api/cast/session' && req.method === 'POST') {
     const body = await readJson(req);
     castRelay.createSession(req, res, body);

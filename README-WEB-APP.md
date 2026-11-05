@@ -58,3 +58,6 @@ Stream discovery is distinct from video delivery. Discovery results can be brief
 - `GET /api/stream/diagnostics` reports process-local queue/cache/provider counters. It is protected by the app's existing access-password middleware and does not return stream URLs or secrets.
 
 This does not prove a 300–500 user capacity target. It addresses duplicate discovery work and bounded overload only; media relay bandwidth, provider terms/rate limits, and hosting limits still require load tests on the actual deployment.
+
+
+**Playable URL sharing safety:** Cross-instance cache storage of successful stream URLs is disabled by default. Set `STREAM_SHARE_PLAYABLE_URLS=true` only after confirming with the stream provider that resolved URLs, tokens, cookies, and required headers are not bound to individual users, devices, IP addresses, or sessions. Otherwise, only negative resolution outcomes are shared; each app instance resolves its own playable URL.
