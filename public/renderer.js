@@ -554,6 +554,7 @@
     els.clearSearchBtn.hidden = true;
     els.searchResults.hidden = true;
     els.searchResults.replaceChildren();
+    els.searchResults.classList.remove('has-search-game-results');
   }
 
   function syncSearchBarVisibility() {
@@ -577,6 +578,7 @@
     if (q.length < 2) {
       els.searchResults.hidden = true;
       els.searchResults.replaceChildren();
+      els.searchResults.classList.remove('has-search-game-results');
       return;
     }
     // Debounce player, team, and game searches.
@@ -620,6 +622,7 @@
     const requestId = ++searchRequestSequence;
     els.searchResults.hidden = false;
     els.searchResults.replaceChildren();
+    els.searchResults.classList.remove('has-search-game-results');
 
     const toolbar = el('div', 'search-team-toolbar');
     const back = el('button', 'search-team-back', '← Search results');
@@ -671,6 +674,117 @@
     }
   }
 
+  function createSearchFeaturedGameCard(game) {
+    const card = el('section', 'featured-game search-game-card-result');
+    const status = displayGameStatus(game, new Date());
+    const isUfc = game.league === 'UFC';
+    const heading = el('div', 'featured-heading');
+    const headingText = game.state === 'in'
+      ? 'LIVE NOW'
+      : game.state === 'pre'
+        ? 'UPCOMING MATCHUP'
+        : 'FEATURED RESULT';
+    heading.append(
+      el('span', 'featured-live-dot'),
+      el('span', '', headingText)
+    );
+    if (game.boutClass) heading.append(el('span', 'featured-meta', game.boutClass));
+    else if (game.league) heading.append(el('span', 'featured-meta', game.league));
+
+    const matchup = el('div', 'featured-matchup');
+    const makeSide = (team, sideName) => {
+      const side = el('div', 'featured-side');
+      const logoUrl = String(team && (team.logo || team.logoUrl || team.teamLogo) || '').trim();
+      if (logoUrl) {
+        const img = el('img', 'featured-logo');
+        img.src = logoUrl;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => {
+          img.remove();
+          side.classList.add('featured-side-no-logo');
+        });
+        side.append(img);
+      } else if (team) {
+        const logoFrame = createTeamLogoFrame(
+          team,
+          game.league,
+          'featured-logo search-featured-team-logo',
+          'search-featured-team-logo-frame'
+        );
+        side.append(logoFrame);
+      }
+
+      side.append(el('strong', 'featured-name', team && (team.name || team.fullName || team.abbr) || sideName));
+      if (team && team.record) side.append(el('span', 'featured-record', team.record));
+      if (game.state !== 'pre' && !isUfc && team && team.score != null) {
+        side.append(el('span', 'featured-score', String(team.score)));
+      }
+      if (isUfc && game.state === 'post' && team) {
+        side.append(el('span', 'featured-score', team.winner ? 'WIN' : 'LOSS'));
+      }
+      if (isUfc && team && team.id) {
+        side.style.cursor = 'pointer';
+        side.title = `View ${team.fullName || team.name || sideName}'s UFC fighter profile`;
+        side.addEventListener('click', (event) => {
+          event.stopPropagation();
+          clearSearch();
+          openPlayerModal('UFC', team.id, team.fullName || team.name || sideName);
+        });
+      }
+      return side;
+    };
+
+    if (game.away && game.home) {
+      matchup.append(makeSide(game.away, 'Away team'));
+      const middle = el('div', 'featured-versus');
+      middle.append(
+        el('span', 'featured-vs', 'VS'),
+        el('span', 'featured-status', status.text || searchGameStatus(game))
+      );
+      matchup.append(middle, makeSide(game.home, 'Home team'));
+    } else {
+      const eventInfo = el('div', 'search-featured-event-info');
+      eventInfo.append(
+        el('strong', 'search-featured-event-name', game.eventName || game.name || game.title || 'Sports event'),
+        el('span', 'featured-status', status.text || searchGameStatus(game))
+      );
+      matchup.append(eventInfo);
+    }
+
+    const actions = el('div', 'featured-actions');
+    const open = el('button', 'featured-open', isUfc ? 'OPEN FIGHT' : 'OPEN MATCH');
+    open.type = 'button';
+    open.addEventListener('click', (event) => {
+      event.stopPropagation();
+      clearSearch();
+      openStatsDrawer(game);
+    });
+    actions.append(open);
+
+    const canWatch = (isUfc && game.state !== 'post') || (!isUfc && game.state === 'in');
+    if (canWatch) {
+      const watch = el('button', 'featured-watch', 'WATCH LIVE');
+      watch.type = 'button';
+      watch.dataset.gameKey = gameSettingsKey(game);
+      applyGameWatchAvailability(watch, game);
+      watch.disabled = false;
+      watch.setAttribute('aria-disabled', 'false');
+      watch.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        clearSearch();
+        await openWatchForGame(game);
+      });
+      actions.append(watch);
+    }
+
+    card.append(heading, matchup, actions);
+    card.dataset.gameKey = gameSettingsKey(game);
+    card.setAttribute('aria-label', `${game.away?.name || game.away?.abbr || game.name || 'Game'} vs ${game.home?.name || game.home?.abbr || ''}`);
+    return card;
+  }
+
   function appendSearchSection(title, items) {
     if (!items.length) return;
     // Search providers sometimes return nested objects for team/position
@@ -693,6 +807,11 @@
     };
     els.searchResults.append(el('div', 'search-section-title', title));
     for (const itemData of items) {
+      if (itemData.kind === 'game') {
+        els.searchResults.classList.add('has-search-game-results');
+        els.searchResults.append(createSearchFeaturedGameCard(itemData.value));
+        continue;
+      }
       const item = el('button', 'search-item');
       item.type = 'button';
 
@@ -840,6 +959,7 @@
     }
 
     els.searchResults.replaceChildren();
+    els.searchResults.classList.remove('has-search-game-results');
     if (players.length) appendSearchSection('PLAYERS', players.map((value) => ({ kind: 'player', value })));
     if (teams.length) appendSearchSection('TEAMS', teams.map((value) => ({ kind: 'team', value })));
     if (games.length) appendSearchSection('GAMES', games.map((value) => ({ kind: 'game', value })));
