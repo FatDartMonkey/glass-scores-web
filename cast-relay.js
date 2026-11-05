@@ -11,10 +11,15 @@ const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_SESSIONS = 600;
 const MAX_RESOURCES = 12000;
 const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
+const MAX_ACTIVE_RELAY_REQUESTS = Math.max(100, Math.min(5000, Number(process.env.STREAM_RELAY_MAX_CONCURRENT) || 500));
+
 
 function createCastRelay(options = {}) {
   const sources = new Map();
   const sessions = new Map();
+  let activeRelayRequests = 0;
+  let totalRelayRequests = 0;
+  let rejectedRelayRequests = 0;
   const allowRequest = typeof options.allowRequest === 'function'
     ? options.allowRequest
     : () => true;
@@ -389,6 +394,24 @@ function createCastRelay(options = {}) {
       return true;
     }
 
+    if (activeRelayRequests >= MAX_ACTIVE_RELAY_REQUESTS) {
+      rejectedRelayRequests += 1;
+      res.setHeader('Retry-After', '2');
+      sendJson(res, 503, { ok: false, error: 'The stream relay is at capacity. Retry shortly.' }, true);
+      return true;
+    }
+
+    activeRelayRequests += 1;
+    totalRelayRequests += 1;
+    let slotReleased = false;
+    const releaseSlot = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      activeRelayRequests = Math.max(0, activeRelayRequests - 1);
+    };
+    res.once('finish', releaseSlot);
+    res.once('close', releaseSlot);
+
     let upstream;
     try {
       if (session.initialRequestDelayMs > 0 && resource.forcePlaylist && req.method === 'GET') {
@@ -438,7 +461,20 @@ function createCastRelay(options = {}) {
     }
   }
 
-  return { registerSources, createSession, handleRequest };
+  function getDiagnostics() {
+    return {
+      processLocal: true,
+      activeRelayRequests,
+      maxActiveRelayRequests: MAX_ACTIVE_RELAY_REQUESTS,
+      totalRelayRequests,
+      rejectedRelayRequests,
+      activeSessions: sessions.size,
+      registeredSources: sources.size,
+      sessionAffinityRequired: true
+    };
+  }
+
+  return { registerSources, createSession, handleRequest, getDiagnostics };
 }
 
 module.exports = { createCastRelay };
