@@ -3675,74 +3675,104 @@ body:not(.game-detail-open) #list {
 .search-team-games-panel[hidden] {
   display: none !important;
 }
-.search-team-games-heading {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  margin: 5px 0 4px;
-  padding: 3px 8px;
-  border-radius: 99px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  font-size: 9px;
-  font-weight: 750;
-  letter-spacing: .02em;
-  line-height: 1.35;
+/* Compact styling for game cards rendered inside team-search dropdowns.
+   The dashboard's responsive featured-game rules use !important, so scope
+   this override to the search panel and explicitly reset those dimensions. */
+#searchResults .search-team-games-heading {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: fit-content !important;
+  margin: 4px 0 5px !important;
+  padding: 3px 8px !important;
+  border: 0 !important;
+  border-radius: 99px !important;
+  color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  font-size: 9px !important;
+  font-weight: 750 !important;
+  letter-spacing: .02em !important;
+  line-height: 1.35 !important;
 }
-.search-team-games-panel .search-game-card-result {
-  min-height: 0;
-  margin: 3px 0 5px;
-  padding: 8px 9px;
-  gap: 5px;
-  border-radius: 10px;
+#searchResults .search-team-games-panel .search-game-card-result {
+  box-sizing: border-box !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  flex: 0 0 auto !important;
+  margin: 3px 0 5px !important;
+  padding: 6px 8px !important;
+  gap: 4px !important;
+  border-radius: 9px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-heading {
-  min-height: 10px;
-  font-size: 8px;
-  letter-spacing: .08em;
-  gap: 5px;
+#searchResults .search-team-games-panel .search-game-card-result > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
 }
-.search-team-games-panel .search-game-card-result .featured-matchup {
-  grid-template-columns: minmax(0,1fr) minmax(54px,72px) minmax(0,1fr);
-  min-height: 40px;
-  gap: 4px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-heading {
+  min-height: 0 !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 7.5px !important;
+  line-height: 1.1 !important;
+  letter-spacing: .07em !important;
+  gap: 4px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-side {
-  gap: 4px;
-  flex-wrap: nowrap;
+#searchResults .search-team-games-panel .search-game-card-result .featured-live-dot {
+  width: 6px !important;
+  height: 6px !important;
+  flex: 0 0 6px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-logo {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-matchup {
+  grid-template-columns: minmax(0,1fr) minmax(48px,62px) minmax(0,1fr) !important;
+  min-height: 34px !important;
+  height: auto !important;
+  gap: 3px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-name {
-  font-size: 10px;
-  line-height: 1.15;
+#searchResults .search-team-games-panel .search-game-card-result .featured-side {
+  gap: 3px !important;
+  flex-wrap: nowrap !important;
 }
-.search-team-games-panel .search-game-card-result .featured-record {
-  font-size: 8px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-logo {
+  width: 25px !important;
+  height: 25px !important;
+  flex: 0 0 25px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-score {
-  font-size: 17px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-name {
+  min-width: 0 !important;
+  font-size: 9px !important;
+  line-height: 1.1 !important;
+  font-weight: 750 !important;
 }
-.search-team-games-panel .search-game-card-result .featured-versus {
-  font-size: 9px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-record {
+  font-size: 7px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-status {
-  max-width: 72px;
-  padding: 3px 5px;
-  font-size: 8px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-score {
+  font-size: 15px !important;
+  line-height: 1 !important;
 }
-.search-team-games-panel .search-game-card-result .featured-actions {
-  gap: 5px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-versus {
+  font-size: 8px !important;
 }
-.search-team-games-panel .search-game-card-result .featured-open,
-.search-team-games-panel .search-game-card-result .featured-watch {
-  min-width: 76px;
-  min-height: 23px;
-  padding: 0 8px;
-  font-size: 8px;
+#searchResults .search-team-games-panel .search-game-card-result .featured-status {
+  max-width: 62px !important;
+  padding: 2px 4px !important;
+  font-size: 7px !important;
+  line-height: 1.1 !important;
+}
+#searchResults .search-team-games-panel .search-game-card-result .featured-actions {
+  gap: 4px !important;
+  margin: 0 !important;
+}
+#searchResults .search-team-games-panel .search-game-card-result .featured-open,
+#searchResults .search-team-games-panel .search-game-card-result .featured-watch {
+  min-width: 66px !important;
+  min-height: 21px !important;
+  height: 21px !important;
+  padding: 0 7px !important;
+  font-size: 7px !important;
+  line-height: 21px !important;
+  border-radius: 6px !important;
 }
 @media (max-width: 520px) {
   .search-team-games-panel {
