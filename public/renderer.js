@@ -853,7 +853,107 @@
       }
       return '';
     };
-    els.searchResults.append(el('div', 'search-section-title', title));
+    if (title === 'TEAMS') {
+      const headingRow = el('div', 'search-section-heading-row');
+      headingRow.append(el('div', 'search-section-title', title));
+
+      const gamesToggle = el('button', 'search-teams-games-toggle', 'Games ▾');
+      gamesToggle.type = 'button';
+      gamesToggle.setAttribute('aria-expanded', 'false');
+      gamesToggle.setAttribute('aria-label', 'Choose a team to view its games');
+
+      const gamesMenu = el('div', 'search-teams-games-menu');
+      gamesMenu.hidden = true;
+      const gamesPanel = el('div', 'search-teams-games-panel search-teams-games-panel-global');
+      gamesPanel.hidden = true;
+
+      gamesToggle.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        gamesMenu.hidden = !gamesMenu.hidden;
+        gamesToggle.setAttribute('aria-expanded', String(!gamesMenu.hidden));
+      });
+
+      for (const teamItem of items) {
+        if (teamItem.kind !== 'team') continue;
+        const team = teamItem.value;
+        const option = el('button', 'search-teams-games-option');
+        option.type = 'button';
+        option.append(
+          createTeamLogoFrame(team, team.league, 'search-team-logo', 'search-team-logo-frame'),
+          el('span', '', team.name || team.abbr || 'Team'),
+          el('span', 'search-teams-games-option-league', team.league || '')
+        );
+        option.addEventListener('click', async (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          gamesMenu.hidden = true;
+          gamesToggle.setAttribute('aria-expanded', 'false');
+          gamesToggle.textContent = 'Games ▾';
+          gamesPanel.hidden = false;
+          gamesPanel.replaceChildren(
+            el('div', 'search-teams-games-selected', team.name || team.abbr || 'Team'),
+            el('div', 'search-empty', 'Loading team games…')
+          );
+
+          const cacheKey = [team.league, team.competitionId || '', team.id].join(':');
+          let cached = teamScheduleSearchCache.get(cacheKey);
+          if (!cached || cached.expiresAt <= Date.now()) {
+            const promise = window.widget.searchTeamSchedule(team.league, team.id, '')
+              .then((response) => {
+                if (!response || !response.ok) {
+                  throw new Error(response && response.error || 'Could not load this team schedule.');
+                }
+                return Array.isArray(response.results) ? response.results : [];
+              })
+              .catch((error) => {
+                teamScheduleSearchCache.delete(cacheKey);
+                throw error;
+              });
+            cached = { promise, expiresAt: Date.now() + 2 * 60 * 1000 };
+            teamScheduleSearchCache.set(cacheKey, cached);
+          }
+
+          try {
+            const schedule = await cached.promise;
+            if (!gamesPanel.isConnected || gamesPanel.hidden) return;
+            const live = schedule.filter((game) => game.state === 'in');
+            const upcoming = schedule.filter((game) => game.state === 'pre')
+              .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+              .slice(0, 8);
+            const recent = schedule.filter((game) => game.state === 'post')
+              .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+              .slice(0, 4);
+
+            gamesPanel.replaceChildren(el('div', 'search-teams-games-selected', team.name || team.abbr || 'Team'));
+            const appendGames = (label, entries) => {
+              if (!entries.length) return;
+              gamesPanel.append(el('div', 'search-team-games-heading', label));
+              for (const game of entries) gamesPanel.append(createSearchFeaturedGameCard(game));
+            };
+            appendGames('LIVE NOW', live);
+            appendGames('UPCOMING GAMES', upcoming);
+            appendGames('RECENT GAMES', recent);
+            if (!live.length && !upcoming.length && !recent.length) {
+              gamesPanel.append(el('div', 'search-empty', 'No recent or upcoming games are available.'));
+            }
+          } catch (error) {
+            if (!gamesPanel.isConnected) return;
+            gamesPanel.replaceChildren(
+              el('div', 'search-teams-games-selected', team.name || team.abbr || 'Team'),
+              el('div', 'search-empty', error && error.message || 'Could not load this team schedule.')
+            );
+          }
+        });
+        gamesMenu.append(option);
+      }
+
+      headingRow.append(gamesToggle);
+      els.searchResults.append(headingRow, gamesMenu, gamesPanel);
+    } else {
+      els.searchResults.append(el('div', 'search-section-title', title));
+    }
+
     for (const itemData of items) {
       if (itemData.kind === 'game') {
         els.searchResults.classList.add('has-search-game-results');
@@ -889,10 +989,6 @@
       } else if (itemData.kind === 'team') {
         const t = itemData.value;
         const teamResult = el('div', 'search-team-result');
-
-        // The team identity remains the primary click target and opens the
-        // full Team Center (records, roster, schedule, injuries and news).
-        const teamRow = el('div', 'search-team-row');
         const teamMain = el('button', 'search-item search-team-main');
         teamMain.type = 'button';
         teamMain.append(createTeamLogoFrame(t, t.league, 'search-team-logo', 'search-team-logo-frame'));
@@ -905,85 +1001,7 @@
         teamMain.addEventListener('click', () => {
           openTeamCenter(t.league, t.id, t);
         });
-
-        // Games is a separate disclosure control on the same team card. It
-        // expands inline, preserving the search list and Team Center action.
-        const gamesToggle = el('button', 'search-team-games-toggle', 'Games ▾');
-        gamesToggle.type = 'button';
-        gamesToggle.setAttribute('aria-expanded', 'false');
-        gamesToggle.setAttribute('aria-label', 'Show games for ' + (t.name || 'team'));
-        const gamesPanel = el('div', 'search-team-games-panel');
-        gamesPanel.hidden = true;
-
-        gamesToggle.addEventListener('click', async (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-
-          const willExpand = gamesPanel.hidden;
-          gamesPanel.hidden = !willExpand;
-          gamesToggle.setAttribute('aria-expanded', String(willExpand));
-          gamesToggle.textContent = willExpand ? 'Games ▴' : 'Games ▾';
-          if (!willExpand) return;
-          if (gamesPanel.dataset.loaded === 'true' || gamesPanel.dataset.loading === 'true') return;
-
-          gamesPanel.dataset.loading = 'true';
-          gamesPanel.replaceChildren(el('div', 'search-empty', 'Loading team games…'));
-
-          const cacheKey = [t.league, t.competitionId || '', t.id].join(':');
-          let cached = teamScheduleSearchCache.get(cacheKey);
-          if (!cached || cached.expiresAt <= Date.now()) {
-            const promise = window.widget.searchTeamSchedule(t.league, t.id, '')
-              .then((response) => {
-                if (!response || !response.ok) {
-                  throw new Error(response && response.error || 'Could not load this team schedule.');
-                }
-                return Array.isArray(response.results) ? response.results : [];
-              })
-              .catch((error) => {
-                teamScheduleSearchCache.delete(cacheKey);
-                throw error;
-              });
-            cached = { promise, expiresAt: Date.now() + 2 * 60 * 1000 };
-            teamScheduleSearchCache.set(cacheKey, cached);
-          }
-
-          try {
-            const schedule = await cached.promise;
-            if (!gamesPanel.isConnected) return;
-            const live = schedule.filter((game) => game.state === 'in');
-            const upcoming = schedule.filter((game) => game.state === 'pre')
-              .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
-              .slice(0, 8);
-            const recent = schedule.filter((game) => game.state === 'post')
-              .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
-              .slice(0, 4);
-
-            gamesPanel.replaceChildren();
-            const appendGames = (label, entries) => {
-              if (!entries.length) return;
-              gamesPanel.append(el('div', 'search-team-games-heading', label));
-              for (const game of entries) gamesPanel.append(createSearchFeaturedGameCard(game));
-            };
-
-            appendGames('LIVE NOW', live);
-            appendGames('UPCOMING GAMES', upcoming);
-            appendGames('RECENT GAMES', recent);
-
-            if (!live.length && !upcoming.length && !recent.length) {
-              gamesPanel.append(el('div', 'search-empty', 'No recent or upcoming games are available.'));
-            }
-            gamesPanel.dataset.loaded = 'true';
-          } catch (error) {
-            if (!gamesPanel.isConnected) return;
-            gamesPanel.replaceChildren(el('div', 'search-empty', error && error.message || 'Could not load this team schedule.'));
-            gamesPanel.dataset.failed = 'true';
-          } finally {
-            delete gamesPanel.dataset.loading;
-          }
-        });
-
-        teamRow.append(teamMain, gamesToggle);
-        teamResult.append(teamRow, gamesPanel);
+        teamResult.append(teamMain);
         els.searchResults.append(teamResult);
         continue;
       } else {
