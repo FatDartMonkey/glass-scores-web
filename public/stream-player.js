@@ -5,6 +5,12 @@
   const status = document.getElementById('playerStatus');
   const title = document.getElementById('gameTitle');
   const sourceSelect = document.getElementById('sourceSelect');
+  const playPauseButton = document.getElementById('videoPlayPause');
+  const seekControl = document.getElementById('videoSeek');
+  const currentTimeLabel = document.getElementById('videoCurrentTime');
+  const durationLabel = document.getElementById('videoDuration');
+  const fullscreenButton = document.getElementById('videoFullscreen');
+  let seekingFromControl = false;
   let streams = [];
   let hls = null;
   let dash = null;
@@ -823,6 +829,63 @@
     attemptedSourceIndexes.clear();
     if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
+  function formatPlayerTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const whole = Math.floor(seconds);
+    return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+  }
+
+  function updatePlayerControls() {
+    if (playPauseButton) {
+      playPauseButton.textContent = video.paused ? '▶' : 'Ⅱ';
+      playPauseButton.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+    }
+    if (durationLabel) {
+      durationLabel.textContent = Number.isFinite(video.duration) && video.duration > 0
+        ? formatPlayerTime(video.duration)
+        : 'LIVE';
+    }
+    if (currentTimeLabel) currentTimeLabel.textContent = formatPlayerTime(video.currentTime);
+    if (seekControl && !seekingFromControl) {
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      seekControl.disabled = !duration;
+      seekControl.value = duration ? String(Math.round(video.currentTime / duration * 1000)) : '0';
+    }
+  }
+
+  if (playPauseButton) playPauseButton.addEventListener('click', () => {
+    if (video.paused) video.play().catch(() => showStatus('Tap Play to start this stream.'));
+    else video.pause();
+    updatePlayerControls();
+  });
+  if (seekControl) {
+    seekControl.addEventListener('input', () => { seekingFromControl = true; });
+    seekControl.addEventListener('change', () => {
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (duration) video.currentTime = duration * Number(seekControl.value) / 1000;
+      seekingFromControl = false;
+      updatePlayerControls();
+    });
+  }
+  ['play', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange', 'ended'].forEach((eventName) => {
+    video.addEventListener(eventName, updatePlayerControls);
+  });
+  if (fullscreenButton) fullscreenButton.addEventListener('click', () => {
+    window.streamPlayer.toggleFullscreen().then((active) => {
+      setFullscreen(active);
+      fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+      fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
+    }).catch((error) => showStatus('Fullscreen is unavailable: ' + (error.message || error)));
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const active = !!document.fullscreenElement;
+    if (fullscreenButton) {
+      fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+      fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
+      fullscreenButton.textContent = active ? '⤢' : '⛶';
+    }
+  });
+
   video.addEventListener('playing', markPlaybackStarted);
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
@@ -848,10 +911,9 @@
     advanceToNextSource('The browser could not decode this source');
   });
 
-  // Do not intercept the video's native fullscreen button. Chromium owns that
-  // control, which prevents the old top-right exit button/redirect loop.
+  // The custom control bar owns fullscreen; keep it visible in document fullscreen.
   document.addEventListener('fullscreenchange', () => {
-    document.body.classList.toggle('video-element-fullscreen', document.fullscreenElement === video);
+    document.body.classList.toggle('video-element-fullscreen', false);
   });
 
   document.addEventListener('keydown', (event) => {
