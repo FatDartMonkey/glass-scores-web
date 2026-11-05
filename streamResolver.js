@@ -1816,9 +1816,6 @@ async function resolveStreamInternal(gameInput, options = {}) {
   const cached = gameResolutionCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return copyResolutionResult(cached.result);
   if (cached) gameResolutionCache.delete(key);
-  const pending = gameResolutionInFlight.get(key);
-  if (pending) return copyResolutionResult(await pending);
-
   const sharedValue = await sharedCacheCommand(options, ['GET', storageKey]);
   if (typeof sharedValue === 'string') {
     try {
@@ -1887,10 +1884,9 @@ async function resolveStreamInternal(gameInput, options = {}) {
     }
   }
 
-  const request = resolveStreamUncached(gameInput, options);
-  gameResolutionInFlight.set(key, request);
+  const resultPromise = resolveStreamUncached(gameInput, options);
   try {
-    const result = await request;
+    const result = await resultPromise;
     if (isCacheableGameResolution(result)) {
       const ttl = result.ok ? GAME_RESOLUTION_SUCCESS_TTL_MS : GAME_RESOLUTION_NEGATIVE_TTL_MS;
       const expiresAt = Date.now() + ttl;
@@ -1909,17 +1905,39 @@ async function resolveStreamInternal(gameInput, options = {}) {
     }
     return result;
   } finally {
-    if (gameResolutionInFlight.get(key) === request) gameResolutionInFlight.delete(key);
-    if (lock) await lock.release();
+    if (lock) {
+      try { await lock.release(); } catch (_) { /* cache outage must not discard a resolved stream */ }
+    }
   }
 }
 
 function resolveStream(gameInput, options = {}) {
   const priority = String(gameInput && gameInput.state || '').toLowerCase() === 'in' ? 10 : 0;
-  return providerRequestContext.run({
-    clientId: String(options.clientId || 'anonymous'),
-    priority
-  }, () => resolveStreamInternal(gameInput, options));
+  const clientId = String(options.clientId || 'anonymous');
+  return providerRequestContext.run({ clientId, priority }, async () => {
+    if (
+      gameInput &&
+      typeof gameInput === 'object' &&
+      (gameInput.testCatalog === true || String(gameInput.catalogSearch || '') === 'NFL RedZone')
+    ) return resolveStreamInternal(gameInput, options);
+
+    let normalized;
+    try { normalized = normalizeGame(gameInput); }
+    catch (_) { return resolveStreamInternal(gameInput, options); }
+    const sharePlayableUrls = process.env.STREAM_SHARE_PLAYABLE_URLS === 'true' || options.sharePlayableUrls === true;
+    const baseKey = gameResolutionKey(normalized, options);
+    const key = sharePlayableUrls ? baseKey : baseKey + '|client:' + clientId;
+    const existing = gameResolutionInFlight.get(key);
+    if (existing) return copyResolutionResult(await existing);
+
+    const pending = resolveStreamInternal(gameInput, options);
+    gameResolutionInFlight.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      if (gameResolutionInFlight.get(key) === pending) gameResolutionInFlight.delete(key);
+    }
+  });
 }
 function withProviderRequestContext(options = {}, callback) {
   return providerRequestContext.run({
