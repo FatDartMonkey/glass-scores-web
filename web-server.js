@@ -14,7 +14,8 @@ const {
   listAddonCatalogs,
   getAddonCatalogItems,
   resolveAddonCatalogItem,
-  clearResolverCache
+  clearResolverCache,
+  getStreamResolverDiagnostics
 } = require('./streamResolver');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -193,6 +194,11 @@ function readJson(req) {
 async function handleApi(req, res, url) {
   if (url.pathname.startsWith('/api/cast/relay/')) {
     return castRelay.handleRequest(req, res, url);
+  }
+
+  if (url.pathname === '/api/stream/diagnostics' && req.method === 'GET') {
+    json(res, 200, { ok: true, ...getStreamResolverDiagnostics() });
+    return true;
   }
 
   if (url.pathname === '/api/health' && req.method === 'GET') {

@@ -45,3 +45,16 @@ Run these before pushing changes:
 - `npm test` — runs the dependency-free Node.js unit tests.
 
 The server uses bounded TTL/LRU caches for high-cardinality ESPN and player data, including in-flight request deduplication, so long-running processes retain recent data without unbounded cache growth.
+
+
+## Sports Streams scaling configuration
+
+Stream discovery is distinct from video delivery. Discovery results can be briefly shared across users/instances; cast relay source IDs, playback sessions, signed per-user media URLs, cookies, and headers remain isolated per playback session and are never stored in the shared discovery cache.
+
+- `STREAM_PROVIDER_INTERVAL_MS` controls minimum spacing between addon metadata requests in one process (default 1800ms).
+- `STREAM_PROVIDER_QUEUE_MAX` caps queued addon metadata requests per process (default 300). Overload fails fast instead of accumulating an unbounded queue.
+- `STREAM_SHARED_LOCK_LEASE_MS`, `STREAM_SHARED_LOCK_WAIT_MS`, and `STREAM_SHARED_LOCK_POLL_MS` control optional distributed per-game request coordination.
+- When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured, a short Redis lease coordinates identical game resolutions across server instances. Without Redis, in-process single-flight and cache behavior remains active.
+- `GET /api/stream/diagnostics` reports process-local queue/cache/provider counters. It is protected by the app's existing access-password middleware and does not return stream URLs or secrets.
+
+This does not prove a 300–500 user capacity target. It addresses duplicate discovery work and bounded overload only; media relay bandwidth, provider terms/rate limits, and hosting limits still require load tests on the actual deployment.

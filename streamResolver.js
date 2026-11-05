@@ -18,7 +18,12 @@ let providerRateLimitUntil = 0;
 let providerRateLimitStreak = 0;
 let providerRequestQueue = Promise.resolve();
 let lastProviderRequestAt = 0;
-const MIN_PROVIDER_REQUEST_INTERVAL_MS = 1800;
+const MIN_PROVIDER_REQUEST_INTERVAL_MS = Math.max(250, Math.min(10000, Number(process.env.STREAM_PROVIDER_INTERVAL_MS) || 1800));
+const MAX_PROVIDER_QUEUE_DEPTH = Math.max(10, Math.min(2000, Number(process.env.STREAM_PROVIDER_QUEUE_MAX) || 300));
+let providerQueueDepth = 0;
+let providerActiveRequests = 0;
+let providerRequestCount = 0;
+let providerFailureCount = 0;
 
 const TEAM_ALIASES = {
   NBA: {
@@ -287,19 +292,28 @@ async function fetchJson(url, fetchImpl) {
   const fetcher = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
   if (typeof fetcher !== 'function') throw new Error('This Electron/Node runtime does not provide fetch().');
 
-  // Serialize requests across all visitors handled by this server process.
-  // The delay is between request starts, not after every response.
+  if (providerQueueDepth >= MAX_PROVIDER_QUEUE_DEPTH) {
+    const error = new Error('The stream provider is busy. Please retry shortly.');
+    error.code = 'PROVIDER_QUEUE_FULL';
+    error.retryAfterMs = MIN_PROVIDER_REQUEST_INTERVAL_MS * 2;
+    throw error;
+  }
+
+  providerQueueDepth += 1;
   const previous = providerRequestQueue;
   let release;
   providerRequestQueue = new Promise((resolve) => { release = resolve; });
   await previous.catch(() => {});
 
   try {
+    providerQueueDepth = Math.max(0, providerQueueDepth - 1);
     assertProviderAvailable();
     const waitMs = Math.max(0, MIN_PROVIDER_REQUEST_INTERVAL_MS - (Date.now() - lastProviderRequestAt));
     if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
     assertProviderAvailable();
     lastProviderRequestAt = Date.now();
+    providerActiveRequests += 1;
+    providerRequestCount += 1;
 
     const response = await fetcher(url, {
       method: 'GET',
@@ -308,10 +322,11 @@ async function fetchJson(url, fetchImpl) {
     });
 
     if (response && response.status === 429) {
+      providerFailureCount += 1;
       throw activateRateLimit(response);
     }
-
     if (!response || !response.ok) {
+      providerFailureCount += 1;
       const status = response && response.status ? ` (HTTP ${response.status})` : '';
       const error = new Error(`Sports Streams request failed${status}.`);
       error.status = response && response.status || 0;
@@ -320,23 +335,33 @@ async function fetchJson(url, fetchImpl) {
 
     const payload = await response.json();
     if (payloadHasRateLimitMessage(payload)) {
+      providerFailureCount += 1;
       throw activateRateLimit(null);
     }
-
     providerRateLimitStreak = 0;
     return payload;
+  } catch (error) {
+    if (!error || error.code !== 'RATE_LIMITED') providerFailureCount += 1;
+    throw error;
   } finally {
+    if (providerActiveRequests > 0) providerActiveRequests -= 1;
     release();
   }
 }
 
 const transientFetchFailures = new Map();
 const TRANSIENT_FETCH_BACKOFF_MS = 5000;
+const MAX_CATALOG_CACHE_ENTRIES = 500;
+const MAX_TRANSIENT_FAILURE_ENTRIES = 500;
 
 async function fetchCachedJson(url, fetchImpl, ttlMs) {
   const now = Date.now();
   const existing = cache.get(url);
-  if (existing && existing.expiresAt > now) return existing.promise;
+  if (existing && existing.expiresAt > now) {
+    cache.delete(url);
+    cache.set(url, existing);
+    return existing.promise;
+  }
 
   const failed = transientFetchFailures.get(url);
   if (failed && failed.expiresAt > now) throw failed.error;
@@ -344,6 +369,11 @@ async function fetchCachedJson(url, fetchImpl, ttlMs) {
 
   const promise = fetchJson(url, fetchImpl);
   cache.set(url, { expiresAt: now + ttlMs, promise });
+  while (cache.size > MAX_CATALOG_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
   try {
     const payload = await promise;
     transientFetchFailures.delete(url);
@@ -354,16 +384,16 @@ async function fetchCachedJson(url, fetchImpl, ttlMs) {
     // repeating the same timed-out/network-failed provider request. It expires
     // automatically; rate limits use the longer provider Retry-After cooldown.
     if (!error || error.code !== 'RATE_LIMITED') {
+      transientFetchFailures.delete(url);
       transientFetchFailures.set(url, {
         error,
         expiresAt: Date.now() + TRANSIENT_FETCH_BACKOFF_MS
       });
-      if (transientFetchFailures.size > 500) {
-        for (const [entry, value] of transientFetchFailures) {
-          if (value.expiresAt <= Date.now() || transientFetchFailures.size > 500) {
-            transientFetchFailures.delete(entry);
-          }
-        }
+      for (const [entry, value] of transientFetchFailures) {
+        if (value.expiresAt <= Date.now()) transientFetchFailures.delete(entry);
+      }
+      while (transientFetchFailures.size > MAX_TRANSIENT_FAILURE_ENTRIES) {
+        transientFetchFailures.delete(transientFetchFailures.keys().next().value);
       }
     }
     throw error;
@@ -1676,6 +1706,54 @@ async function sharedCacheCommand(options, command) {
   }
 }
 
+const SHARED_LOCK_PREFIX = 'scores-streams:game-resolution-lock:v1:';
+const SHARED_LOCK_LEASE_MS = Math.max(8000, Math.min(60000, Number(process.env.STREAM_SHARED_LOCK_LEASE_MS) || 30000));
+const SHARED_LOCK_WAIT_MS = Math.max(1000, Math.min(20000, Number(process.env.STREAM_SHARED_LOCK_WAIT_MS) || 12000));
+const SHARED_LOCK_POLL_MS = Math.max(150, Math.min(1500, Number(process.env.STREAM_SHARED_LOCK_POLL_MS) || 350));
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function acquireSharedResolutionLock(options, key) {
+  const token = crypto.randomBytes(16).toString('hex');
+  const lockKey = SHARED_LOCK_PREFIX + crypto.createHash('sha256').update(key).digest('hex');
+  const deadline = Date.now() + SHARED_LOCK_WAIT_MS;
+  while (Date.now() < deadline) {
+    const acquired = await sharedCacheCommand(options, ['SET', lockKey, token, 'NX', 'PX', String(SHARED_LOCK_LEASE_MS)]);
+    if (acquired === 'OK') {
+      return {
+        release: async () => {
+          await sharedCacheCommand(options, [
+            'EVAL',
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            '1',
+            lockKey,
+            token
+          ]);
+        }
+      };
+    }
+    await sleep(SHARED_LOCK_POLL_MS + Math.floor(Math.random() * 100));
+  }
+  return null;
+}
+
+async function waitForSharedResolution(options, storageKey) {
+  const deadline = Date.now() + SHARED_LOCK_WAIT_MS;
+  while (Date.now() < deadline) {
+    const value = await sharedCacheCommand(options, ['GET', storageKey]);
+    if (typeof value === 'string') {
+      try {
+        const entry = JSON.parse(value);
+        if (entry && entry.result && Number(entry.expiresAt) > Date.now()) return entry.result;
+      } catch (_) {}
+    }
+    await sleep(SHARED_LOCK_POLL_MS + Math.floor(Math.random() * 100));
+  }
+  return null;
+}
+
 function sharedCacheStorageKey(key) {
   return SHARED_CACHE_PREFIX + crypto.createHash('sha256').update(key).digest('hex');
 }
@@ -1738,6 +1816,22 @@ async function resolveStream(gameInput, options = {}) {
   const secondLook = gameResolutionCache.get(key);
   if (secondLook && secondLook.expiresAt > Date.now()) return copyResolutionResult(secondLook.result);
 
+  const lock = await acquireSharedResolutionLock(options, key);
+  if (!lock && sharedCacheConfig(options)) {
+    const sharedResult = await waitForSharedResolution(options, storageKey);
+    if (sharedResult) {
+      gameResolutionCache.set(key, {
+        result: sharedResult,
+        expiresAt: Date.now() + GAME_RESOLUTION_SUCCESS_TTL_MS
+      });
+      return copyResolutionResult(sharedResult);
+    }
+    const error = new Error('A stream lookup is already running on another server. Please retry shortly.');
+    error.code = 'STREAM_LOOKUP_IN_PROGRESS';
+    error.retryAfterMs = SHARED_LOCK_POLL_MS;
+    throw error;
+  }
+
   const request = resolveStreamUncached(gameInput, options);
   gameResolutionInFlight.set(key, request);
   try {
@@ -1767,7 +1861,25 @@ async function resolveStream(gameInput, options = {}) {
     return result;
   } finally {
     if (gameResolutionInFlight.get(key) === request) gameResolutionInFlight.delete(key);
+    if (lock) await lock.release();
   }
+}
+
+function getStreamResolverDiagnostics() {
+  return {
+    processLocal: true,
+    providerQueueDepth,
+    providerActiveRequests,
+    providerRequestCount,
+    providerFailureCount,
+    providerRateLimitUntil,
+    providerRateLimitStreak,
+    providerMinIntervalMs: MIN_PROVIDER_REQUEST_INTERVAL_MS,
+    providerQueueLimit: MAX_PROVIDER_QUEUE_DEPTH,
+    localCatalogCacheEntries: cache.size,
+    localResolutionCacheEntries: gameResolutionCache.size,
+    inFlightGameResolutions: gameResolutionInFlight.size
+  };
 }
 
 function clearResolverCache() {
@@ -1783,5 +1895,6 @@ module.exports = {
   getAddonCatalogItems,
   resolveAddonCatalogItem,
   validateHlsUrl,
-  clearResolverCache
+  clearResolverCache,
+  getStreamResolverDiagnostics
 };
