@@ -3069,7 +3069,7 @@ function scheduleSeasonsForSearch(league, query) {
     .filter((year) => year >= 2000 && year <= 2100);
   if (years.length) return [...new Set(years)].slice(0, 4);
   const current = currentSeasonForLeague(league);
-  return [current, current - 1, current - 2, current - 3];
+  return [current, current - 1];
 }
 
 function extractScheduleEventArray(json) {
@@ -3226,29 +3226,38 @@ async function searchEspnGames(query) {
     // team schedule is temporarily unavailable.
   }
 
-  // General fallback for queries that aren't a recognizable team name.
+  // General fallback is reserved for explicit game/date searches. Never
+  // scan every league's historical schedule for ordinary player-name text.
+  const explicitGameQuery =
+    /\\b(?:vs?\\.?|versus|at|game|games|schedule|scores?|live|match|matches)\\b|@|\\b20\\d{2}\\b/i.test(q);
+  if (!explicitGameQuery) return [];
+
   const end = new Date();
-  end.setDate(end.getDate() + 180);
+  end.setDate(end.getDate() + 45);
   const start = new Date();
-  start.setMonth(start.getMonth() - 18);
+  start.setDate(start.getDate() - 14);
   const range = dateRangeString(start, end);
   const configs = Object.entries(ENDPOINTS).map(([league, endpoint]) => [league, endpoint.scoreboard]);
   const results = await Promise.allSettled(configs.map(async ([league, base]) => {
-    const extra = league === 'CBB' ? '&groups=50&limit=1000' : '&limit=1000';
+    const extra = league === 'CBB' ? '&groups=50&limit=400' : '&limit=400';
     const json = await fetchJson(`${base}?dates=${range}${extra}&_t=${Date.now()}`);
     return normalizeScoreboard(json, league);
   }));
 
-  const tokens = normalizeTeamSearchText(q).split(' ').filter((token) => !['vs', 'versus', 'at', 'game', 'games', 'schedule', 'scores'].includes(token));
+  const tokens = normalizeTeamSearchText(q).split(' ').filter((token) =>
+    !['vs', 'versus', 'at', 'game', 'games', 'schedule', 'scores', 'score', 'live', 'match', 'matches', 'today', 'tomorrow', 'yesterday'].includes(token)
+  );
   const matches = [];
   const seen = new Set();
   for (const result of results) {
     if (result.status !== 'fulfilled') continue;
     for (const game of result.value || []) {
       const haystack = normalizeTeamSearchText([
-        game.league, game.home && game.home.name, game.home && game.home.fullName, game.home && game.home.abbr,
+        game.league,
+        game.home && game.home.name, game.home && game.home.fullName, game.home && game.home.abbr,
         game.away && game.away.name, game.away && game.away.fullName, game.away && game.away.abbr,
-        game.date, game.date ? new Date(game.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+        game.date,
+        game.date ? new Date(game.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''
       ].filter(Boolean).join(' '));
       if (!tokens.every((token) => haystack.includes(token))) continue;
       const key = `${game.league}:${game.id}`;

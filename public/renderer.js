@@ -629,7 +629,7 @@
       return;
     }
     // Debounce player, team, and game searches.
-    searchDebounce = setTimeout(() => runPlayerSearch(q, { requestId }), 550);
+    searchDebounce = setTimeout(() => runPlayerSearch(q, { requestId }), 300);
   });
 
   els.playerSearchInput.addEventListener('keydown', (event) => {
@@ -931,8 +931,42 @@
   async function runPlayerSearch(q, options = {}) {
     const requestId = Number.isInteger(options.requestId) ? options.requestId : ++searchRequestSequence;
     if (requestId !== searchRequestSequence) return;
+
+    const isCurrent = () =>
+      requestId === searchRequestSequence &&
+      els.playerSearchInput.value.trim() === q;
+
+    let players = [];
+    let teams = [];
+    let games = [];
+    let playerDone = false;
+    let teamDone = false;
+    let gameDone = false;
+    let gameSearchStarted = false;
+
     els.searchResults.hidden = false;
-    els.searchResults.replaceChildren(el('div', 'search-empty', 'Searching players, teams, and games…'));
+    els.searchResults.classList.remove('has-search-game-results');
+    els.searchResults.replaceChildren(el('div', 'search-empty', 'Searching players and teams…'));
+
+    const renderResults = () => {
+      if (!isCurrent()) return;
+      els.searchResults.replaceChildren();
+      els.searchResults.classList.remove('has-search-game-results');
+
+      if (teams.length) appendSearchSection('TEAMS', teams.map((value) => ({ kind: 'team', value })));
+      if (players.length) appendSearchSection('PLAYERS', players.map((value) => ({ kind: 'player', value })));
+      if (games.length) appendSearchSection('GAMES', games.map((value) => ({ kind: 'game', value })));
+
+      if (!teams.length && !players.length && !games.length) {
+        let message = 'No player, team, or game matches found.';
+        if (!playerDone || !teamDone) message = 'Searching players and teams…';
+        else if (gameSearchStarted && !gameDone) message = 'Searching games…';
+        else if (gameSearchStarted && gameDone) message = 'No player, team, or game matches found.';
+        els.searchResults.append(el('div', 'search-empty', message));
+      } else if (gameSearchStarted && !gameDone) {
+        els.searchResults.append(el('div', 'search-empty search-loading-more', 'Searching for matching games…'));
+      }
+    };
 
     const localPlayers = [];
     const seenPlayers = new Set();
@@ -940,9 +974,17 @@
 
     for (const lg of SCORE_LEAGUES) {
       for (const game of state.data[lg].games) {
-        const pools = [].concat(game.gameLeaders || [], (game.away && game.away.leaders) || [], (game.home && game.home.leaders) || []);
+        const pools = [].concat(
+          game.gameLeaders || [],
+          (game.away && game.away.leaders) || [],
+          (game.home && game.home.leaders) || []
+        );
         for (const player of pools) {
-          if (player && player.id && player.name && player.name.toLowerCase().includes(lower) && !seenPlayers.has(lg + ':' + player.id)) {
+          if (
+            player && player.id && player.name &&
+            player.name.toLowerCase().includes(lower) &&
+            !seenPlayers.has(lg + ':' + player.id)
+          ) {
             seenPlayers.add(lg + ':' + player.id);
             localPlayers.push({
               id: player.id,
@@ -958,72 +1000,100 @@
     }
 
     const preferredLeague = SCORE_LEAGUES.includes(state.tab) ? state.tab : 'NBA';
-    const [playerResult, gameResult, teamResult] = await Promise.allSettled([
-      window.widget.searchPlayers(q, preferredLeague),
-      window.widget.searchGames(q),
-      window.widget.searchTeams(q)
-    ]);
 
-    if (requestId !== searchRequestSequence || els.playerSearchInput.value.trim() !== q) return;
+    // Player and team searches run independently. Render whichever responds
+    // first instead of holding the whole dropdown for the slowest request.
+    const playerPromise = Promise.resolve()
+      .then(() => window.widget.searchPlayers(q, preferredLeague))
+      .then((result) => {
+        if (!isCurrent()) return;
+        const remotePlayers = result && result.ok
+          ? (result.results || []).filter((player) => isRelevantPlayer(q, player))
+          : [];
+        const keys = new Set();
+        players = remotePlayers
+          .concat(localPlayers.filter((candidate) => isRelevantPlayer(q, candidate)))
+          .filter((player) => {
+            const key = player && player.id ? `${player.league}:${player.id}` : '';
+            if (!key || keys.has(key)) return false;
+            keys.add(key);
+            return true;
+          })
+          .slice(0, 6);
+        playerDone = true;
+        renderResults();
+      })
+      .catch((error) => {
+        console.warn('Player search failed:', error);
+        playerDone = true;
+        renderResults();
+      });
 
-    // ESPN search can return fuzzy suggestions. Keep only candidates that
-    // meaningfully match the user's query.
-    const remotePlayers = playerResult.status === 'fulfilled' && playerResult.value && playerResult.value.ok
-      ? (playerResult.value.results || []).filter((player) => isRelevantPlayer(q, player)) : [];
-    const remoteGames = gameResult.status === 'fulfilled' && gameResult.value && gameResult.value.ok
-      ? (gameResult.value.results || []).filter((game) => isRelevantGame(q, game)) : [];
-    const remoteTeams = teamResult.status === 'fulfilled' && teamResult.value && teamResult.value.ok
-      ? (teamResult.value.results || []).filter((team) => isRelevantTeam(q, team)) : [];
+    const teamPromise = Promise.resolve()
+      .then(() => window.widget.searchTeams(q))
+      .then((result) => {
+        if (!isCurrent()) return;
+        const remoteTeams = result && result.ok
+          ? (result.results || []).filter((team) => isRelevantTeam(q, team))
+          : [];
+        const rankedTeams = remoteTeams
+          .map((team, index) => ({
+            team,
+            index,
+            score: teamSearchScore(q, team)
+          }))
+          .sort((a, b) => b.score - a.score || a.index - b.index);
 
-    const players = [];
-    const playerKeys = new Set();
-    for (const player of remotePlayers.concat(localPlayers.filter((candidate) => isRelevantPlayer(q, candidate)))) {
-      const key = `${player.league}:${player.id}`;
-      if (!player.id || playerKeys.has(key)) continue;
-      playerKeys.add(key);
-      players.push(player);
-      if (players.length >= 6) break;
+        const keys = new Set();
+        teams = rankedTeams
+          .map((entry) => entry.team)
+          .filter((team) => {
+            const key = team && team.id ? `${team.league}:${team.id}` : '';
+            if (!key || keys.has(key)) return false;
+            keys.add(key);
+            return true;
+          })
+          .slice(0, 6);
+        teamDone = true;
+        renderResults();
+      })
+      .catch((error) => {
+        console.warn('Team search failed:', error);
+        teamDone = true;
+        renderResults();
+      });
+
+    await Promise.allSettled([playerPromise, teamPromise]);
+    if (!isCurrent()) return;
+
+    // A plain team/player lookup does not need a historical schedule scan.
+    // Search games for explicit game intent, or as a fallback when neither
+    // the player nor team index recognized the query.
+    const explicitGameQuery =
+      /\\b(?:vs?\\.?|versus|at|game|games|schedule|scores?|live|match|matches)\\b|@|\\b20\\d{2}\\b/i.test(q);
+    const shouldSearchGames = explicitGameQuery || (!teams.length && !players.length && q.length >= 4);
+
+    if (!shouldSearchGames) {
+      renderResults();
+      return;
     }
 
-    const teams = [];
-    const teamKeys = new Set();
-    const rankedTeams = remoteTeams
-      .map((team, index) => ({
-        team,
-        index,
-        score: teamSearchScore(q, team)
-      }))
-      .sort((a, b) => b.score - a.score || a.index - b.index);
+    gameSearchStarted = true;
+    renderResults();
 
-    for (const entry of rankedTeams) {
-      const team = entry.team;
-      const key = `${team.league}:${team.id}`;
-      if (!team.id || teamKeys.has(key)) continue;
-      teamKeys.add(key);
-      teams.push(team);
-      if (teams.length >= 6) break;
+    try {
+      const gameResult = await window.widget.searchGames(q);
+      if (!isCurrent()) return;
+      games = gameResult && gameResult.ok
+        ? (gameResult.results || []).filter((game) => isRelevantGame(q, game)).slice(0, 8)
+        : [];
+    } catch (error) {
+      console.warn('Game search failed:', error);
+      games = [];
     }
 
-    const games = [];
-    const gameKeys = new Set();
-    for (const game of remoteGames) {
-      const key = `${game.league}:${game.id}`;
-      if (!game.id || gameKeys.has(key)) continue;
-      gameKeys.add(key);
-      games.push(game);
-      if (games.length >= 8) break;
-    }
-
-    els.searchResults.replaceChildren();
-    els.searchResults.classList.remove('has-search-game-results');
-    // Put a matching team ahead of incidental player-name matches.
-    if (teams.length) appendSearchSection('TEAMS', teams.map((value) => ({ kind: 'team', value })));
-    if (players.length) appendSearchSection('PLAYERS', players.map((value) => ({ kind: 'player', value })));
-    if (games.length) appendSearchSection('GAMES', games.map((value) => ({ kind: 'game', value })));
-
-    if (!players.length && !teams.length && !games.length && requestId === searchRequestSequence) {
-      els.searchResults.append(el('div', 'search-empty', 'No player, team, or game matches found.'));
-    }
+    gameDone = true;
+    renderResults();
   }
 
   document.addEventListener('click', (e) => {
