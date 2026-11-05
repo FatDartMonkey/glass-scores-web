@@ -4,8 +4,8 @@ const fs = require('node:fs/promises');
 
 const MANIFEST_CACHE_MS = 5 * 60 * 1000;
 const CATALOG_CACHE_MS = 3 * 60 * 1000;
-const LIVE_CATALOG_CACHE_MS = 12 * 1000;
-const STREAM_CACHE_MS = 90 * 1000;
+const LIVE_CATALOG_CACHE_MS = 30 * 1000;
+const STREAM_CACHE_MS = 3 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
 const MAX_CANDIDATES_TO_TRY = 3;
 const RATE_LIMIT_BASE_MS = 60 * 1000;
@@ -1620,8 +1620,8 @@ async function resolveStreamUncached(gameInput, options = {}) {
 const crypto = require('node:crypto');
 const gameResolutionCache = new Map();
 const gameResolutionInFlight = new Map();
-const GAME_RESOLUTION_SUCCESS_TTL_MS = 90 * 1000;
-const GAME_RESOLUTION_NEGATIVE_TTL_MS = 12 * 1000;
+const GAME_RESOLUTION_SUCCESS_TTL_MS = 3 * 60 * 1000;
+const GAME_RESOLUTION_NEGATIVE_TTL_MS = 60 * 1000;
 const GAME_RESOLUTION_CACHE_MAX = 500;
 const SHARED_CACHE_PREFIX = 'scores-streams:game-resolution:v1:';
 
