@@ -7578,6 +7578,94 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
+  const wikipediaPlayerPhotoCache = new Map();
+
+  async function lookupWikipediaPlayerPhoto(playerName) {
+    const name = String(playerName || '').trim();
+    if (!name || name.length < 4) return '';
+
+    const normalizedName = name.toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/ +/g, ' ');
+    if (!normalizedName) return '';
+
+    const cached = wikipediaPlayerPhotoCache.get(normalizedName);
+    if (cached && cached.expiresAt > Date.now()) return cached.url || '';
+
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        format: 'json',
+        formatversion: '2',
+        generator: 'search',
+        gsrsearch: name,
+        gsrnamespace: '0',
+        gsrlimit: '10',
+        prop: 'pageimages|pageterms',
+        piprop: 'thumbnail',
+        pithumbsize: '420',
+        pilimit: '10',
+        wbptterms: 'description',
+        redirects: '1',
+        origin: '*'
+      });
+      const response = await fetch('https://en.wikipedia.org/w/api.php?' + params.toString(), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) throw new Error('Wikipedia image lookup failed: HTTP ' + response.status);
+
+      const payload = await response.json();
+      const pages = payload && payload.query && Array.isArray(payload.query.pages)
+        ? payload.query.pages
+        : [];
+      const nameTokens = normalizedName.split(' ').filter((token) => token.length > 1);
+      let best = '';
+      let bestScore = 0;
+
+      for (const page of pages) {
+        const imageUrl = page && page.thumbnail && page.thumbnail.source;
+        if (typeof imageUrl !== 'string' || !imageUrl.includes('upload.wikimedia.org')) continue;
+
+        const title = String(page.title || '').toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim()
+          .replace(/ +/g, ' ');
+        const titleTokens = title.split(' ');
+        const allNameTokensMatch = nameTokens.length > 0 &&
+          nameTokens.every((token) => titleTokens.includes(token));
+        if (!allNameTokensMatch) continue;
+
+        const description = page.terms && Array.isArray(page.terms.description)
+          ? page.terms.description.join(' ').toLowerCase()
+          : '';
+        const sportContext = /footballer|soccer|football player|association football|athlete|sportsperson/.test(description);
+        const exactTitle = title === normalizedName;
+        if (!exactTitle && !sportContext) continue;
+
+        const score = (exactTitle ? 100 : 70) + (sportContext ? 20 : 0);
+        if (score > bestScore) {
+          best = imageUrl;
+          bestScore = score;
+        }
+      }
+
+      wikipediaPlayerPhotoCache.set(normalizedName, {
+        url: best,
+        expiresAt: Date.now() + (best ? 7 * 24 * 60 * 60 * 1000 : 60 * 60 * 1000)
+      });
+      return best;
+    } catch (_) {
+      // Optional fallback only; a Wikipedia outage must not block player stats.
+      wikipediaPlayerPhotoCache.set(normalizedName, {
+        url: '',
+        expiresAt: Date.now() + 10 * 60 * 1000
+      });
+      return '';
+    }
+  }
+
   function renderPlayerModalBody(profile, activeTab) {
     const tab = activeTab || 'overview'; // 'overview' | 'gamelog' | 'career'
     els.playerModalBody.replaceChildren();
@@ -7601,24 +7689,46 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       playerInitials(m.name || 'Player')
     );
 
-    if (imageCandidates.length) {
+    if (imageCandidates.length || String(m.league || '').toUpperCase() === 'SOCCER') {
       const img = el('img', 'player-headshot');
       img.alt = (m.name || 'Player') + ' headshot';
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
 
       let candidateIndex = 0;
-      img.addEventListener('error', () => {
+      let wikipediaAttempted = false;
+      const tryNextHeadshot = async () => {
         if (!img.isConnected) return;
-        candidateIndex += 1;
+
         if (candidateIndex < imageCandidates.length) {
-          img.src = imageCandidates[candidateIndex];
-        } else {
-          img.replaceWith(imageFallback);
+          img.src = imageCandidates[candidateIndex++];
+          return;
         }
+
+        // ESPN's generic soccer headshot path is missing for some European
+        // players. Try a matching Wikimedia/Wikipedia page thumbnail last.
+        if (!wikipediaAttempted && String(m.league || '').toUpperCase() === 'SOCCER') {
+          wikipediaAttempted = true;
+          const wikipediaPhoto = await lookupWikipediaPlayerPhoto(m.name || '');
+          if (wikipediaPhoto && img.isConnected) {
+            img.src = wikipediaPhoto;
+            return;
+          }
+        }
+
+        if (img.isConnected) img.replaceWith(imageFallback);
+      };
+
+      img.addEventListener('error', () => {
+        void tryNextHeadshot();
       });
       hero.append(img);
-      img.src = imageCandidates[candidateIndex];
+
+      if (imageCandidates.length) {
+        img.src = imageCandidates[candidateIndex++];
+      } else {
+        void tryNextHeadshot();
+      }
     } else {
       hero.append(imageFallback);
     }
