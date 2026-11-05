@@ -283,7 +283,11 @@ async function handleApi(req, res, url) {
     return true;
   }
   if (url.pathname === '/api/stream/diagnostics' && req.method === 'GET') {
-    json(res, 200, { ok: true, ...getStreamResolverDiagnostics() });
+    json(res, 200, {
+      ok: true,
+      resolver: getStreamResolverDiagnostics(),
+      relay: castRelay.getDiagnostics()
+    });
     return true;
   }
 
