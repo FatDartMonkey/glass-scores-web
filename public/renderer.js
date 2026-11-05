@@ -432,8 +432,55 @@
     return isRelevantNamedResult(query, [player && player.name], 1);
   }
 
+  function teamSearchScore(query, team) {
+    if (!team) return 0;
+    const wanted = searchTokens(query);
+    if (!wanted.length) return 0;
+
+    const aliases = [
+      team.name, team.fullName, team.shortName,
+      team.abbr, team.nickname
+    ].filter(Boolean);
+
+    let bestScore = 0;
+    for (const alias of aliases) {
+      const normalizedAlias = searchTokens(alias);
+      if (!normalizedAlias.length) continue;
+
+      const exactAlias = normalizedAlias.length === wanted.length &&
+        wanted.every((token) => normalizedAlias.includes(token));
+      if (exactAlias) {
+        bestScore = Math.max(bestScore, 1000 + normalizedAlias.length);
+        continue;
+      }
+
+      let matched = 0;
+      let score = 0;
+      for (const token of wanted) {
+        if (normalizedAlias.includes(token)) {
+          matched++;
+          score += 100;
+        } else if (normalizedAlias.some((candidate) =>
+          token.length >= 3 && candidate.startsWith(token)
+        )) {
+          matched++;
+          score += 60;
+        } else if (normalizedAlias.some((candidate) =>
+          tokenCloseMatch(token, candidate)
+        )) {
+          matched++;
+          score += 25;
+        }
+      }
+
+      if (matched === wanted.length) score += 200;
+      if (matched) bestScore = Math.max(bestScore, score);
+    }
+    return bestScore;
+  }
+
   function isRelevantTeam(query, team) {
-    return isRelevantNamedResult(query, [team && team.name, team && team.fullName, team && team.shortName, team && team.abbr, team && team.nickname], 1);
+    return teamSearchScore(query, team) > 0;
   }
 
   function isRelevantGame(query, game) {
@@ -939,7 +986,16 @@
 
     const teams = [];
     const teamKeys = new Set();
-    for (const team of remoteTeams) {
+    const rankedTeams = remoteTeams
+      .map((team, index) => ({
+        team,
+        index,
+        score: teamSearchScore(q, team)
+      }))
+      .sort((a, b) => b.score - a.score || a.index - b.index);
+
+    for (const entry of rankedTeams) {
+      const team = entry.team;
       const key = `${team.league}:${team.id}`;
       if (!team.id || teamKeys.has(key)) continue;
       teamKeys.add(key);
@@ -959,8 +1015,9 @@
 
     els.searchResults.replaceChildren();
     els.searchResults.classList.remove('has-search-game-results');
-    if (players.length) appendSearchSection('PLAYERS', players.map((value) => ({ kind: 'player', value })));
+    // Put a matching team ahead of incidental player-name matches.
     if (teams.length) appendSearchSection('TEAMS', teams.map((value) => ({ kind: 'team', value })));
+    if (players.length) appendSearchSection('PLAYERS', players.map((value) => ({ kind: 'player', value })));
     if (games.length) appendSearchSection('GAMES', games.map((value) => ({ kind: 'game', value })));
 
     if (!players.length && !teams.length && !games.length && requestId === searchRequestSequence) {
