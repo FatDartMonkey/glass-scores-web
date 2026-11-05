@@ -10384,12 +10384,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         // Do not probe every live game automatically. Resolve only on explicit WATCH
         // so opening the scoreboard does not burn the provider's shared request quota.
 
-        // Provider catalog reconciliation can recover omitted games, but it
-        // may page through many events and search missing matchups. Keep it
-        // independent of stream checks and never make WATCH wait for it.
-        await syncProviderLiveGames();
+        // Do not crawl provider Live Now catalogs during ordinary scoreboard
+        // refreshes. It can page through dozens of entries for every visitor.
+        // The user can still browse provider catalogs from the Streams section.
         if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
-        renderAfterBackgroundGameUpdates();
 
         // Play-by-play enrichment is also optional and must never delay the
         // first paint of the scores list.
