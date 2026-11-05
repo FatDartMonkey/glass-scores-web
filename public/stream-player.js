@@ -855,20 +855,23 @@
     }
   }
 
-  function showPlayerControls(keepVisible = false) {
+  function hidePlayerControls(force = false) {
+    if (!videoStage) return;
+    if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+    if (!force && (video.paused || video.ended)) return;
+    videoStage.classList.add('controls-hidden');
+    videoStage.classList.remove('controls-visible');
+  }
+
+  function showPlayerControls() {
     if (!videoStage) return;
     videoStage.classList.remove('controls-hidden');
     videoStage.classList.add('controls-visible');
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
-    if (keepVisible || video.paused || video.ended) return;
-    controlsHideTimer = window.setTimeout(() => {
-      const focused = videoStage.contains(document.activeElement);
-      if (!video.paused && !video.ended && !focused) {
-        videoStage.classList.add('controls-hidden');
-        videoStage.classList.remove('controls-visible');
-      }
-    }, 2600);
+    if (video.paused || video.ended) return;
+    controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 2200);
   }
 
   function keepPlayerControlsVisible() {
@@ -879,16 +882,35 @@
   }
 
   if (videoStage) {
+    // Pointer activity inside the player reveals the controls temporarily.
     ['pointermove', 'pointerdown', 'touchstart', 'mousemove'].forEach((eventName) => {
-      videoStage.addEventListener(eventName, () => showPlayerControls(), { passive: true });
+      videoStage.addEventListener(eventName, showPlayerControls, { passive: true });
     });
-    videoStage.addEventListener('pointerleave', () => {
-      if (!video.paused && !video.ended) showPlayerControls();
+
+    // Leaving the player or switching to another app/window hides controls
+    // immediately instead of starting another visibility timer.
+    videoStage.addEventListener('pointerleave', () => hidePlayerControls(true));
+    window.addEventListener('blur', () => hidePlayerControls(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) hidePlayerControls(true);
     });
-    videoStage.addEventListener('focusin', keepPlayerControlsVisible);
-    videoStage.addEventListener('focusout', () => showPlayerControls());
-    video.addEventListener('click', () => showPlayerControls());
-    video.addEventListener('playing', () => showPlayerControls());
+
+    // Clicking anywhere outside the video player/control bar dismisses it.
+    document.addEventListener('pointerdown', (event) => {
+      if (!videoStage.contains(event.target)) hidePlayerControls(true);
+    }, true);
+
+    videoStage.addEventListener('focusin', showPlayerControls);
+    videoStage.addEventListener('focusout', () => {
+      window.setTimeout(() => {
+        if (!videoStage.contains(document.activeElement)) {
+          if (video.paused || video.ended) keepPlayerControlsVisible();
+          else showPlayerControls();
+        }
+      }, 0);
+    });
+    video.addEventListener('click', showPlayerControls);
+    video.addEventListener('playing', showPlayerControls);
     video.addEventListener('pause', keepPlayerControlsVisible);
     video.addEventListener('ended', keepPlayerControlsVisible);
   }
