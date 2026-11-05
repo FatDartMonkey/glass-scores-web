@@ -19,11 +19,12 @@ const cache = new Map();
 // Retry-After (or a conservative fallback backoff) expires.
 let providerRateLimitUntil = 0;
 let providerRateLimitStreak = 0;
-const MIN_PROVIDER_REQUEST_INTERVAL_MS = Math.max(250, Math.min(10000, Number(process.env.STREAM_PROVIDER_INTERVAL_MS) || 1800));
+const MIN_PROVIDER_REQUEST_INTERVAL_MS = Math.max(250, Math.min(10000, Number(process.env.STREAM_PROVIDER_INTERVAL_MS) || 500));
+const PROVIDER_CONCURRENCY = Math.max(1, Math.min(4, Number.parseInt(process.env.STREAM_PROVIDER_CONCURRENCY || '3', 10) || 3));
 const MAX_PROVIDER_QUEUE_DEPTH = Math.max(10, Math.min(2000, Number(process.env.STREAM_PROVIDER_QUEUE_MAX) || 100));
 const providerRequestContext = new AsyncLocalStorage();
 const providerQueue = createProviderQueue({
-  concurrency: 1,
+  concurrency: PROVIDER_CONCURRENCY,
   maxQueued: MAX_PROVIDER_QUEUE_DEPTH,
   minIntervalMs: MIN_PROVIDER_REQUEST_INTERVAL_MS
 });
@@ -1644,23 +1645,27 @@ async function resolveStreamUncached(gameInput, options = {}) {
 
     const candidateMap = new Map();
 
-    for (const catalog of catalogs) {
-      try {
-        const metas = await fetchCatalog(base, catalog, options.fetchImpl);
-        for (const meta of metas) {
-          const match = matchCandidate(meta, game, catalog.id, catalog.priority);
-          if (!match) continue;
-          const prior = candidateMap.get(String(meta.id));
-          if (!prior || match.score > prior.score) {
-            candidateMap.set(String(meta.id), match);
-          }
-        }
-      } catch (error) {
-        if (error && error.code === 'RATE_LIMITED') throw error;
-      }
+    // A live-game lookup should not wait for one catalog request to finish
+    // before even starting the sport-specific feed. Fetch only the two
+    // relevant catalogs concurrently; provider-wide pacing still applies.
+    const catalogResults = await Promise.allSettled(
+      catalogs.map((catalog) => fetchCatalog(base, catalog, options.fetchImpl)
+        .then((metas) => ({ catalog, metas })))
+    );
 
-      if (game.state === 'in' && catalog.id === 'sports_live' && candidateMap.size) {
-        break;
+    for (const result of catalogResults) {
+      if (result.status === 'rejected') {
+        if (result.reason && result.reason.code === 'RATE_LIMITED') throw result.reason;
+        continue;
+      }
+      const { catalog, metas } = result.value;
+      for (const meta of metas) {
+        const match = matchCandidate(meta, game, catalog.id, catalog.priority);
+        if (!match) continue;
+        const prior = candidateMap.get(String(meta.id));
+        if (!prior || match.score > prior.score) {
+          candidateMap.set(String(meta.id), match);
+        }
       }
     }
 
@@ -1957,6 +1962,7 @@ function getStreamResolverDiagnostics() {
     providerConsecutiveFailures,
     providerCircuitOpenUntil,
     providerMinIntervalMs: MIN_PROVIDER_REQUEST_INTERVAL_MS,
+    providerConcurrency: PROVIDER_CONCURRENCY,
     providerQueueLimit: MAX_PROVIDER_QUEUE_DEPTH,
     localCatalogCacheEntries: cache.size,
     localResolutionCacheEntries: gameResolutionCache.size,
