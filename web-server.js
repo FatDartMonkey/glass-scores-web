@@ -119,6 +119,12 @@ function getClientKey(req) {
   return req.socket?.remoteAddress || 'unknown';
 }
 
+function getStreamClientKey(req) {
+  const supplied = String(req.headers['x-stream-client-id'] || '').trim();
+  if (/^[a-zA-Z0-9_-]{16,128}$/.test(supplied)) return 'browser:' + supplied;
+  return 'ip:' + getClientKey(req);
+}
+
 const MAX_RATE_LIMIT_BUCKETS = 5000;
 let lastRateLimitPruneAt = 0;
 
@@ -340,7 +346,7 @@ async function handleApi(req, res, url) {
       const forceRefresh = url.searchParams.get('force') === '1';
       if (forceRefresh) clearResolverCache();
       const result = await withProviderRequestContext(
-        { clientId: getClientKey(req), priority: 5 },
+        { clientId: getStreamClientKey(req), priority: 5 },
         () => listAddonCatalogs({ ...streamOptions, forceRefresh })
       );
       json(res, 200, result);
@@ -360,7 +366,7 @@ async function handleApi(req, res, url) {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
       const result = await withProviderRequestContext(
-        { clientId: getClientKey(req), priority: 5 },
+        { clientId: getStreamClientKey(req), priority: 5 },
         () => getAddonCatalogItems(
           body.catalogId,
           body.catalogType || 'sport',
@@ -386,7 +392,7 @@ async function handleApi(req, res, url) {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
       const result = await withProviderRequestContext(
-        { clientId: getClientKey(req), priority: 7 },
+        { clientId: getStreamClientKey(req), priority: 7 },
         () => resolveAddonCatalogItem(
           body.catalogId,
           body.catalogType || 'sport',
@@ -423,7 +429,7 @@ async function handleApi(req, res, url) {
         configPath: CONFIG_PATH,
         defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
         allowAnyLiveFallback: false,
-        clientId: getClientKey(req),
+        clientId: getStreamClientKey(req),
         fetchImpl: (target, init) => fetch(target, init)
       });
       const registered = castRelay.registerSources(result);
