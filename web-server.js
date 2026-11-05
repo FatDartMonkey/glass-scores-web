@@ -117,16 +117,31 @@ function getClientKey(req) {
   return req.socket?.remoteAddress || 'unknown';
 }
 
+const MAX_RATE_LIMIT_BUCKETS = 5000;
+let lastRateLimitPruneAt = 0;
+
+function pruneRateLimitBuckets(now = Date.now()) {
+  if (rateLimits.size < MAX_RATE_LIMIT_BUCKETS && now - lastRateLimitPruneAt < 30_000) return;
+  lastRateLimitPruneAt = now;
+  for (const [key, value] of rateLimits) {
+    if (!value || value.resetAt <= now) rateLimits.delete(key);
+  }
+  while (rateLimits.size >= MAX_RATE_LIMIT_BUCKETS) {
+    const oldestKey = rateLimits.keys().next().value;
+    if (oldestKey === undefined) break;
+    rateLimits.delete(oldestKey);
+  }
+}
+
 function allowRequest(req, bucket, limit, windowMs = 60_000) {
   const key = `${bucket}:${getClientKey(req)}`;
   const now = Date.now();
   const old = rateLimits.get(key);
   const state = old && old.resetAt > now ? old : { count: 0, resetAt: now + windowMs };
   state.count += 1;
+  if (!old || old.resetAt <= now) pruneRateLimitBuckets(now);
   rateLimits.set(key, state);
-  if (rateLimits.size > 5000) {
-    for (const [entry, value] of rateLimits) if (value.resetAt <= now) rateLimits.delete(entry);
-  }
+  if (rateLimits.size > MAX_RATE_LIMIT_BUCKETS) pruneRateLimitBuckets(now);
   return state.count <= limit;
 }
 
@@ -135,25 +150,43 @@ const castRelay = createCastRelay({ allowRequest });
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
+    let oversized = false;
     const chunks = [];
+
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+
     req.on('data', (chunk) => {
+      if (settled || oversized) return;
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('Request body is too large.'), { statusCode: 413 }));
-        req.destroy();
+        oversized = true;
+        chunks.length = 0;
+        fail(Object.assign(new Error('Request body is too large.'), { statusCode: 413 }));
+        // Keep draining the request so the server can send a clean 413 response.
         return;
       }
       chunks.push(chunk);
     });
+
     req.on('end', () => {
+      if (settled || oversized) return;
       try {
         const text = Buffer.concat(chunks).toString('utf8');
-        resolve(text ? JSON.parse(text) : {});
+        const value = text ? JSON.parse(text) : {};
+        settled = true;
+        resolve(value);
       } catch (_) {
-        reject(Object.assign(new Error('Request body must be valid JSON.'), { statusCode: 400 }));
+        fail(Object.assign(new Error('Request body must be valid JSON.'), { statusCode: 400 }));
       }
     });
-    req.on('error', reject);
+
+    req.on('aborted', () => fail(Object.assign(new Error('Request was aborted.'), { statusCode: 400 })));
+    req.on('error', fail);
   });
 }
 
@@ -200,6 +233,18 @@ async function handleApi(req, res, url) {
     if (!matchesAccessPassword(body.password)) {
       json(res, 401, { ok: false, error: 'Incorrect Glass Scores access password.' });
       return true;
+    }
+
+    if (accessSessions.size >= 5000) {
+      const now = Date.now();
+      for (const [sessionId, expiresAt] of accessSessions) {
+        if (expiresAt <= now) accessSessions.delete(sessionId);
+      }
+      while (accessSessions.size >= 5000) {
+        const oldestSession = accessSessions.keys().next().value;
+        if (oldestSession === undefined) break;
+        accessSessions.delete(oldestSession);
+      }
     }
 
     const id = crypto.randomBytes(32).toString('hex');
@@ -417,9 +462,12 @@ function serveFile(req, res, pathname) {
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
+    const etag = `W/"${Math.trunc(stat.mtimeMs).toString(16)}-${stat.size.toString(16)}"`;
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Content-Length': stat.size,
+      'ETag': etag,
+      'Last-Modified': stat.mtime.toUTCString(),
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin'
     };
@@ -427,12 +475,30 @@ function serveFile(req, res, pathname) {
     else if (ext === '.webmanifest') headers['Cache-Control'] = 'public, max-age=3600';
     else if (pathname === '/service-worker.js') headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
     else headers['Cache-Control'] = 'public, max-age=3600';
+
+    const requestEtags = String(req.headers['if-none-match'] || '').split(',').map((value) => value.trim());
+    if (requestEtags.includes(etag) || requestEtags.includes('*')) {
+      res.writeHead(304, {
+        'ETag': etag,
+        'Last-Modified': headers['Last-Modified'],
+        'Cache-Control': headers['Cache-Control']
+      });
+      res.end();
+      return;
+    }
+
     res.writeHead(200, headers);
     if (req.method === 'HEAD') {
       res.end();
       return;
     }
-    fs.createReadStream(filePath).pipe(res);
+
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', (error) => {
+      if (!res.headersSent) json(res, 500, { error: 'Could not read the requested asset.' });
+      else res.destroy(error);
+    });
+    stream.pipe(res);
   });
 }
 

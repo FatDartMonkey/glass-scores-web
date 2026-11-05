@@ -29,6 +29,7 @@ const {
 const { ensureStreamConfig, resolveStream } = require('./streamResolver');
 const { scoreTeamMatch, splitMatchupQuery, gameIncludesTeam, normalizeTeamSearchText } = require('./team-search');
 const { getMatchCenter } = require('./soccer-api');
+const { getCacheEntry, setCacheEntry, pruneCache } = require('./lib/cache-utils');
 
 // Personalized Sports Streams manifest supplied by the app owner. The URL is stored
 // in Electron userData on first launch and is never exposed to the renderer.
@@ -515,10 +516,9 @@ const API_CACHE_TTL_MS = 12 * 1000;
 async function fetchJson(url) {
   const cacheKey = String(url || '').replace(/([?&])_t=\d+(&?)/, (_, p1, p2) => (p2 ? p1 : ''));
   const now = Date.now();
-  const cached = apiResponseCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    return cached.promise;
-  }
+  pruneCache(apiResponseCache, 1600, now);
+  const cached = getCacheEntry(apiResponseCache, cacheKey, now);
+  if (cached && (cached.pending === true || cached.expiresAt > now)) return cached.promise;
 
   const requestPromise = (async () => {
     const res = await net.fetch(url, {
@@ -533,19 +533,18 @@ async function fetchJson(url) {
     return res.json();
   })();
 
-  apiResponseCache.set(cacheKey, {
-    promise: requestPromise,
-    expiresAt: now + API_CACHE_TTL_MS
-  });
-
+  const cacheEntry = { promise: requestPromise, expiresAt: now + API_CACHE_TTL_MS, pending: true };
+  setCacheEntry(apiResponseCache, cacheKey, cacheEntry, 1600, now);
   try {
     return await requestPromise;
   } catch (err) {
-    apiResponseCache.delete(cacheKey);
+    if (apiResponseCache.get(cacheKey) === cacheEntry) apiResponseCache.delete(cacheKey);
     throw err;
+  } finally {
+    cacheEntry.pending = false;
+    pruneCache(apiResponseCache, 1600);
   }
 }
-
 
 const wikipediaPlayerPhotoCache = new Map();
 const WIKIPEDIA_PLAYER_PHOTO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -566,7 +565,7 @@ async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
 
   const normalizedName = normalizePlayerPhotoName(name);
   const cacheKey = normalizedName + '|' + normalizePlayerPhotoName(teamName);
-  const cached = wikipediaPlayerPhotoCache.get(cacheKey);
+  const cached = getCacheEntry(wikipediaPlayerPhotoCache, cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.url || '';
 
   const titleCandidates = [...new Set([
@@ -621,10 +620,10 @@ async function lookupWikipediaPlayerPhoto(playerName, teamName = '') {
     }
   }
 
-  wikipediaPlayerPhotoCache.set(cacheKey, {
+  setCacheEntry(wikipediaPlayerPhotoCache, cacheKey, {
     url: imageUrl,
     expiresAt: Date.now() + (imageUrl ? WIKIPEDIA_PLAYER_PHOTO_TTL_MS : 60 * 60 * 1000)
-  });
+  }, 500);
   return imageUrl;
 }
 
@@ -1071,7 +1070,7 @@ async function loadRosterSeasonStats(league, athleteId, competitionId) {
   const ep = getLeagueConfig(league, competitionId);
   if (!ep || !ep.athleteOverview || !athleteId) return null;
   const key = `${league}:${competitionId || ''}:${athleteId}`;
-  const cached = rosterSeasonStatsCache.get(key);
+  const cached = getCacheEntry(rosterSeasonStatsCache, key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
   let value = null;
@@ -1085,7 +1084,7 @@ async function loadRosterSeasonStats(league, athleteId, competitionId) {
   const ttl = value && Array.isArray(value.values) && value.values.length
     ? ROSTER_SEASON_STATS_TTL_MS
     : 2 * 60 * 1000; // Retry unavailable/new-season stats sooner.
-  rosterSeasonStatsCache.set(key, { value, expiresAt: Date.now() + ttl });
+  setCacheEntry(rosterSeasonStatsCache, key, { value, expiresAt: Date.now() + ttl }, 8000);
   return value;
 }
 
@@ -1151,9 +1150,9 @@ function registerPlayerInDatabase(player) {
   const id = String(player.id).replace(/[^0-9]/g, '');
   if (!id || !SCORE_LEAGUES.includes(lg)) return;
   const key = `${lg}:${id}`;
-  const existing = playerDatabase.get(key) || {};
+  const existing = getCacheEntry(playerDatabase, key) || {};
   const headshot = player.headshot || existing.headshot || buildDefaultHeadshotUrl(lg, id);
-  playerDatabase.set(key, {
+  setCacheEntry(playerDatabase, key, {
     id,
     name: player.name || existing.name || '',
     league: lg,
@@ -1162,7 +1161,7 @@ function registerPlayerInDatabase(player) {
     team: player.team || existing.team || '',
     teamAbbr: player.teamAbbr || existing.teamAbbr || '',
     headshot
-  });
+  }, 12000);
 }
 
 function indexPlayersFromGames(games, league) {
@@ -1785,7 +1784,7 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
     Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, soccerCompetitionId)
     ? soccerCompetitionId : DEFAULT_SOCCER_COMPETITION;
   const key = `${y}-${String(m).padStart(2, '0')}:${leagues.slice().sort().join(',')}:${competition}`;
-  const cached = calendarMonthCache.get(key);
+  const cached = getCacheEntry(calendarMonthCache, key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   if (cached && cached.promise) return cached.promise;
 
@@ -1843,14 +1842,18 @@ ipcMain.handle('calendar:fetch-month', async (_event, year, month, requestedLeag
       month: m
     };
   });
-  calendarMonthCache.set(key, { promise, expiresAt: 0 });
+  const pendingEntry = { promise, expiresAt: 0, pending: true };
+  setCacheEntry(calendarMonthCache, key, pendingEntry, 120);
   try {
     const value = await promise;
-    calendarMonthCache.set(key, { value, expiresAt: Date.now() + CALENDAR_MONTH_TTL_MS });
+    setCacheEntry(calendarMonthCache, key, { value, expiresAt: Date.now() + CALENDAR_MONTH_TTL_MS }, 120);
     return value;
   } catch (error) {
     calendarMonthCache.delete(key);
     throw error;
+  } finally {
+    pendingEntry.pending = false;
+    pruneCache(calendarMonthCache, 120);
   }
 });
 
@@ -3060,7 +3063,7 @@ async function getEspnTeamDirectory(league, competitionId) {
   const cacheKey = league === 'SOCCER'
     ? 'SOCCER:' + (competitionId || DEFAULT_SOCCER_COMPETITION)
     : league;
-  const cached = teamDirectoryCache.get(cacheKey);
+  const cached = getCacheEntry(teamDirectoryCache, cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
   const promise = (async () => {
@@ -3159,12 +3162,16 @@ async function getEspnTeamDirectory(league, competitionId) {
     }
   })();
 
-  teamDirectoryCache.set(cacheKey, { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS });
+  const cacheEntry = { promise, expiresAt: Date.now() + TEAM_DIRECTORY_TTL_MS, pending: true };
+  setCacheEntry(teamDirectoryCache, cacheKey, cacheEntry, 80);
   try {
     return await promise;
   } catch (error) {
-    teamDirectoryCache.delete(cacheKey);
+    if (teamDirectoryCache.get(cacheKey) === cacheEntry) teamDirectoryCache.delete(cacheKey);
     throw error;
+  } finally {
+    cacheEntry.pending = false;
+    pruneCache(teamDirectoryCache, 80);
   }
 }
 
@@ -3202,7 +3209,7 @@ async function loadTeamScheduleSeason(league, teamId, season, competitionId) {
   const config = getLeagueConfig(league, competitionId);
   if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) return [];
   const key = `${league}:${competitionId || ''}:${teamId}:${season}`;
-  const cached = teamScheduleCache.get(key);
+  const cached = getCacheEntry(teamScheduleCache, key);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
   const url = `${config.teams}/${encodeURIComponent(teamId)}/schedule?season=${encodeURIComponent(season)}&_t=${Date.now()}`;
@@ -3218,12 +3225,16 @@ async function loadTeamScheduleSeason(league, teamId, season, competitionId) {
     }
     return games;
   });
-  teamScheduleCache.set(key, { promise, expiresAt: Date.now() + TEAM_SCHEDULE_TTL_MS });
+  const cacheEntry = { promise, expiresAt: Date.now() + TEAM_SCHEDULE_TTL_MS, pending: true };
+  setCacheEntry(teamScheduleCache, key, cacheEntry, 500);
   try {
     return await promise;
   } catch (error) {
-    teamScheduleCache.delete(key);
+    if (teamScheduleCache.get(key) === cacheEntry) teamScheduleCache.delete(key);
     throw error;
+  } finally {
+    cacheEntry.pending = false;
+    pruneCache(teamScheduleCache, 500);
   }
 }
 

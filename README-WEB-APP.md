@@ -36,3 +36,12 @@ The browser player opens as a separate page on desktop and a full-page player on
 - Do not upload `.env`, `server-data/`, or any personalized stream configuration.
 - Do not publish the private Electron `main.js` or `preload.js` from the desktop app as public web assets.
 - The service worker caches the app shell only. `/api/` data and live streams are deliberately not cached.
+
+## Developer checks
+
+Run these before pushing changes:
+
+- `npm run check` — syntax-checks every project JavaScript file outside `node_modules` and Git metadata.
+- `npm test` — runs the dependency-free Node.js unit tests.
+
+The server uses bounded TTL/LRU caches for high-cardinality ESPN and player data, including in-flight request deduplication, so long-running processes retain recent data without unbounded cache growth.
