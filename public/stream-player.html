@@ -56,7 +56,8 @@
     body.fullscreen { position: fixed; inset: 0; width: 100vw; height: 100dvh; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: #000; }
     body.fullscreen .video-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; background: #000; }
     body.fullscreen video { width: 100%; height: 100%; }
-    .cast-overlay { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: block; width: 44px; height: 44px; padding: 4px; border-radius: 50%; background: rgba(18,22,30,.72); --connected-color: #54a8ff; --disconnected-color: #fff; cursor: pointer; opacity: 1; transition: opacity .28s ease; }
+    .cast-overlay { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: block; width: 44px; height: 44px; padding: 4px; border-radius: 50%; background: rgba(18,22,30,.82); border: 1px solid rgba(255,255,255,.18); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 1; transition: opacity .28s ease; }
+    .cast-overlay svg { width: 25px; height: 25px; fill: currentColor; }
     .video-stage.controls-hidden .cast-overlay { opacity: 0; pointer-events: none; }
     .cast-overlay[hidden] { display: none; }
     @media (prefers-reduced-motion: reduce) { .cast-overlay { transition: none; } }
@@ -100,7 +101,9 @@
       <input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
       <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
     </div>
-    <google-cast-launcher class="cast-overlay" id="castButtonOverlay" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+    <button class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18v3h3a3 3 0 0 0-3-3Zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10Zm20-6H3a2 2 0 0 0-2 2v2h2V6h18v12h-9v2h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>
+    </button>
     <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing live stream…</div>
   </main>
   <script src="/cast-bootstrap.js"></script>
@@ -108,6 +111,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=tablet-cast-fullscreen-20261105-5"></script>
+  <script src="/stream-player.js?v=tablet-cast-fullscreen-20261105-6"></script>
 </body>
 </html>
