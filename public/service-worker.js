@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v80';
+const CACHE_NAME = 'scores-and-streams-shell-v81';
 const SHELL_ASSETS = [
-  '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
+  '/', '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
   '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png',
   '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/web-stream-player.js', '/cast-bootstrap.js', '/cast-bootstrap.js', '/vendor/hls.min.js'
 ];
 const NETWORK_FIRST_ASSETS = new Set([
-  '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
+  '/index.html', '/styles.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
   '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html', '/stream-player.js', '/web-stream-player.js'
 ]);
 
