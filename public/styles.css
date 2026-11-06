@@ -14726,3 +14726,50 @@ html.pwa-installed body {
   .cbb-schedule-chevron,
   .cbb-schedule-option { transition: none; }
 }
+
+
+/* Preserve the CBB rank badge in the six-column college team row on PWA screens. */
+@media (max-width: 640px) {
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
+    grid-template-columns: 18px 28px minmax(0,1fr) auto auto minmax(32px,auto) !important;
+    min-height: 44px !important;
+    height: auto !important;
+    align-items: center !important;
+    column-gap: 5px !important;
+  }
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) > .abbr {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+  }
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) > .team-rank-badge {
+    grid-column: 4 !important;
+    grid-row: 1 !important;
+  }
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) > .record {
+    grid-column: 5 !important;
+    grid-row: 1 !important;
+  }
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) > .score {
+    grid-column: 6 !important;
+    grid-row: 1 !important;
+  }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 18px minmax(0,1fr) auto auto minmax(32px,auto) !important;
+  }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) > .card-team-logo-frame {
+    display: none !important;
+  }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) > .abbr { grid-column: 2 !important; }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) > .team-rank-badge { grid-column: 3 !important; }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) > .record { grid-column: 4 !important; }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) > .score { grid-column: 5 !important; }
+}
+@media (max-width: 360px) {
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
+    grid-template-columns: 16px 24px minmax(0,1fr) auto auto minmax(29px,auto) !important;
+    column-gap: 4px !important;
+  }
+  .pwa-web .card .team.team-cbb-row.team-no-logo:not(.fighter-row) {
+    grid-template-columns: 16px minmax(0,1fr) auto auto minmax(29px,auto) !important;
+  }
+}
