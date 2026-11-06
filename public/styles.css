@@ -14488,3 +14488,81 @@ html.pwa-installed body {
 @media (max-width: 760px) {
   .cbb-schedule-sort { flex: 1 1 100%; width: 100%; max-width: none; min-height: 36px; }
 }
+
+
+/* College Basketball schedule toolbar and AP ranking badges */
+.cbb-schedule-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  margin: 0 0 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: rgba(255,255,255,.035);
+}
+.cbb-schedule-toolbar-label {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .12em;
+}
+.team.team-cbb-row {
+  grid-template-columns: 20px 24px minmax(0,1fr) auto auto auto;
+}
+.team-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 2px 5px;
+  border: 1px solid rgba(105,157,255,.30);
+  border-radius: 7px;
+  background: rgba(81,133,235,.15);
+  color: #a9caff;
+  font-size: 10px;
+  font-weight: 950;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.team-rank-badge[hidden] { display: none !important; }
+.featured-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 7px;
+  border: 1px solid rgba(105,157,255,.30);
+  border-radius: 7px;
+  background: rgba(81,133,235,.16);
+  color: #a9caff;
+  font-size: 11px;
+  font-weight: 950;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 1500px) {
+  .team.team-cbb-row {
+    grid-template-columns: 22px 28px minmax(0,1fr) auto auto auto;
+  }
+}
+@media (max-width: 760px) {
+  .cbb-schedule-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cbb-schedule-sort { width: 100%; max-width: none; }
+}
+@media (max-width: 640px) {
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
+    grid-template-columns: 16px 24px minmax(0,1fr) auto auto auto !important;
+    column-gap: 5px !important;
+  }
+}
+@media (max-width: 360px) {
+  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
+    grid-template-columns: 14px 22px minmax(0,1fr) auto auto auto !important;
+    column-gap: 4px !important;
+  }
+}

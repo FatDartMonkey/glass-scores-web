@@ -2036,6 +2036,49 @@ function normalizeStandings(json, league) {
   return { league, groups, updatedAt: Date.now() };
 }
 
+const cbbPollRankingsCache = { value: null, expiresAt: 0, promise: null };
+
+async function loadCbbPollRankings(force = false) {
+  const now = Date.now();
+  if (!force && cbbPollRankingsCache.value && cbbPollRankingsCache.expiresAt > now) {
+    return cbbPollRankingsCache.value;
+  }
+  if (cbbPollRankingsCache.promise) return cbbPollRankingsCache.promise;
+
+  cbbPollRankingsCache.promise = (async () => {
+    const url = 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings?groups=50&_t=' + Date.now();
+    const json = await fetchJson(url);
+    const polls = Array.isArray(json && json.rankings) ? json.rankings.slice() : [];
+    polls.sort((a, b) => {
+      const priority = (poll) => {
+        const label = String(poll && (poll.type || poll.name || poll.shortName) || '').toLowerCase();
+        if (label === 'ap' || label.includes('ap top 25') || label.includes('ap poll')) return 0;
+        if (label.includes('coaches')) return 1;
+        return 2;
+      };
+      return priority(a) - priority(b);
+    });
+
+    const ranks = new Map();
+    for (const poll of polls) {
+      for (const entry of Array.isArray(poll && poll.ranks) ? poll.ranks : []) {
+        const id = String(entry && entry.team && entry.team.id || '');
+        const rank = Number(entry && (entry.current ?? entry.rank));
+        if (!id || !Number.isFinite(rank) || rank < 1 || rank > 25 || ranks.has(id)) continue;
+        ranks.set(id, rank);
+      }
+    }
+
+    cbbPollRankingsCache.value = ranks;
+    cbbPollRankingsCache.expiresAt = Date.now() + 5 * 60 * 1000;
+    return ranks;
+  })().finally(() => {
+    cbbPollRankingsCache.promise = null;
+  });
+
+  return cbbPollRankingsCache.promise;
+}
+
 function normalizeUfcRankings(json) {
   const groups = [];
   const rawRankings = Array.isArray(json && json.rankings) ? json.rankings : [];
@@ -2359,8 +2402,21 @@ async function loadStandings(league, force = false, competitionId) {
   }
 
   const url = `${config.standings}?_t=${Date.now()}`;
-  const json = await fetchJson(url);
+  const [json, cbbPollRanks] = await Promise.all([
+    fetchJson(url),
+    league === 'CBB' ? loadCbbPollRankings(force).catch((error) => {
+      console.warn('[scores] ESPN CBB poll rankings unavailable:', error);
+      return new Map();
+    }) : Promise.resolve(new Map())
+  ]);
   const value = normalizeStandings(json, league);
+  if (league === 'CBB' && cbbPollRanks.size) {
+    for (const group of value.groups || []) {
+      for (const row of group.rows || []) {
+        row.nationalRank = cbbPollRanks.get(String(row.id || '')) || null;
+      }
+    }
+  }
 
   if (!value.groups.length) {
     throw new Error('ESPN returned no standings for this league yet.');

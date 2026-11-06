@@ -134,6 +134,7 @@
     dateInput: document.getElementById('dateInput'),
     soccerCompetitionSelect: document.getElementById('soccerCompetitionSelect'),
     cbbScheduleSort: document.getElementById('cbbScheduleSort'),
+    cbbScheduleToolbar: document.getElementById('cbbScheduleToolbar'),
     soccerCompetitionPicker: document.getElementById('soccerCompetitionPicker'),
     soccerCompetitionTrigger: document.getElementById('soccerCompetitionTrigger'),
     soccerCompetitionMenu: document.getElementById('soccerCompetitionMenu'),
@@ -214,6 +215,8 @@
     teamDirectoryLoading: false,
     cbbScheduleSort: 'time',
     cbbConferenceByTeamId: new Map(),
+    cbbConferenceNames: [],
+    cbbNationalRankByTeamId: new Map(),
     cbbConferenceLookupPromise: null,
     cbbConferenceLookupLoaded: false,
     liveLevelFilter: 'all',
@@ -1599,10 +1602,12 @@
     logoFallback.hidden = true;
     logoFrame.append(logo, logoFallback);
     const abbr = el('span', 'abbr');
+    const rankBadge = el('span', 'team-rank-badge', '');
+    rankBadge.hidden = true;
     const record = el('span', 'record');
     const score = el('span', 'score');
-    root.append(starBtn, logoFrame, abbr, record, score);
-    return { root, starBtn, logoFrame, logo, logoFallback, abbr, record, score };
+    root.append(starBtn, logoFrame, abbr, rankBadge, record, score);
+    return { root, starBtn, logoFrame, logo, logoFallback, abbr, rankBadge, record, score };
   }
 
   function buildCard() {
@@ -1759,6 +1764,14 @@
       row.logoFrame.style.removeProperty('display');
       row.abbr.hidden = false;
       row.abbr.textContent = displayTeamLabel;
+    }
+    const nationalRank = league === 'CBB' ? cbbRankForTeam(team) : null;
+    row.root.classList.toggle('team-cbb-row', league === 'CBB');
+    if (row.rankBadge) {
+      row.rankBadge.hidden = !nationalRank;
+      row.rankBadge.textContent = nationalRank ? '#' + nationalRank : '';
+      row.rankBadge.title = nationalRank ? 'AP Top 25 rank #' + nationalRank : '';
+      row.rankBadge.setAttribute('aria-label', nationalRank ? 'AP Top 25 rank ' + nationalRank : '');
     }
     row.record.textContent = team.record ? '(' + team.record + ')' : '';
     row.score.textContent = league === 'UFC'
@@ -2500,6 +2513,30 @@
     );
   }
 
+  function refreshCbbScheduleSortOptions() {
+    const select = els.cbbScheduleSort;
+    if (!select) return;
+    const current = state.cbbScheduleSort || 'time';
+    const options = [
+      ['time', 'All games · Start time'],
+      ['ranked', 'Ranked matchups first'],
+      ['conference', 'Group by conference'],
+      ['conference-ranked', 'Conferences + ranked first']
+    ];
+    for (const conference of state.cbbConferenceNames || []) {
+      options.push(['conference-filter:' + conference, conference]);
+    }
+    select.replaceChildren();
+    for (const [value, label] of options) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.value = options.some(([value]) => value === current) ? current : 'time';
+    if (select.value !== current) state.cbbScheduleSort = select.value;
+  }
+
   async function ensureCbbConferenceLookup() {
     if (state.cbbConferenceLookupLoaded) return state.cbbConferenceByTeamId;
     if (state.cbbConferenceLookupPromise) return state.cbbConferenceLookupPromise;
@@ -2509,20 +2546,31 @@
       if (!response || !response.ok || !response.standings) return state.cbbConferenceByTeamId;
 
       const next = new Map();
+      const nationalRanks = new Map();
       for (const group of response.standings.groups || []) {
         const name = String(group && group.name || '').trim();
         if (!name || /^(league|overall|ncaa division i|division i|all teams)$/i.test(name)) continue;
         for (const team of group.rows || []) {
-          if (team && team.id) next.set(String(team.id), name);
+          if (!team || !team.id) continue;
+          next.set(String(team.id), name);
+          const nationalRank = Number(team.nationalRank);
+          if (Number.isFinite(nationalRank) && nationalRank > 0) {
+            nationalRanks.set(String(team.id), nationalRank);
+          }
         }
       }
       if (next.size) {
         state.cbbConferenceByTeamId = next;
+        state.cbbConferenceNames = [...new Set(next.values())]
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        state.cbbNationalRankByTeamId = nationalRanks;
         state.cbbConferenceLookupLoaded = true;
+        refreshCbbScheduleSortOptions();
       }
       return state.cbbConferenceByTeamId;
     })().catch((error) => {
-      console.warn('[scores] Could not load CBB conference labels:', error);
+      console.warn('[scores] Could not load CBB conference/ranking labels:', error);
       return state.cbbConferenceByTeamId;
     }).finally(() => {
       state.cbbConferenceLookupPromise = null;
@@ -2547,9 +2595,18 @@
     return away || home || 'Conference unavailable';
   }
 
+  function cbbRankForTeam(team) {
+    if (!team) return null;
+    const fromScoreboard = Number(team.rank);
+    const fromPoll = team.id ? Number(state.cbbNationalRankByTeamId.get(String(team.id))) : NaN;
+    const rank = Number.isFinite(fromScoreboard) && fromScoreboard > 0
+      ? fromScoreboard
+      : fromPoll;
+    return Number.isFinite(rank) && rank > 0 && rank <= 25 ? rank : null;
+  }
+
   function cbbGameRankInfo(game) {
-    const ranks = [game && game.away && game.away.rank, game && game.home && game.home.rank]
-      .map((value) => Number(value))
+    const ranks = [cbbRankForTeam(game && game.away), cbbRankForTeam(game && game.home)]
       .filter((value) => Number.isFinite(value) && value > 0);
     return {
       rankedCount: ranks.length,
@@ -2567,7 +2624,7 @@
 
   function sortCbbScheduleGames(games) {
     const mode = state.cbbScheduleSort || 'time';
-    if (mode === 'time') return games;
+    if (mode === 'time' || mode.startsWith('conference-filter:')) return games;
 
     return games.map((game, index) => ({
       game,
@@ -2616,11 +2673,19 @@
       return prioritizePinnedGame(orderGames(games, favorites, true));
     }
 
-    const orderedGames = orderGames(
+    let orderedGames = orderGames(
       state.data[state.tab].games || [],
       favorites,
       pinFavorites
     );
+    if (state.tab === 'CBB' && String(state.cbbScheduleSort || '').startsWith('conference-filter:')) {
+      const selectedConference = state.cbbScheduleSort.slice('conference-filter:'.length).toLowerCase();
+      orderedGames = orderedGames.filter((game) =>
+        [game && game.away, game && game.home].some((team) =>
+          cbbConferenceForTeam(team).toLowerCase() === selectedConference
+        )
+      );
+    }
     const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames) : orderedGames;
     return prioritizePinnedGame(sortedGames);
   }
@@ -2870,8 +2935,10 @@
       }
     };
 
-    const useCbbConferenceGroups = state.tab === 'CBB' &&
-      ['conference', 'conference-ranked'].includes(state.cbbScheduleSort);
+    const useCbbConferenceGroups = state.tab === 'CBB' && (
+      ['conference', 'conference-ranked'].includes(state.cbbScheduleSort) ||
+      String(state.cbbScheduleSort || '').startsWith('conference-filter:')
+    );
 
     const appendCbbConferenceGroups = (items) => {
       const groups = new Map();
@@ -10472,6 +10539,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const img = el('img', 'featured-logo'); img.src = team.logo; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.addEventListener('error', () => img.remove()); side.append(img);
       }
       side.append(el('strong', 'featured-name', team.name || team.abbr));
+      const featuredRank = game.league === 'CBB' ? cbbRankForTeam(team) : null;
+      if (featuredRank) side.append(el('span', 'featured-rank', '#' + featuredRank));
       if (team.record) side.append(el('span', 'featured-record', team.record));
       if (game.state !== 'pre' && game.league !== 'UFC') side.append(el('span', 'featured-score', String(team.score)));
       if (game.league === 'UFC' && game.state === 'post') side.append(el('span', 'featured-score', team.winner ? 'WIN' : 'LOSS'));
@@ -10818,8 +10887,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.soccerCompetitionSelect.hidden = true;
       els.soccerCompetitionSelect.value = state.soccerCompetition;
     }
+    const showCbbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CBB';
+    if (els.cbbScheduleToolbar) {
+      els.cbbScheduleToolbar.style.display = showCbbScheduleToolbar ? 'flex' : 'none';
+    }
     if (els.cbbScheduleSort) {
-      els.cbbScheduleSort.hidden = !(state.homeView === 'scores' && state.tab === 'CBB');
+      refreshCbbScheduleSortOptions();
       els.cbbScheduleSort.value = state.cbbScheduleSort || 'time';
     }
     if (els.soccerCompetitionPicker) {
@@ -10932,6 +11005,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const missingActiveData = requiredLeagues.some((league) => !state.data[league].loaded);
     if (resetHomeDate || missingActiveData) {
       await refresh();
+    }
+    if (state.tab === 'CBB') {
+      void ensureCbbConferenceLookup().then(() => {
+        if (state.tab === 'CBB' && state.homeView === 'scores') {
+          refreshCbbScheduleSortOptions();
+          renderList();
+          renderFeaturedGame();
+        }
+      });
     }
   }
   /* ---------------------------------------------------------------- */
@@ -11669,14 +11751,17 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   if (els.cbbScheduleSort) {
     els.cbbScheduleSort.addEventListener('change', () => {
-      state.cbbScheduleSort = ['time', 'conference', 'ranked', 'conference-ranked'].includes(els.cbbScheduleSort.value)
-        ? els.cbbScheduleSort.value
-        : 'time';
+      const selected = String(els.cbbScheduleSort.value || 'time');
+      const isBaseMode = ['time', 'conference', 'ranked', 'conference-ranked'].includes(selected);
+      const isKnownConference = selected.startsWith('conference-filter:') &&
+        state.cbbConferenceNames.includes(selected.slice('conference-filter:'.length));
+      state.cbbScheduleSort = isBaseMode || isKnownConference ? selected : 'time';
       renderList();
       renderFeaturedGame();
-      if (['conference', 'conference-ranked'].includes(state.cbbScheduleSort)) {
+      if (!state.cbbConferenceLookupLoaded) {
         void ensureCbbConferenceLookup().then(() => {
-          if (state.tab === 'CBB' && ['conference', 'conference-ranked'].includes(state.cbbScheduleSort)) {
+          if (state.tab === 'CBB' && state.homeView === 'scores') {
+            refreshCbbScheduleSortOptions();
             renderList();
             renderFeaturedGame();
           }

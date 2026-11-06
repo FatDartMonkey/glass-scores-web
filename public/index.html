@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=cbb-schedule-sort-20261106-2">
+  <link rel="stylesheet" href="/styles.css?v=cbb-ranks-conference-filter-20261106-1">
 </head>
 <body>
 <main class="shell">
@@ -121,12 +121,6 @@
               </button>
               <div class="soccer-competition-menu" id="soccerCompetitionMenu" role="listbox" aria-label="Soccer competitions" hidden></div>
             </div>
-            <select id="cbbScheduleSort" class="cbb-schedule-sort" aria-label="Sort College Basketball schedule" hidden>
-              <option value="time">Sort: Start time</option>
-              <option value="conference">Sort: Conference</option>
-              <option value="ranked">Sort: Ranked matchups first</option>
-              <option value="conference-ranked">Sort: Conference + ranked first</option>
-            </select>
             <select id="soccerCompetitionSelect" class="soccer-competition-select" aria-label="Choose soccer competition" hidden>
               <option value="eng.1">Premier League</option>
               <option value="eng.2">Championship</option>
@@ -145,6 +139,15 @@
               <option value="conmebol.libertadores">Copa Libertadores</option>
               <option value="usa.nwsl">NWSL</option>
             </select>
+        </div>
+        <div id="cbbScheduleToolbar" class="cbb-schedule-toolbar no-drag" style="display:none">
+          <span class="cbb-schedule-toolbar-label">COLLEGE BASKETBALL SCHEDULE</span>
+          <select id="cbbScheduleSort" class="cbb-schedule-sort" aria-label="Sort or filter College Basketball games">
+            <option value="time">All games · Start time</option>
+            <option value="ranked">Ranked matchups first</option>
+            <option value="conference">Group by conference</option>
+            <option value="conference-ranked">Conferences + ranked first</option>
+          </select>
         </div>
         <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
         <section id="scoresPanel" class="home-view-panel scores-panel">
@@ -300,7 +303,7 @@
   <script src="/web-api.js?v=favorite-sports-home-20261104-2"></script>
   <script src="/pwa.js?v=soccer-stream-fallback-20261104-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=cbb-schedule-sort-20261106-2"></script>
+  <script src="/renderer.js?v=cbb-ranks-conference-filter-20261106-1"></script>
   <script src="/install-prompt.js?v=1" defer></script>
 </body>
 </html>
