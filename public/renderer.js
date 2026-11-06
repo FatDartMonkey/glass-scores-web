@@ -10400,7 +10400,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const pinnedGame = pinnedKey
       ? games.find((item) => gameSettingsKey(item) === pinnedKey)
       : null;
-    const game = pinnedGame || games.find((item) => item.state === 'in') || games.find((item) => item.state === 'pre') || games[0];
+    const rankedSortActive = state.tab === 'CBB' &&
+      ['ranked', 'conference-ranked'].includes(state.cbbScheduleSort);
+    const bestRankedGame = rankedSortActive
+      ? games.find((item) => cbbGameRankInfo(item).rankedCount > 0)
+      : null;
+    const game = pinnedGame || bestRankedGame ||
+      games.find((item) => item.state === 'in') ||
+      games.find((item) => item.state === 'pre') || games[0];
     if (!game) { els.featuredGame.hidden = true; return; }
     const isPinned = gameSettingsKey(game) === pinnedKey && !!pinnedKey;
     els.featuredGame.classList.toggle('is-pinned', isPinned);
@@ -11666,9 +11673,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         ? els.cbbScheduleSort.value
         : 'time';
       renderList();
+      renderFeaturedGame();
       if (['conference', 'conference-ranked'].includes(state.cbbScheduleSort)) {
         void ensureCbbConferenceLookup().then(() => {
-          if (state.tab === 'CBB' && ['conference', 'conference-ranked'].includes(state.cbbScheduleSort)) renderList();
+          if (state.tab === 'CBB' && ['conference', 'conference-ranked'].includes(state.cbbScheduleSort)) {
+            renderList();
+            renderFeaturedGame();
+          }
         });
       }
     });
