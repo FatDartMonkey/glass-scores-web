@@ -317,6 +317,22 @@
     remotePlayPause.hidden = !connected; castStop.hidden = !connected;
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
   }
+  const castButtonOverlay = document.getElementById('castButtonOverlay');
+  if (castButtonOverlay) {
+    castButtonOverlay.addEventListener('click', async () => {
+      if (!castContext) {
+        showStatus('Google Cast is not available in this browser session. Make sure Google Play services and the Cast SDK are available, then reload the player.');
+        return;
+      }
+      try {
+        await castContext.requestSession();
+      } catch (error) {
+        const code = error && (error.code || error.message);
+        showStatus('Could not connect to a Cast device: ' + String(code || 'Request cancelled') + '.');
+      }
+    });
+  }
+
   function initializeCast() {
     if (!window.cast || !window.cast.framework || castContext) return;
     try {
