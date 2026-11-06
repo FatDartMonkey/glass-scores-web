@@ -298,7 +298,19 @@
   }
 
   function setFullscreen(value) {
-    document.body.classList.toggle('fullscreen', !!value);
+    const active = !!value;
+    document.body.classList.toggle('fullscreen', active);
+    document.documentElement.classList.toggle('stream-fullscreen', active);
+    // Recalculate the video stage after the browser changes viewport chrome.
+    if (active) {
+      window.requestAnimationFrame(() => {
+        videoStage?.style.setProperty('height', '100%');
+        videoStage?.style.setProperty('min-height', '0');
+      });
+    } else {
+      videoStage?.style.removeProperty('height');
+      videoStage?.style.removeProperty('min-height');
+    }
   }
   function updateCastControls() {
     const connected = !!(castContext && castContext.getCurrentSession());
