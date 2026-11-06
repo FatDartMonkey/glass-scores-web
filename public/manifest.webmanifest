@@ -13,7 +13,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#11151d",
-  "theme_color": "#11151d",
+  "theme_color": "#000000",
   "prefer_related_applications": false,
   "icons": [
     {
