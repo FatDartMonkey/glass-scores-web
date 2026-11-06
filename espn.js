@@ -126,10 +126,16 @@ function normalizeTeam(c, league) {
     (team.curatedRank && team.curatedRank.current) ??
     (c && c.rank) ?? team.rank ?? null;
   const parsedRank = Number(String(rawRank == null ? '' : rawRank).replace(/[^0-9]/g, ''));
-  const conference = conferenceNameFromRaw(
-    (c && (c.conference || c.groups || c.group)) ||
-    team.conference || team.conferenceName || team.groupName || team.groups || team.group
-  );
+  const conference = [
+    c && c.conference,
+    c && c.groups,
+    c && c.group,
+    team.conference,
+    team.conferenceName,
+    team.groupName,
+    team.groups,
+    team.group
+  ].map(conferenceNameFromRaw).find(Boolean) || '';
   const composedName = [team.location, team.name || team.nickname]
     .map((part) => String(part || '').trim())
     .filter(Boolean)
