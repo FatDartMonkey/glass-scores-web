@@ -92,6 +92,23 @@ function teamLogoCandidates(team, league) {
   return candidates;
 }
 
+function conferenceNameFromRaw(value) {
+  if (!value) return '';
+  if (Array.isArray(value)) {
+    const selected = value.find((item) => item && item.isConference === true) ||
+      value.find((item) => item && item.parent && item.parent.isConference === true) ||
+      value[0];
+    return conferenceNameFromRaw(selected);
+  }
+  if (typeof value === 'string') return value.trim();
+  if (typeof value !== 'object') return '';
+  if (value.parent && value.parent.isConference === true) {
+    const parent = value.parent;
+    return String(parent.shortName || parent.abbreviation || parent.displayName || parent.name || '').trim();
+  }
+  return String(value.shortName || value.abbreviation || value.displayName || value.name || '').trim();
+}
+
 function normalizeTeam(c, league) {
   const team = (c && c.team) || {};
   const score = Number(c && c.score);
@@ -105,6 +122,14 @@ function normalizeTeam(c, league) {
   const hasExplicitLogo = suppliedLogoValues.some((value) => !!normalizeLogoUrl(value));
   const logos = teamLogoCandidates(team, league);
   const abbreviation = String(team.abbreviation || team.abbr || '---');
+  const rawRank = (c && c.curatedRank && c.curatedRank.current) ??
+    (team.curatedRank && team.curatedRank.current) ??
+    (c && c.rank) ?? team.rank ?? null;
+  const parsedRank = Number(String(rawRank == null ? '' : rawRank).replace(/[^0-9]/g, ''));
+  const conference = conferenceNameFromRaw(
+    (c && (c.conference || c.groups || c.group)) ||
+    team.conference || team.conferenceName || team.groupName || team.groups || team.group
+  );
   const composedName = [team.location, team.name || team.nickname]
     .map((part) => String(part || '').trim())
     .filter(Boolean)
@@ -133,6 +158,8 @@ function normalizeTeam(c, league) {
     score: Number.isFinite(score) ? score : 0,
     winner: !!(c && c.winner),
     record: (c && c.records && c.records[0] && c.records[0].summary) || '',
+    rank: Number.isFinite(parsedRank) && parsedRank > 0 ? parsedRank : null,
+    conference,
     leaders: normalizeLeaders(c && c.leaders)
   };
 }
