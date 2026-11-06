@@ -330,8 +330,6 @@
         // The Cast device picker can be dismissed normally; do not show a player error.
         console.debug('[stream-player] Cast picker dismissed or unavailable:', error);
       }
-        showStatus('Could not connect to a Cast device: ' + String(code || 'Unknown error') + '.');
-      }
     });
   }
 
