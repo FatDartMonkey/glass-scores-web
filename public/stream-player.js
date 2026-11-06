@@ -14,6 +14,14 @@
   const muteButton = document.getElementById('videoMute');
   const videoStage = document.querySelector('.video-stage');
   const playerHeader = document.getElementById('playerHeader');
+  let analyticsPlaybackSent = false;
+  if (window.scoresAnalytics) window.scoresAnalytics.track('stream_player_open', { view: 'stream-player' });
+  video.addEventListener('playing', () => {
+    if (analyticsPlaybackSent) return;
+    analyticsPlaybackSent = true;
+    if (window.scoresAnalytics) window.scoresAnalytics.track('stream_playback_started', { view: 'stream-player' });
+  }, { passive: true });
+
   let controlsHideTimer = null;
   let seekingFromControl = false;
   let streams = [];
