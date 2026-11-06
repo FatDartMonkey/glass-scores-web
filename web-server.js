@@ -203,6 +203,13 @@ async function handleApi(req, res, url) {
     return castRelay.handleRequest(req, res, url);
   }
 
+  if (url.pathname === '/api/analytics/config' && req.method === 'GET') {
+    const configuredId = String(process.env.GA_MEASUREMENT_ID || '').trim();
+    const measurementId = /^G-[A-Z0-9]+$/i.test(configuredId) ? configuredId : '';
+    json(res, 200, { ok: true, enabled: !!measurementId, measurementId });
+    return true;
+  }
+
   if (url.pathname === '/api/health' && req.method === 'GET') {
     let configExists = false;
     try { configExists = fs.existsSync(CONFIG_PATH); } catch (_) {}

@@ -656,6 +656,10 @@
     clearTimeout(searchDebounce);
     const requestId = ++searchRequestSequence;
     // Enter immediately runs the regular ESPN player, team, and game search.
+    if (window.scoresAnalytics) {
+      const lengthBucket = q.length < 5 ? '2-4' : q.length < 10 ? '5-9' : '10-plus';
+      window.scoresAnalytics.track('search_submit', { query_length_bucket: lengthBucket });
+    }
     runPlayerSearch(q, { requestId });
   });
 
@@ -3485,6 +3489,7 @@
   }
 
   async function openWatchForGame(game) {
+    if (window.scoresAnalytics) window.scoresAnalytics.track('stream_open', { sport: String(game && game.league || 'unknown').toLowerCase() });
     state.activeGame = game;
     openStatsDrawer(game);
     setDetailView('watch');
@@ -4337,6 +4342,7 @@ async function openWatchPlayerWindow() {
   }
 
   async function openStatsDrawer(game) {
+    if (window.scoresAnalytics) window.scoresAnalytics.track('game_open', { sport: String(game && game.league || 'unknown').toLowerCase() });
     stopWatchPlayback();
     state.activeGame = game;
     setDetailView('box');
@@ -8432,6 +8438,38 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       'Keep games featuring your favorite teams ahead of other games in the home feed.'
     );
 
+    const privacy = makeGroup('Privacy & analytics', 'Choose whether this device sends anonymous usage events to help measure website activity.');
+    els.setAnalyticsEnabled = makeToggleRow(
+      privacy,
+      'Share anonymous usage analytics',
+      'setAnalyticsEnabled',
+      'Measures visits and app interactions. Search text, names, and personal information are not sent.'
+    );
+    const analyticsStatus = el('p', 'settings-hint', 'Checking analytics availability…');
+    analyticsStatus.id = 'analyticsPreferenceStatus';
+    privacy.append(analyticsStatus);
+    const syncAnalyticsPreference = () => {
+      const analytics = window.scoresAnalytics;
+      const status = analytics && typeof analytics.getStatus === 'function'
+        ? analytics.getStatus()
+        : { configured: false, enabled: false, doNotTrack: false };
+      els.setAnalyticsEnabled.checked = !!status.enabled;
+      els.setAnalyticsEnabled.disabled = !status.configured || !!status.doNotTrack;
+      analyticsStatus.textContent = !status.configured
+        ? 'Analytics is not configured by the site owner yet.'
+        : status.doNotTrack
+          ? 'Analytics is disabled because Do Not Track is enabled in this browser.'
+          : status.enabled
+            ? 'Analytics is enabled on this device. You can turn it off here.'
+            : 'Analytics is off on this device.';
+    };
+    els.setAnalyticsEnabled.addEventListener('change', () => {
+      if (window.scoresAnalytics) window.scoresAnalytics.setEnabled(els.setAnalyticsEnabled.checked);
+      syncAnalyticsPreference();
+    });
+    window.addEventListener('scores-analytics-ready', syncAnalyticsPreference);
+    syncAnalyticsPreference();
+
     const note = el('p', 'settings-footer-note',
       'Confirm your favorite sports and leagues to apply them to Home. Other settings are saved automatically.');
     content.append(note);
@@ -9814,6 +9852,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!['scores', 'standings', 'motorsports'].includes(normalized)) return;
     if (normalized !== 'standings') state.standingsPick = '';
     state.homeView = normalized;
+    if (window.scoresAnalytics) window.scoresAnalytics.track('app_view', { view: normalized });
     renderViewControls();
     paintTabs();
     if (normalized === 'standings') await loadStandingsForView(true);
@@ -11109,6 +11148,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (tab === state.tab && !resetHomeDate) return;
 
+    if (window.scoresAnalytics) window.scoresAnalytics.track('sport_view', { sport: tab === 'LIVE' ? 'home' : tab.toLowerCase() });
     state.tab = tab;
     paintTabs();
 
