@@ -816,6 +816,16 @@
     }
 
     title.textContent = payload.title || 'Live game';
+
+    // Remember the requested source before sorting or removing duplicate URLs.
+    // The selectedIndex comes from the source selector in the game/catalog view.
+    const requestedIndex = Number(payload.selectedIndex);
+    const requestedSource = Number.isInteger(requestedIndex) &&
+      requestedIndex >= 0 && requestedIndex < payload.streams.length
+      ? payload.streams[requestedIndex]
+      : null;
+    const requestedUrl = String(requestedSource && requestedSource.url || '').trim();
+
     streams = sortStreamsByQuality(payload.streams);
     const uniqueStreams = [];
     const seenUrls = new Set();
@@ -842,9 +852,12 @@
     sourceSelect.disabled = streams.length < 2;
     attemptedSourceIndexes.clear();
 
-    // Sorted list puts the highest available quality first; each unique URL
-    // is attempted only once during an automatic fallback cycle.
-    const initial = 0;
+    // Preserve the user's selected source after quality sorting and URL deduping.
+    // Fall back to the top-ranked source only when no matching selection was sent.
+    const matchingRequestedIndex = requestedUrl
+      ? streams.findIndex(stream => String(stream && stream.url || '').trim() === requestedUrl)
+      : -1;
+    const initial = matchingRequestedIndex >= 0 ? matchingRequestedIndex : 0;
     sourceSelect.value = String(initial);
 
     if (payload.fullscreen) {
