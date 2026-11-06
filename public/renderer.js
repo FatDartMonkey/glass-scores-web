@@ -2707,11 +2707,24 @@
   function cbbGameConference(game) {
     const away = cbbConferenceForTeam(game && game.away);
     const home = cbbConferenceForTeam(game && game.home);
-    if (away && home && away.toLowerCase() !== home.toLowerCase()) {
-      return [away, home].sort((a, b) => a.localeCompare(b))[0] + ' vs ' +
-        [away, home].sort((a, b) => a.localeCompare(b))[1];
-    }
-    const fullName = away || home || 'Conference unavailable';
+    const mode = String(state.cbbScheduleSort || '');
+    const selectedConference = mode.startsWith('conference-filter:')
+      ? mode.slice('conference-filter:'.length).trim()
+      : '';
+
+    // When a specific conference is selected, label every matchup involving
+    // one of its teams with that conference only—even when the opponent is
+    // from another conference.
+    const selectedMatchesGame = selectedConference &&
+      [away, home].some((name) =>
+        String(name || '').toLowerCase() === selectedConference.toLowerCase()
+      );
+    const fullName = selectedMatchesGame
+      ? selectedConference
+      : (away || home || 'Conference unavailable');
+
+    // For the general "group by conference" mode, assign cross-conference
+    // games to one conference heading instead of showing "A vs B".
     return state.cbbConferenceAbbrByName.get(fullName.toLowerCase()) || fullName;
   }
 
