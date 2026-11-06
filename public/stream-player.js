@@ -328,7 +328,13 @@
         await castContext.requestSession();
       } catch (error) {
         const code = error && (error.code || error.message);
-        showStatus('Could not connect to a Cast device: ' + String(code || 'Request cancelled') + '.');
+        const cancellation = String(code || error || '').toLowerCase();
+        // Dismissing the Cast device picker is an intentional user action,
+        // not a connection failure. Keep the player status quiet in that case.
+        if (/cancel|cancelled|canceled|user.?closed|dismissed/.test(cancellation)) {
+          return;
+        }
+        showStatus('Could not connect to a Cast device: ' + String(code || 'Unknown error') + '.');
       }
     });
   }
