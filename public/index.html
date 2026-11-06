@@ -13,7 +13,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
-  <link rel="stylesheet" href="/styles.css?v=cbb-ranks-conference-filter-20261106-1">
+  <link rel="stylesheet" href="/styles.css?v=cbb-glass-conference-picker-20261106-2">
 </head>
 <body>
 <main class="shell">
@@ -141,13 +141,27 @@
             </select>
         </div>
         <div id="cbbScheduleToolbar" class="cbb-schedule-toolbar no-drag" style="display:none">
-          <span class="cbb-schedule-toolbar-label">COLLEGE BASKETBALL SCHEDULE</span>
-          <select id="cbbScheduleSort" class="cbb-schedule-sort" aria-label="Sort or filter College Basketball games">
-            <option value="time">All games · Start time</option>
-            <option value="ranked">Ranked matchups first</option>
-            <option value="conference">Group by conference</option>
-            <option value="conference-ranked">Conferences + ranked first</option>
-          </select>
+          <div class="cbb-schedule-toolbar-copy">
+            <span class="cbb-schedule-toolbar-label">COLLEGE BASKETBALL</span>
+            <span class="cbb-schedule-toolbar-subtitle">Schedule filters</span>
+          </div>
+          <div class="cbb-schedule-picker" id="cbbSchedulePicker">
+            <button type="button" class="cbb-schedule-trigger" id="cbbScheduleTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="cbbScheduleMenu">
+              <span class="cbb-schedule-picker-icon" aria-hidden="true">🏀</span>
+              <span class="cbb-schedule-picker-copy">
+                <span class="cbb-schedule-picker-kicker">SORT / FILTER</span>
+                <strong id="cbbScheduleLabel">All games · Start time</strong>
+              </span>
+              <svg class="cbb-schedule-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
+            <div class="cbb-schedule-menu" id="cbbScheduleMenu" role="listbox" aria-label="College Basketball schedule filters" hidden></div>
+            <select id="cbbScheduleSort" class="cbb-schedule-native-select" aria-label="College Basketball schedule filter" tabindex="-1" aria-hidden="true">
+              <option value="time">All games · Start time</option>
+              <option value="ranked">Ranked matchups first</option>
+              <option value="conference">Group by conference</option>
+              <option value="conference-ranked">Conferences + ranked first</option>
+            </select>
+          </div>
         </div>
         <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
         <section id="scoresPanel" class="home-view-panel scores-panel">
@@ -303,7 +317,7 @@
   <script src="/web-api.js?v=favorite-sports-home-20261104-2"></script>
   <script src="/pwa.js?v=soccer-stream-fallback-20261104-1"></script>
   <script src="/format.js?v=roster-fix-20261103-2"></script>
-  <script src="/renderer.js?v=cbb-ranks-conference-filter-20261106-1"></script>
+  <script src="/renderer.js?v=cbb-glass-conference-picker-20261106-2"></script>
   <script src="/install-prompt.js?v=1" defer></script>
 </body>
 </html>

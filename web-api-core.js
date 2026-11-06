@@ -1993,7 +1993,7 @@ function statLookup(stats, aliases) {
 
 function normalizeStandings(json, league) {
   const groups = [];
-  const addEntries = (entries, groupName) => {
+  const addEntries = (entries, groupName, groupAbbr) => {
     if (!Array.isArray(entries) || !entries.length) return;
     const rows = entries.map((entry) => {
       const team = entry.team || {};
@@ -2018,21 +2018,36 @@ function normalizeStandings(json, league) {
         rawStats: stats
       };
     }).filter((row) => row.name);
-    if (rows.length) groups.push({ name: groupName || 'League', rows });
+    if (rows.length) groups.push({
+      name: groupName || 'League',
+      abbr: String(groupAbbr || '').trim(),
+      shortName: String(groupAbbr || '').trim(),
+      rows
+    });
   };
-  const visit = (node, inheritedName = '') => {
+  const visit = (node, inheritedName = '', inheritedAbbr = '') => {
     if (!node || typeof node !== 'object') return;
-    const name = node.name || node.displayName || node.abbreviation || inheritedName;
-    if (node.standings && Array.isArray(node.standings.entries)) addEntries(node.standings.entries, name);
-    else if (Array.isArray(node.entries)) addEntries(node.entries, name);
-    for (const child of node.children || []) visit(child, child.name || name);
-    for (const child of node.groups || []) visit(child, child.name || name);
+    const name = node.displayName || node.fullName || node.name || inheritedName;
+    const abbr = node.abbreviation || node.shortName || node.abbr || inheritedAbbr;
+    if (node.standings && Array.isArray(node.standings.entries)) addEntries(node.standings.entries, name, abbr);
+    else if (Array.isArray(node.entries)) addEntries(node.entries, name, abbr);
+    for (const child of node.children || []) {
+      visit(child, child.displayName || child.name || name, child.abbreviation || child.shortName || child.abbr || abbr);
+    }
+    for (const child of node.groups || []) {
+      visit(child, child.displayName || child.name || name, child.abbreviation || child.shortName || child.abbr || abbr);
+    }
     if (!node.children && !node.groups && node.standings && node.standings.children) {
-      for (const child of node.standings.children) visit(child, child.name || name);
+      for (const child of node.standings.children) {
+        visit(child, child.displayName || child.name || name, child.abbreviation || child.shortName || child.abbr || abbr);
+      }
     }
   };
-  visit(json, json && (json.name || json.abbreviation) || 'League');
-  if (!groups.length && json && json.standings && Array.isArray(json.standings.entries)) addEntries(json.standings.entries, 'League');
+  visit(json, json && (json.displayName || json.name || json.abbreviation) || 'League',
+    json && (json.abbreviation || json.shortName || '') || '');
+  if (!groups.length && json && json.standings && Array.isArray(json.standings.entries)) {
+    addEntries(json.standings.entries, 'League', '');
+  }
   return { league, groups, updatedAt: Date.now() };
 }
 

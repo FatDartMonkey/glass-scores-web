@@ -14457,66 +14457,217 @@ html.pwa-installed body {
 }
 
 
-/* College Basketball schedule sorting */
-.cbb-schedule-sort {
-  flex: 0 1 205px;
-  min-width: 175px;
-  max-width: 220px;
-  min-height: 38px;
-  padding: 0 30px 0 11px;
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  background: rgba(255,255,255,.07);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 800;
-  outline: none;
-}
-.cbb-schedule-sort option { color: #111; background: #fff; }
-.cbb-schedule-sort[hidden] { display: none !important; }
-.cbb-conference-heading {
-  grid-column: 1 / -1;
-  min-width: 0;
-  padding: 7px 10px 5px;
-  border-bottom: 1px solid var(--card-border);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-}
-@media (max-width: 760px) {
-  .cbb-schedule-sort { flex: 1 1 100%; width: 100%; max-width: none; min-height: 36px; }
-}
-
-
-/* College Basketball schedule toolbar and AP ranking badges */
+/* College Basketball glass schedule picker */
 .cbb-schedule-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 14px;
   min-width: 0;
   margin: 0 0 2px;
-  padding: 7px 10px;
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  background: rgba(255,255,255,.035);
+  padding: 8px 10px 8px 13px;
+  border: 1px solid rgba(150, 170, 205, .16);
+  border-radius: 13px;
+  background: linear-gradient(120deg, rgba(37, 43, 54, .64), rgba(25, 29, 37, .78));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+}
+.cbb-schedule-toolbar-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 .cbb-schedule-toolbar-label {
-  color: var(--muted);
+  color: var(--text, #eef1f6);
   font-size: 9px;
   font-weight: 900;
-  letter-spacing: .12em;
+  letter-spacing: .13em;
 }
+.cbb-schedule-toolbar-subtitle {
+  color: var(--muted, #a4adbc);
+  font-size: 10px;
+  font-weight: 550;
+}
+.cbb-schedule-picker {
+  position: relative;
+  flex: 0 1 285px;
+  min-width: 215px;
+  max-width: 330px;
+  z-index: 45;
+}
+.cbb-schedule-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 11px;
+  border: 1px solid rgba(150, 170, 205, .22);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(43, 50, 63, .94), rgba(25, 30, 40, .97));
+  color: var(--text, #f4f6fb);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 5px 18px rgba(0,0,0,.15), inset 0 1px 0 rgba(255,255,255,.055);
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.cbb-schedule-trigger:hover,
+.cbb-schedule-picker.open .cbb-schedule-trigger {
+  border-color: rgba(111, 157, 255, .62);
+  box-shadow: 0 0 0 3px rgba(91, 135, 255, .10), 0 8px 24px rgba(0,0,0,.22);
+}
+.cbb-schedule-picker-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(135, 158, 205, .16);
+  border-radius: 9px;
+  background: rgba(92, 139, 255, .13);
+  font-size: 15px;
+}
+.cbb-schedule-picker-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cbb-schedule-picker-kicker {
+  color: var(--muted, #9aa6b9);
+  font-size: 8px;
+  font-weight: 850;
+  letter-spacing: .13em;
+  line-height: 1;
+}
+.cbb-schedule-picker-copy strong {
+  overflow: hidden;
+  color: var(--text, #f4f6fb);
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cbb-schedule-chevron {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .72;
+  transition: transform .18s ease;
+}
+.cbb-schedule-picker.open .cbb-schedule-chevron { transform: rotate(180deg); }
+.cbb-schedule-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1000;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min( min(64vh, 560px), calc(100dvh - 140px) );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid rgba(151, 169, 204, .22);
+  border-radius: 16px;
+  background: rgba(18, 22, 31, .985);
+  color: var(--text, #edf1f8);
+  box-shadow: 0 18px 48px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.045);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(145, 161, 190, .38) transparent;
+}
+.cbb-schedule-menu[hidden] { display: none !important; }
+.cbb-schedule-menu-heading {
+  padding: 9px 10px 6px;
+  color: var(--muted, #9aa6b9);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .15em;
+}
+.cbb-schedule-menu-heading:not(:first-child) {
+  margin-top: 6px;
+  border-top: 1px solid rgba(255,255,255,.07);
+}
+.cbb-schedule-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 43px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text, #edf1f8);
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.cbb-schedule-option:hover,
+.cbb-schedule-option:focus-visible {
+  outline: none;
+  background: rgba(255,255,255,.075);
+  border-color: rgba(255,255,255,.07);
+}
+.cbb-schedule-option.active {
+  background: linear-gradient(100deg, rgba(77, 125, 245, .22), rgba(77, 125, 245, .09));
+  border-color: rgba(105, 149, 255, .24);
+  color: #fff;
+}
+.cbb-schedule-option-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cbb-schedule-option-main {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cbb-schedule-option-detail {
+  overflow: hidden;
+  color: var(--muted, #9aa6b9);
+  font-size: 9px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cbb-schedule-option-check {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  flex: 0 0 21px;
+  border-radius: 50%;
+  color: #a9c2ff;
+  font-size: 13px;
+  font-weight: 900;
+}
+.cbb-schedule-native-select { display: none !important; }
 .team.team-cbb-row {
+  grid-template-columns: 20px 24px minmax(0,1fr) auto auto auto;
+}
+.card .team.team-cbb-row {
   grid-template-columns: 20px 24px minmax(0,1fr) auto auto auto;
 }
 .team-rank-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  min-width: 23px;
   padding: 2px 5px;
   border: 1px solid rgba(105,157,255,.30);
   border-radius: 7px;
@@ -14542,7 +14693,7 @@ html.pwa-installed body {
   font-variant-numeric: tabular-nums;
 }
 @media (min-width: 1500px) {
-  .team.team-cbb-row {
+  .card .team.team-cbb-row {
     grid-template-columns: 22px 28px minmax(0,1fr) auto auto auto;
   }
 }
@@ -14550,19 +14701,28 @@ html.pwa-installed body {
   .cbb-schedule-toolbar {
     align-items: stretch;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
-  .cbb-schedule-sort { width: 100%; max-width: none; }
+  .cbb-schedule-picker {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .cbb-schedule-menu {
+    left: 0;
+    right: auto;
+    width: 100%;
+    max-height: min(58dvh, 470px);
+  }
+  .cbb-schedule-toolbar-copy {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+  }
 }
-@media (max-width: 640px) {
-  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
-    grid-template-columns: 16px 24px minmax(0,1fr) auto auto auto !important;
-    column-gap: 5px !important;
-  }
-}
-@media (max-width: 360px) {
-  .pwa-web .card .team.team-cbb-row:not(.fighter-row) {
-    grid-template-columns: 14px 22px minmax(0,1fr) auto auto auto !important;
-    column-gap: 4px !important;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .cbb-schedule-trigger,
+  .cbb-schedule-chevron,
+  .cbb-schedule-option { transition: none; }
 }

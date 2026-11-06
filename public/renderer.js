@@ -135,6 +135,10 @@
     soccerCompetitionSelect: document.getElementById('soccerCompetitionSelect'),
     cbbScheduleSort: document.getElementById('cbbScheduleSort'),
     cbbScheduleToolbar: document.getElementById('cbbScheduleToolbar'),
+    cbbSchedulePicker: document.getElementById('cbbSchedulePicker'),
+    cbbScheduleTrigger: document.getElementById('cbbScheduleTrigger'),
+    cbbScheduleLabel: document.getElementById('cbbScheduleLabel'),
+    cbbScheduleMenu: document.getElementById('cbbScheduleMenu'),
     soccerCompetitionPicker: document.getElementById('soccerCompetitionPicker'),
     soccerCompetitionTrigger: document.getElementById('soccerCompetitionTrigger'),
     soccerCompetitionMenu: document.getElementById('soccerCompetitionMenu'),
@@ -216,6 +220,8 @@
     cbbScheduleSort: 'time',
     cbbConferenceByTeamId: new Map(),
     cbbConferenceNames: [],
+    cbbConferenceEntries: [],
+    cbbConferenceAbbrByName: new Map(),
     cbbNationalRankByTeamId: new Map(),
     cbbConferenceLookupPromise: null,
     cbbConferenceLookupLoaded: false,
@@ -2513,28 +2519,135 @@
     );
   }
 
+  function cbbScheduleOptionItems() {
+    return [
+      { value: 'time', label: 'All games · Start time', section: 'SORT GAMES', detail: 'Keep games in tip-off order' },
+      { value: 'ranked', label: 'Ranked matchups first', section: 'SORT GAMES', detail: 'Prioritize AP Top 25 teams' },
+      { value: 'conference', label: 'Group by conference', section: 'SORT GAMES', detail: 'Organize the schedule by league' },
+      { value: 'conference-ranked', label: 'Conference + ranked', section: 'SORT GAMES', detail: 'Group conferences, then rank games' },
+      ...(state.cbbConferenceEntries || []).map((conference) => ({
+        value: 'conference-filter:' + conference.name,
+        label: conference.abbr || conference.name,
+        section: 'INDIVIDUAL CONFERENCES',
+        detail: conference.abbr ? conference.name : 'Show only this conference',
+        conferenceName: conference.name
+      }))
+    ];
+  }
+
   function refreshCbbScheduleSortOptions() {
     const select = els.cbbScheduleSort;
     if (!select) return;
     const current = state.cbbScheduleSort || 'time';
-    const options = [
-      ['time', 'All games · Start time'],
-      ['ranked', 'Ranked matchups first'],
-      ['conference', 'Group by conference'],
-      ['conference-ranked', 'Conferences + ranked first']
-    ];
-    for (const conference of state.cbbConferenceNames || []) {
-      options.push(['conference-filter:' + conference, conference]);
-    }
+    const options = cbbScheduleOptionItems();
     select.replaceChildren();
-    for (const [value, label] of options) {
+    for (const item of options) {
       const option = document.createElement('option');
-      option.value = value;
-      option.textContent = label;
+      option.value = item.value;
+      option.textContent = item.label;
+      option.title = item.detail || item.label;
       select.append(option);
     }
-    select.value = options.some(([value]) => value === current) ? current : 'time';
+    select.value = options.some((item) => item.value === current) ? current : 'time';
     if (select.value !== current) state.cbbScheduleSort = select.value;
+    updateCbbSchedulePicker();
+  }
+
+  function updateCbbSchedulePicker() {
+    const select = els.cbbScheduleSort;
+    const menu = els.cbbScheduleMenu;
+    if (!select || !menu) return;
+    const items = cbbScheduleOptionItems();
+    const selected = items.find((item) => item.value === (state.cbbScheduleSort || 'time')) || items[0];
+    if (els.cbbScheduleLabel) els.cbbScheduleLabel.textContent = selected ? selected.label : 'All games · Start time';
+
+    menu.replaceChildren();
+    let lastSection = '';
+    for (const option of items) {
+      if (option.section !== lastSection) {
+        const heading = el('div', 'cbb-schedule-menu-heading', option.section);
+        menu.append(heading);
+        lastSection = option.section;
+      }
+      const active = option.value === state.cbbScheduleSort;
+      const item = el('button', 'cbb-schedule-option' + (active ? ' active' : ''));
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(active));
+      item.dataset.cbbScheduleValue = option.value;
+
+      const copy = el('span', 'cbb-schedule-option-copy');
+      const main = el('strong', 'cbb-schedule-option-main', option.label);
+      copy.append(main);
+      if (option.detail) copy.append(el('span', 'cbb-schedule-option-detail', option.detail));
+      const check = el('span', 'cbb-schedule-option-check', active ? '✓' : '');
+      item.append(copy, check);
+      item.addEventListener('click', () => {
+        closeCbbSchedulePicker();
+        applyCbbScheduleSort(option.value);
+      });
+      menu.append(item);
+    }
+  }
+
+  function closeCbbSchedulePicker() {
+    if (!els.cbbScheduleMenu || !els.cbbScheduleTrigger) return;
+    els.cbbScheduleMenu.hidden = true;
+    els.cbbScheduleTrigger.setAttribute('aria-expanded', 'false');
+    els.cbbSchedulePicker?.classList.remove('open');
+  }
+
+  function applyCbbScheduleSort(value) {
+    const selected = String(value || 'time');
+    const isBaseMode = ['time', 'ranked', 'conference', 'conference-ranked'].includes(selected);
+    const conferenceName = selected.startsWith('conference-filter:')
+      ? selected.slice('conference-filter:'.length)
+      : '';
+    const isKnownConference = conferenceName &&
+      (state.cbbConferenceEntries || []).some((conference) =>
+        conference.name.toLowerCase() === conferenceName.toLowerCase()
+      );
+    state.cbbScheduleSort = isBaseMode || isKnownConference ? selected : 'time';
+    if (els.cbbScheduleSort) els.cbbScheduleSort.value = state.cbbScheduleSort;
+    updateCbbSchedulePicker();
+    renderList();
+    renderFeaturedGame();
+    if (!state.cbbConferenceLookupLoaded) {
+      void ensureCbbConferenceLookup().then(() => {
+        if (state.tab === 'CBB' && state.homeView === 'scores') {
+          refreshCbbScheduleSortOptions();
+          renderList();
+          renderFeaturedGame();
+        }
+      });
+    }
+  }
+
+  if (els.cbbScheduleTrigger && els.cbbScheduleMenu) {
+    els.cbbScheduleTrigger.addEventListener('click', () => {
+      const opening = els.cbbScheduleMenu.hidden;
+      if (opening) {
+        els.cbbScheduleMenu.hidden = false;
+        els.cbbScheduleTrigger.setAttribute('aria-expanded', 'true');
+        els.cbbSchedulePicker?.classList.add('open');
+      } else closeCbbSchedulePicker();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (els.cbbSchedulePicker && !els.cbbSchedulePicker.contains(event.target)) closeCbbSchedulePicker();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeCbbSchedulePicker();
+    });
+    els.cbbScheduleMenu.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      const options = Array.from(els.cbbScheduleMenu.querySelectorAll('.cbb-schedule-option'));
+      const index = options.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown'
+        ? Math.min(options.length - 1, index + 1)
+        : Math.max(0, index - 1);
+      options[next]?.focus();
+    });
   }
 
   async function ensureCbbConferenceLookup() {
@@ -2547,23 +2660,29 @@
 
       const next = new Map();
       const nationalRanks = new Map();
+      const conferencesByName = new Map();
       for (const group of response.standings.groups || []) {
         const name = String(group && group.name || '').trim();
+        const abbr = String(group && (group.abbr || group.shortName || group.abbreviation) || '').trim();
         if (!name || /^(league|overall|ncaa division i|division i|all teams)$/i.test(name)) continue;
+        conferencesByName.set(name.toLowerCase(), { name, abbr });
         for (const team of group.rows || []) {
           if (!team || !team.id) continue;
           next.set(String(team.id), name);
           const nationalRank = Number(team.nationalRank);
-          if (Number.isFinite(nationalRank) && nationalRank > 0) {
+          if (Number.isFinite(nationalRank) && nationalRank > 0 && nationalRank <= 25) {
             nationalRanks.set(String(team.id), nationalRank);
           }
         }
       }
       if (next.size) {
         state.cbbConferenceByTeamId = next;
-        state.cbbConferenceNames = [...new Set(next.values())]
-          .filter(Boolean)
-          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        state.cbbConferenceEntries = [...conferencesByName.values()]
+          .sort((a, b) => (a.abbr || a.name).localeCompare(b.abbr || b.name, undefined, { sensitivity: 'base' }));
+        state.cbbConferenceNames = state.cbbConferenceEntries.map((conference) => conference.name);
+        state.cbbConferenceAbbrByName = new Map(
+          state.cbbConferenceEntries.map((conference) => [conference.name.toLowerCase(), conference.abbr])
+        );
         state.cbbNationalRankByTeamId = nationalRanks;
         state.cbbConferenceLookupLoaded = true;
         refreshCbbScheduleSortOptions();
@@ -2592,7 +2711,8 @@
       return [away, home].sort((a, b) => a.localeCompare(b))[0] + ' vs ' +
         [away, home].sort((a, b) => a.localeCompare(b))[1];
     }
-    return away || home || 'Conference unavailable';
+    const fullName = away || home || 'Conference unavailable';
+    return state.cbbConferenceAbbrByName.get(fullName.toLowerCase()) || fullName;
   }
 
   function cbbRankForTeam(team) {
@@ -10894,6 +11014,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.cbbScheduleSort) {
       refreshCbbScheduleSortOptions();
       els.cbbScheduleSort.value = state.cbbScheduleSort || 'time';
+      updateCbbSchedulePicker();
+    }
+    if (els.cbbSchedulePicker) {
+      els.cbbSchedulePicker.classList.toggle('open', !!(els.cbbScheduleMenu && !els.cbbScheduleMenu.hidden));
     }
     if (els.soccerCompetitionPicker) {
       const showingSoccerCompetition = state.homeView === 'scores'
@@ -11750,24 +11874,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   });
 
   if (els.cbbScheduleSort) {
-    els.cbbScheduleSort.addEventListener('change', () => {
-      const selected = String(els.cbbScheduleSort.value || 'time');
-      const isBaseMode = ['time', 'conference', 'ranked', 'conference-ranked'].includes(selected);
-      const isKnownConference = selected.startsWith('conference-filter:') &&
-        state.cbbConferenceNames.includes(selected.slice('conference-filter:'.length));
-      state.cbbScheduleSort = isBaseMode || isKnownConference ? selected : 'time';
-      renderList();
-      renderFeaturedGame();
-      if (!state.cbbConferenceLookupLoaded) {
-        void ensureCbbConferenceLookup().then(() => {
-          if (state.tab === 'CBB' && state.homeView === 'scores') {
-            refreshCbbScheduleSortOptions();
-            renderList();
-            renderFeaturedGame();
-          }
-        });
-      }
-    });
+    els.cbbScheduleSort.addEventListener('change', () => applyCbbScheduleSort(els.cbbScheduleSort.value));
   }
 
   if (els.watchSourceSelect) {
