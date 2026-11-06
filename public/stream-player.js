@@ -327,13 +327,9 @@
       try {
         await castContext.requestSession();
       } catch (error) {
-        const code = error && (error.code || error.message);
-        const cancellation = String(code || error || '').toLowerCase();
-        // Dismissing the Cast device picker is an intentional user action,
-        // not a connection failure. Keep the player status quiet in that case.
-        if (/cancel|cancelled|canceled|user.?closed|dismissed/.test(cancellation)) {
-          return;
-        }
+        // The Cast device picker can be dismissed normally; do not show a player error.
+        console.debug('[stream-player] Cast picker dismissed or unavailable:', error);
+      }
         showStatus('Could not connect to a Cast device: ' + String(code || 'Unknown error') + '.');
       }
     });
