@@ -1758,7 +1758,7 @@ async function resolveGameRecap(gameInput, options = {}) {
           catalog.id, catalog.name, catalog.title, catalog.description,
           catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : ''
         ].filter(Boolean).join(' '));
-        return /\\b(recap|recaps|replay|replays|highlights)\\b/.test(identity);
+        return /\b(recap|recaps|replay|replays|highlights)\b/.test(identity);
       });
 
     if (!recapCatalogs.length) {
