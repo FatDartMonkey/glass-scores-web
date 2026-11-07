@@ -15,6 +15,40 @@
   const videoStage = document.querySelector('.video-stage');
   const playerHeader = document.getElementById('playerHeader');
   let analyticsPlaybackSent = false;
+  let currentPlayerPayload = null;
+  const multiViewButtons = [
+    document.getElementById('openMultiViewBtn'),
+    document.getElementById('multiViewOverlayBtn')
+  ].filter(Boolean);
+
+  function openMultiViewFromPlayer() {
+    const key = 'scores-and-streams-multiview-games-v1';
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      const games = Array.isArray(saved) ? saved : [];
+      const game = currentPlayerPayload && currentPlayerPayload.multiViewGame;
+      if (game && game.id && game.league && game.away && game.home) {
+        const identity = String(game.league).toUpperCase() + ':' + String(game.id);
+        const next = games.filter((item) =>
+          String(item && item.league || '').toUpperCase() + ':' + String(item && item.id || '') !== identity
+        );
+        next.unshift(game);
+        localStorage.setItem(key, JSON.stringify(next.slice(0, 240)));
+      }
+    } catch (error) {
+      console.warn('[stream-player] Could not prepare the MultiView schedule:', error);
+    }
+
+    const popup = window.open('/multiview.html', 'scores-and-streams-multiview',
+      'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
+    if (popup) {
+      try { popup.focus(); } catch (_) {}
+    } else {
+      showStatus('Your browser blocked the MultiView window. Allow pop-ups for Scores and Streams, then try again.');
+    }
+  }
+
+  multiViewButtons.forEach((button) => button.addEventListener('click', openMultiViewFromPlayer));
   if (window.scoresAnalytics) window.scoresAnalytics.track('stream_player_open', { view: 'stream-player' });
   video.addEventListener('playing', () => {
     if (analyticsPlaybackSent) return;
@@ -823,6 +857,7 @@
       return;
     }
 
+    currentPlayerPayload = payload;
     title.textContent = payload.title || 'Live game';
 
     // Remember the requested source before sorting or removing duplicate URLs.
