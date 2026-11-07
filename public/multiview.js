@@ -121,10 +121,10 @@
   }
 
   function supportsAirPlay(video) {
-    return !!(video && (
-      typeof video.webkitShowPlaybackTargetPicker === 'function' ||
-      (video.remote && typeof video.remote.prompt === 'function')
-    ));
+    // Only expose AirPlay when the browser provides Apple's native AirPlay
+    // picker. The generic Remote Playback API can exist on Windows/Android
+    // and must not be mislabeled as AirPlay.
+    return !!(video && typeof video.webkitShowPlaybackTargetPicker === 'function');
   }
 
   function sourceHasRemoteHeaders(source) {
