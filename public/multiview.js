@@ -2,6 +2,14 @@
 
 (() => {
   const SNAPSHOT_KEY = 'scores-and-streams-multiview-games-v1';
+  const embeddedBackLink = document.querySelector('.mv-back');
+  if (embeddedBackLink && window.parent !== window) {
+    embeddedBackLink.addEventListener('click', (event) => {
+      event.preventDefault();
+      window.parent.postMessage({ type: 'scores-multiview-close' }, location.origin);
+    });
+  }
+
   const els = {
     grid: document.getElementById('playerGrid'),
     add: document.getElementById('addGameBtn'),
