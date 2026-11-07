@@ -2659,6 +2659,230 @@
     }
   }
 
+
+  function cfbScheduleOptionItems() {
+    return [
+      { value: 'time', label: 'All games · Start time', section: 'SORT GAMES', detail: 'Keep games in kickoff order' },
+      { value: 'ranked', label: 'Ranked matchups only', section: 'FILTER GAMES', detail: 'Hide every game without a CFP Top 25 team' },
+      { value: 'conference', label: 'Group by conference', section: 'SORT GAMES', detail: 'Organize the schedule by conference' },
+      { value: 'conference-ranked', label: 'Ranked games by conference', section: 'FILTER GAMES', detail: 'Show only ranked matchups, grouped by conference' },
+      ...(state.cfbConferenceEntries || []).map((conference) => ({
+        value: 'conference-filter:' + conference.name,
+        label: conference.abbr || conference.name,
+        section: 'INDIVIDUAL CONFERENCES',
+        detail: conference.abbr ? conference.name : 'Show only this conference',
+        conferenceName: conference.name
+      }))
+    ];
+  }
+
+  function refreshCfbScheduleSortOptions() {
+    const select = els.cfbScheduleSort;
+    if (!select) return;
+    const current = state.cfbScheduleSort || 'time';
+    const options = cfbScheduleOptionItems();
+    select.replaceChildren();
+    for (const item of options) {
+      const option = document.createElement('option');
+      option.value = item.value;
+      option.textContent = item.label;
+      option.title = item.detail || item.label;
+      select.append(option);
+    }
+    select.value = options.some((item) => item.value === current) ? current : 'time';
+    if (select.value !== current) state.cfbScheduleSort = select.value;
+    updateCfbSchedulePicker();
+  }
+
+  function updateCfbSchedulePicker() {
+    const menu = els.cfbScheduleMenu;
+    if (!menu) return;
+    const items = cfbScheduleOptionItems();
+    const selected = items.find((item) => item.value === (state.cfbScheduleSort || 'time')) || items[0];
+    if (els.cfbScheduleLabel) els.cfbScheduleLabel.textContent = selected ? selected.label : 'All games · Start time';
+    menu.replaceChildren();
+    let lastSection = '';
+    for (const option of items) {
+      if (option.section !== lastSection) {
+        menu.append(el('div', 'cbb-schedule-menu-heading', option.section));
+        lastSection = option.section;
+      }
+      const active = option.value === state.cfbScheduleSort;
+      const item = el('button', 'cbb-schedule-option' + (active ? ' active' : ''));
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(active));
+      item.dataset.cfbScheduleValue = option.value;
+      const copy = el('span', 'cbb-schedule-option-copy');
+      copy.append(el('strong', 'cbb-schedule-option-main', option.label));
+      if (option.detail) copy.append(el('span', 'cbb-schedule-option-detail', option.detail));
+      item.append(copy, el('span', 'cbb-schedule-option-check', active ? '✓' : ''));
+      item.addEventListener('click', () => {
+        closeCfbSchedulePicker();
+        applyCfbScheduleSort(option.value);
+      });
+      menu.append(item);
+    }
+  }
+
+  function closeCfbSchedulePicker() {
+    if (!els.cfbScheduleMenu || !els.cfbScheduleTrigger) return;
+    els.cfbScheduleMenu.hidden = true;
+    els.cfbScheduleTrigger.setAttribute('aria-expanded', 'false');
+    els.cfbSchedulePicker?.classList.remove('open');
+  }
+
+  function applyCfbScheduleSort(value) {
+    const selected = String(value || 'time');
+    const isBaseMode = ['time', 'ranked', 'conference', 'conference-ranked'].includes(selected);
+    const conferenceName = selected.startsWith('conference-filter:')
+      ? selected.slice('conference-filter:'.length) : '';
+    const isKnownConference = conferenceName && (state.cfbConferenceEntries || []).some((conference) =>
+      conference.name.toLowerCase() === conferenceName.toLowerCase()
+    );
+    state.cfbScheduleSort = isBaseMode || isKnownConference ? selected : 'time';
+    if (els.cfbScheduleSort) els.cfbScheduleSort.value = state.cfbScheduleSort;
+    updateCfbSchedulePicker();
+    renderList();
+    renderFeaturedGame();
+    if (!state.cfbConferenceLookupLoaded) {
+      void ensureCfbConferenceLookup().then(() => {
+        if (state.tab === 'CFB' && state.homeView === 'scores') {
+          refreshCfbScheduleSortOptions();
+          renderList();
+          renderFeaturedGame();
+        }
+      });
+    }
+  }
+
+  if (els.cfbScheduleTrigger && els.cfbScheduleMenu) {
+    els.cfbScheduleTrigger.addEventListener('click', () => {
+      if (els.cfbScheduleMenu.hidden) {
+        closeCbbSchedulePicker();
+        els.cfbScheduleMenu.hidden = false;
+        els.cfbScheduleTrigger.setAttribute('aria-expanded', 'true');
+        els.cfbSchedulePicker?.classList.add('open');
+      } else closeCfbSchedulePicker();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (els.cfbSchedulePicker && !els.cfbSchedulePicker.contains(event.target)) closeCfbSchedulePicker();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeCfbSchedulePicker();
+    });
+    els.cfbScheduleMenu.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      const options = Array.from(els.cfbScheduleMenu.querySelectorAll('.cbb-schedule-option'));
+      const index = options.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown'
+        ? Math.min(options.length - 1, index + 1)
+        : Math.max(0, index - 1);
+      options[next]?.focus();
+    });
+  }
+
+  async function ensureCfbConferenceLookup() {
+    if (state.cfbConferenceLookupLoaded) return state.cfbConferenceByTeamId;
+    if (state.cfbConferenceLookupPromise) return state.cfbConferenceLookupPromise;
+    state.cfbConferenceLookupPromise = (async () => {
+      const response = await getStandings('CFB');
+      if (!response || !response.ok || !response.standings) return state.cfbConferenceByTeamId;
+      const next = new Map();
+      const nationalRanks = new Map();
+      const conferencesByName = new Map();
+      for (const group of response.standings.groups || []) {
+        const name = String(group && group.name || '').trim();
+        const abbr = String(group && (group.abbr || group.shortName || group.abbreviation) || '').trim();
+        if (!name || /^(league|overall|ncaa division i|division i|all teams|fbs)$/i.test(name)) continue;
+        conferencesByName.set(name.toLowerCase(), { name, abbr });
+        for (const team of group.rows || []) {
+          if (!team || !team.id) continue;
+          next.set(String(team.id), name);
+          const candidates = [team.nationalRank, team.apRank, team.pollRank, team.curatedRank && (team.curatedRank.current ?? team.curatedRank.rank)];
+          const rank = candidates.map(Number).find((value) => Number.isFinite(value) && value > 0 && value <= 25);
+          if (rank) nationalRanks.set(String(team.id), rank);
+        }
+      }
+      if (next.size) {
+        state.cfbConferenceByTeamId = next;
+        state.cfbConferenceEntries = [...conferencesByName.values()]
+          .sort((a, b) => (a.abbr || a.name).localeCompare(b.abbr || b.name, undefined, { sensitivity: 'base' }));
+        state.cfbConferenceNames = state.cfbConferenceEntries.map((conference) => conference.name);
+        state.cfbConferenceAbbrByName = new Map(state.cfbConferenceEntries.map((conference) => [conference.name.toLowerCase(), conference.abbr]));
+        state.cfbNationalRankByTeamId = nationalRanks;
+        state.cfbConferenceLookupLoaded = true;
+        refreshCfbScheduleSortOptions();
+      }
+      return state.cfbConferenceByTeamId;
+    })().catch((error) => {
+      console.warn('[scores] Could not load CFB conference/ranking labels:', error);
+      return state.cfbConferenceByTeamId;
+    }).finally(() => { state.cfbConferenceLookupPromise = null; });
+    return state.cfbConferenceLookupPromise;
+  }
+
+  function cfbConferenceForTeam(team) {
+    if (!team) return '';
+    const mapped = team.id && state.cfbConferenceByTeamId.get(String(team.id));
+    return String(mapped || directCbbConference(team) || '').trim();
+  }
+
+  function cfbGameConference(game) {
+    const away = cfbConferenceForTeam(game && game.away);
+    const home = cfbConferenceForTeam(game && game.home);
+    const mode = String(state.cfbScheduleSort || '');
+    const selectedConference = mode.startsWith('conference-filter:')
+      ? mode.slice('conference-filter:'.length).trim() : '';
+    const selectedMatchesGame = selectedConference &&
+      [away, home].some((name) => String(name || '').toLowerCase() === selectedConference.toLowerCase());
+    const fullName = selectedMatchesGame ? selectedConference : (away || home || 'Conference unavailable');
+    return state.cfbConferenceAbbrByName.get(fullName.toLowerCase()) || fullName;
+  }
+
+  function cfbRankForTeam(team) {
+    if (!team) return null;
+    const candidates = [
+      team.rank, team.nationalRank, team.apRank, team.pollRank,
+      team.curatedRank && (team.curatedRank.current ?? team.curatedRank.rank),
+      team.rankInfo && (team.rankInfo.current ?? team.rankInfo.rank),
+      team.id ? state.cfbNationalRankByTeamId.get(String(team.id)) : null
+    ];
+    const rank = candidates.map(Number).find((value) => Number.isFinite(value) && value > 0 && value <= 25);
+    return Number.isFinite(rank) ? rank : null;
+  }
+
+  function cfbGameRankInfo(game) {
+    const ranks = [cfbRankForTeam(game && game.away), cfbRankForTeam(game && game.home)]
+      .filter((value) => Number.isFinite(value) && value > 0);
+    return { rankedCount: ranks.length, bestRank: ranks.length ? Math.min(...ranks) : Number.POSITIVE_INFINITY };
+  }
+
+  function compareCfbRankedGames(a, b) {
+    const rankA = cfbGameRankInfo(a), rankB = cfbGameRankInfo(b);
+    if (rankA.rankedCount !== rankB.rankedCount) return rankB.rankedCount - rankA.rankedCount;
+    if (rankA.bestRank !== rankB.bestRank) return rankA.bestRank - rankB.bestRank;
+    return 0;
+  }
+
+  function sortCfbScheduleGames(games) {
+    const mode = state.cfbScheduleSort || 'time';
+    if (mode === 'time' || mode.startsWith('conference-filter:')) return games;
+    return games.map((game, index) => ({ game, index, conference: cfbGameConference(game) }))
+      .sort((a, b) => {
+        if (mode === 'conference' || mode === 'conference-ranked') {
+          const order = a.conference.localeCompare(b.conference, undefined, { sensitivity: 'base' });
+          if (order) return order;
+        }
+        if (mode === 'ranked' || mode === 'conference-ranked') {
+          const rankOrder = compareCfbRankedGames(a.game, b.game);
+          if (rankOrder) return rankOrder;
+        }
+        return a.index - b.index;
+      }).map((entry) => entry.game);
+  }
+
   if (els.cbbScheduleTrigger && els.cbbScheduleMenu) {
     els.cbbScheduleTrigger.addEventListener('click', () => {
       const opening = els.cbbScheduleMenu.hidden;
@@ -2880,7 +3104,23 @@
         });
       }
     }
-    const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames) : orderedGames;
+
+    if (state.tab === 'CFB') {
+      const scheduleMode = String(state.cfbScheduleSort || 'time');
+      if (scheduleMode === 'ranked' || scheduleMode === 'conference-ranked') {
+        orderedGames = orderedGames.filter((game) => cfbGameRankInfo(game).rankedCount > 0);
+      }
+      if (scheduleMode.startsWith('conference-filter:')) {
+        const selectedConference = scheduleMode.slice('conference-filter:'.length).trim().toLowerCase();
+        orderedGames = orderedGames.filter((game) => {
+          const awayConference = cfbConferenceForTeam(game && game.away).toLowerCase();
+          const homeConference = cfbConferenceForTeam(game && game.home).toLowerCase();
+          return !!selectedConference && awayConference === selectedConference && homeConference === selectedConference;
+        });
+      }
+    }
+    const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames)
+      : state.tab === 'CFB' ? sortCfbScheduleGames(orderedGames) : orderedGames;
     return prioritizePinnedGame(sortedGames);
   }
   function emptyMessage() {
@@ -11532,6 +11772,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.soccerCompetitionSelect.value = state.soccerCompetition;
     }
     const showCbbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CBB';
+    const showCfbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CFB';
+    if (els.cfbScheduleToolbar) els.cfbScheduleToolbar.style.display = showCfbScheduleToolbar ? 'flex' : 'none';
+    if (els.cfbScheduleSort) {
+      refreshCfbScheduleSortOptions();
+      els.cfbScheduleSort.value = state.cfbScheduleSort || 'time';
+      updateCfbSchedulePicker();
+    }
+    if (els.cfbSchedulePicker) {
+      els.cfbSchedulePicker.classList.toggle('open', !!(els.cfbScheduleMenu && !els.cfbScheduleMenu.hidden));
+    }
     if (els.cbbScheduleToolbar) {
       els.cbbScheduleToolbar.style.display = showCbbScheduleToolbar ? 'flex' : 'none';
     }
@@ -11659,6 +11909,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       void ensureCbbConferenceLookup().then(() => {
         if (state.tab === 'CBB' && state.homeView === 'scores') {
           refreshCbbScheduleSortOptions();
+          renderList();
+          renderFeaturedGame();
+        }
+      });
+    }
+    if (state.tab === 'CFB') {
+      void ensureCfbConferenceLookup().then(() => {
+        if (state.tab === 'CFB' && state.homeView === 'scores') {
+          refreshCfbScheduleSortOptions();
           renderList();
           renderFeaturedGame();
         }
