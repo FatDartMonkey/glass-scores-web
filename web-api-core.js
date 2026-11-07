@@ -3057,6 +3057,26 @@ async function loadJolpicaSchedule(year, forceRefresh = false) {
   }, forceRefresh);
 }
 
+async function loadJolpicaSeasonEntryLineups(year, forceRefresh = false) {
+  return cachedF1Provider('jolpica:' + year + ':lineups', F1_CACHE_TTLS.schedule, async () => {
+    const { root } = await fetchJolpica('races.json', year, { limit: 100, results: 1 });
+    const races = root.RaceTable && Array.isArray(root.RaceTable.Races) ? root.RaceTable.Races : [];
+    const byConstructor = new Map();
+    for (const race of races) {
+      for (const row of race.Results || []) {
+        const constructor = row.Constructor || {};
+        const driver = row.Driver || {};
+        const key = String(constructor.constructorId || '');
+        const name = [driver.givenName, driver.familyName].filter(Boolean).join(' ').trim();
+        if (!key || !name) continue;
+        if (!byConstructor.has(key)) byConstructor.set(key, new Set());
+        byConstructor.get(key).add(name);
+      }
+    }
+    return byConstructor;
+  }, forceRefresh);
+}
+
 async function loadJolpicaRaceResults(year, round, forceRefresh = false) {
   return cachedF1Provider('jolpica:' + year + ':results:' + round, F1_CACHE_TTLS.completedResults, async () => {
     const { root } = await fetchJolpica(String(round) + '/results.json', year, { limit: 100 });
@@ -3095,10 +3115,11 @@ async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
   const cached = motorsportsF1Cache.get(cacheKey);
   if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
 
-  const [scheduleResult, driversResult, constructorsResult, openF1Result] = await Promise.allSettled([
+  const [scheduleResult, driversResult, constructorsResult, lineupsResult, openF1Result] = await Promise.allSettled([
     loadJolpicaSchedule(year, forceRefresh),
     loadJolpicaStandings(year, 'drivers', forceRefresh),
     loadJolpicaStandings(year, 'constructors', forceRefresh),
+    loadJolpicaSeasonEntryLineups(year, forceRefresh),
     loadOpenF1Season(year, forceRefresh)
   ]);
 
@@ -3140,6 +3161,11 @@ async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
 
   const drivers = driversResult.status === 'fulfilled' ? driversResult.value : [];
   const constructors = constructorsResult.status === 'fulfilled' ? constructorsResult.value : [];
+  const seasonLineups = lineupsResult.status === 'fulfilled' ? lineupsResult.value : new Map();
+  constructors.forEach((constructor) => {
+    const names = seasonLineups.get(String(constructor.id || ''));
+    constructor.drivers = names ? [...names].sort() : [];
+  });
 
   const openLatest = openF1 && openF1.latestRace && openF1.latestRace.results && openF1.latestRace.results.length
     ? openF1.latestRace : null;
