@@ -1804,13 +1804,17 @@
       row.abbr.hidden = false;
       row.abbr.textContent = displayTeamLabel;
     }
-    const nationalRank = league === 'CBB' ? cbbRankForTeam(team) : null;
-    row.root.classList.toggle('team-cbb-row', league === 'CBB');
+    const nationalRank = league === 'CFB' ? cfbRankForTeam(team)
+      : league === 'CBB' ? cbbRankForTeam(team) : null;
+    // Both college sports use the same six-column row so the rank badge
+    // sits beside the school name without displacing its record or score.
+    row.root.classList.toggle('team-cbb-row', league === 'CBB' || league === 'CFB');
     if (row.rankBadge) {
+      const rankLabel = league === 'CFB' ? 'College Football Top 25 rank #' : 'AP Top 25 rank #';
       row.rankBadge.hidden = !nationalRank;
       row.rankBadge.textContent = nationalRank ? '#' + nationalRank : '';
-      row.rankBadge.title = nationalRank ? 'AP Top 25 rank #' + nationalRank : '';
-      row.rankBadge.setAttribute('aria-label', nationalRank ? 'AP Top 25 rank ' + nationalRank : '');
+      row.rankBadge.title = nationalRank ? rankLabel + nationalRank : '';
+      row.rankBadge.setAttribute('aria-label', nationalRank ? rankLabel + nationalRank : '');
     }
     row.record.textContent = team.record ? '(' + team.record + ')' : '';
     row.score.textContent = league === 'UFC'
@@ -11433,8 +11437,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const img = el('img', 'featured-logo'); img.src = team.logo; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.addEventListener('error', () => img.remove()); side.append(img);
       }
       side.append(el('strong', 'featured-name', team.name || team.abbr));
-      const featuredRank = game.league === 'CBB' ? cbbRankForTeam(team) : null;
-      if (featuredRank) side.append(el('span', 'featured-rank', '#' + featuredRank));
+      const featuredRank = game.league === 'CFB' ? cfbRankForTeam(team)
+        : game.league === 'CBB' ? cbbRankForTeam(team) : null;
+      if (featuredRank) {
+        const rankBadge = el('span', 'featured-rank', '#' + featuredRank);
+        rankBadge.title = game.league === 'CFB' ? 'College Football Top 25 rank #' + featuredRank : 'AP Top 25 rank #' + featuredRank;
+        side.append(rankBadge);
+      }
       if (team.record) side.append(el('span', 'featured-record', team.record));
       if (game.state !== 'pre' && game.league !== 'UFC') side.append(el('span', 'featured-score', String(team.score)));
       if (game.league === 'UFC' && game.state === 'post') side.append(el('span', 'featured-score', team.winner ? 'WIN' : 'LOSS'));
