@@ -1777,7 +1777,7 @@ async function resolveGameRecap(gameInput, options = {}) {
         catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : '',
         extra
       ].filter(Boolean).join(' '));
-      return /\\b(recap|recaps|replay|replays|highlights|completed|vod|archive|past matches|full matches)\\b/.test(identity);
+      return /\b(recap|recaps|replay|replays|highlights|completed|vod|archive|past matches|full matches)\b/.test(identity);
     });
 
     if (!recapCatalogs.length) {
@@ -1872,7 +1872,7 @@ async function resolveGameRecap(gameInput, options = {}) {
         ) : [])
       ];
       for (const value of candidates) {
-        if (typeof value !== 'string' || !/\\.m3u8(?:$|[?#])/i.test(value)) continue;
+        if (typeof value !== 'string' || !/\.m3u8(?:$|[?#])/i.test(value)) continue;
         try {
           const parsed = validateDirectMediaUrl(value);
           if (parsed.protocol === 'https:') return parsed.toString();
