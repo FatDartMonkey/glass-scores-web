@@ -3307,7 +3307,8 @@
           gameId: 'nfl-redzone',
           league: 'NFL',
           streams: result.streams,
-          selectedIndex: 0
+          selectedIndex: 0,
+          multiViewGames: buildMultiViewGamesSnapshot()
         });
 
         if (!opened || !opened.ok) {
