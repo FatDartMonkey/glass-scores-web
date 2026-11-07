@@ -497,7 +497,10 @@ async function loadManifestUrl(configPath, defaultManifestUrl) {
   } catch (_) {
     throw new Error(`The Sports Streams configuration file is invalid JSON: ${configPath}`);
   }
-  const manifestUrl = String(config.manifestUrl || defaultManifestUrl || '').trim();
+  // Deployment environment variables intentionally override any older
+  // manifest URL persisted on disk. This lets a service owner upgrade tiers
+  // without deleting the existing config volume.
+  const manifestUrl = String(defaultManifestUrl || config.manifestUrl || '').trim();
   if (!manifestUrl) throw new Error(`Add your Sports Streams manifest URL to ${configPath}.`);
   return manifestUrl;
 }
@@ -1129,10 +1132,8 @@ function hlsSourcesFrom(streamPayload) {
       ? rawItem
       : { url: rawItem };
 
-        // Ignore premium/locked sources.
-    // They must not count as playable free streams.
-    if (isPremiumStream(item)) continue;
-
+    // Premium sources are valid for this configured account. Preserve the
+    // provider flag for display/diagnostics, but do not discard the source.
     const providerLabel = [
       item.name,
       item.title,
@@ -1185,6 +1186,7 @@ const candidateUrl =
         name,
         resolution: inferStreamResolution(item, name, url),
         description: String(item.description || item.title || '').slice(0, 240),
+        premium: isPremiumStream(item),
         headers: requestHeaders.player,
         relayHeaders: requestHeaders.relay
       });
@@ -1726,6 +1728,155 @@ async function resolveStreamUncached(gameInput, options = {}) {
 }
 
 
+// Resolve a completed matchup from the addon's dedicated Premium Recaps catalog.
+// Recaps are separate from live events: never query the live feed for a finished
+// game, and only try catalog entries explicitly identified as recap/replay feeds.
+async function resolveGameRecap(gameInput, options = {}) {
+  let game;
+  try {
+    game = normalizeGame({ ...(gameInput || {}), state: 'post' });
+  } catch (error) {
+    return { ok: false, reason: 'INVALID_GAME', message: error.message };
+  }
+
+  const configPath = options.configPath;
+  try {
+    const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
+    const base = addonBase(manifestUrl);
+    const manifest = await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
+    const resources = Array.isArray(manifest && manifest.resources) ? manifest.resources : [];
+    const hasCatalog = resources.some((resource) => resource === 'catalog' || (resource && resource.name === 'catalog'));
+    const hasStreams = resources.some((resource) => resource === 'stream' || (resource && resource.name === 'stream'));
+    if (!hasCatalog || !hasStreams) {
+      return { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'The configured addon does not expose both catalog and stream resources.' };
+    }
+
+    const recapCatalogs = (Array.isArray(manifest.catalogs) ? manifest.catalogs : [])
+      .filter((catalog) => {
+        if (!catalog || !catalog.id) return false;
+        const identity = normalizeText([
+          catalog.id, catalog.name, catalog.title, catalog.description,
+          catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : ''
+        ].filter(Boolean).join(' '));
+        return /\\b(recap|recaps|replay|replays|highlights)\\b/.test(identity);
+      });
+
+    if (!recapCatalogs.length) {
+      return {
+        ok: false,
+        reason: 'RECAP_CATALOG_MISSING',
+        message: 'The configured Sports Streams manifest does not expose a Recaps catalog. Confirm that the Premium manifest URL is active.'
+      };
+    }
+
+    const matches = new Map();
+    const catalogErrors = [];
+    for (const catalog of recapCatalogs.slice(0, 3)) {
+      let metas = [];
+      try {
+        // A compact title search is the lowest-cost path. If the catalog's
+        // search implementation is broad or unavailable, fall back to its
+        // first few pages and perform deterministic team matching locally.
+        const searchTerm = [
+          game.away.fullName || game.away.name || game.away.abbr,
+          game.home.fullName || game.home.name || game.home.abbr
+        ].filter(Boolean).join(' ');
+        metas = await fetchCatalog(base, catalog, options.fetchImpl, searchTerm, 0);
+        const addMatches = (rows) => {
+          for (const meta of rows) {
+            const match = matchCandidate(meta, game, String(catalog.id), 0);
+            if (!match) continue;
+            const key = String(catalog.type || 'sport') + ':' + String(catalog.id) + ':' + String(meta.id);
+            const prior = matches.get(key);
+            if (!prior || match.score > prior.score) {
+              matches.set(key, { ...match, catalog, key });
+            }
+          }
+        };
+        addMatches(metas);
+
+        if (!matches.size) {
+          const pageSize = 20;
+          const maxPages = 5;
+          for (let page = 0; page < maxPages; page += 1) {
+            const rows = page === 0
+              ? await fetchCatalog(base, catalog, options.fetchImpl, '', 0)
+              : await fetchCatalog(base, catalog, options.fetchImpl, '', page * pageSize);
+            if (!rows.length) break;
+            addMatches(rows);
+            if (rows.length < pageSize || matches.size) break;
+          }
+        }
+      } catch (error) {
+        if (error && error.code === 'RATE_LIMITED') throw error;
+        catalogErrors.push(String(catalog.name || catalog.id) + ': ' + String(error && error.message || error));
+      }
+    }
+
+    const candidates = [...matches.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    if (!candidates.length) {
+      return {
+        ok: false,
+        reason: 'RECAP_NOT_FOUND',
+        message: 'No recap was found for this matchup in the Premium Recaps catalog. Recaps are only retained for a limited time.',
+        catalogErrors,
+        configPath
+      };
+    }
+
+    let providerSourcesFound = 0;
+    for (const candidate of candidates) {
+      const type = String(candidate.catalog.type || 'sport');
+      const payload = await fetchCachedJson(
+        apiUrl(base, 'stream', type, candidate.meta.id),
+        options.fetchImpl,
+        STREAM_CACHE_MS
+      );
+      const rawStreams = Array.isArray(payload && payload.streams)
+        ? payload.streams
+        : Array.isArray(payload && payload.results) ? payload.results : [];
+      providerSourcesFound += rawStreams.length;
+      const streams = hlsSourcesFrom(payload).slice(0, 16).map((stream) => ({
+        ...stream,
+        name: String(stream.name || 'Recap').slice(0, 140),
+        eventTitle: String(candidate.meta.name || candidate.meta.title || 'Game Recap').slice(0, 160),
+        eventId: String(candidate.meta.id),
+        catalogId: String(candidate.catalog.id),
+        catalogType: type
+      }));
+      if (streams.length) {
+        return {
+          ok: true,
+          provider: 'Sports Streams Premium',
+          recap: true,
+          title: String(candidate.meta.name || candidate.meta.title || 'Game Recap').slice(0, 160),
+          eventId: String(candidate.meta.id),
+          catalogId: String(candidate.catalog.id),
+          streams,
+          configPath
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      reason: providerSourcesFound ? 'NO_PLAYABLE_RECAP' : 'NO_RECAP_STREAMS',
+      message: providerSourcesFound
+        ? 'The recap was found, but the addon did not return a supported direct media source.'
+        : 'The recap catalog entry was found, but it did not return any stream sources.',
+      configPath
+    };
+  } catch (error) {
+    if (error && error.code === 'RATE_LIMITED') {
+      return { ok: false, reason: 'RATE_LIMITED', message: error.message, retryAt: error.retryAt };
+    }
+    return resolverErrorResult(error, configPath, 'Could not contact the Sports Streams Premium Recaps catalog.');
+  }
+}
+
+
 // Process-wide game resolution cache. All visitors on this server instance
 // share completed results and in-flight promises for the same matchup.
 const crypto = require('node:crypto');
@@ -1979,6 +2130,7 @@ function clearResolverCache() {
 module.exports = {
   ensureStreamConfig,
   resolveStream,
+  resolveGameRecap,
   listAddonCatalogs,
   getAddonCatalogItems,
   resolveAddonCatalogItem,
