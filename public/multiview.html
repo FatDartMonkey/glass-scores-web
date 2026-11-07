@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11151d">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self'; style-src 'self'; media-src 'self' https: blob:; connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
+  <title>Scores & Streams · MultiView</title>
+  <link rel="stylesheet" href="/multiview.css?v=multiview-20261107-1">
+</head>
+<body>
+  <header class="mv-header">
+    <div class="mv-brand">
+      <a class="mv-back" href="/" aria-label="Back to Scores">&lsaquo;</a>
+      <div><strong>SCORES &amp; STREAMS</strong><span>MultiView</span></div>
+    </div>
+    <div class="mv-header-actions">
+      <div class="mv-layout-switch" role="group" aria-label="MultiView layout">
+        <button type="button" data-layout="2" class="is-active" aria-pressed="true">2 VIEW</button>
+        <button type="button" data-layout="4" aria-pressed="false">4 VIEW</button>
+      </div>
+      <button type="button" id="addGameBtn" class="mv-primary">＋ ADD GAME</button>
+    </div>
+  </header>
+
+  <main class="mv-main">
+    <section class="mv-toolbar">
+      <div>
+        <h1>Watch multiple games</h1>
+        <p id="mvSummary">Choose games from your loaded schedules. Each stream has independent playback and source selection.</p>
+      </div>
+      <div class="mv-audio-note"><span class="mv-audio-dot"></span> One audio feed at a time</div>
+    </section>
+
+    <section id="playerGrid" class="mv-grid" data-layout="2" aria-label="MultiView players"></section>
+
+    <section class="mv-footer">
+      <span id="mvGlobalStatus" role="status" aria-live="polite">Choose a game to begin.</span>
+      <button type="button" id="stopAllBtn" class="mv-quiet">STOP ALL</button>
+    </section>
+  </main>
+
+  <div id="gamePicker" class="mv-picker-backdrop" hidden>
+    <aside class="mv-picker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+      <div class="mv-picker-header">
+        <div><span class="mv-eyebrow">MULTIVIEW</span><h2 id="pickerTitle">Add a game</h2></div>
+        <button type="button" id="closePickerBtn" class="mv-close" aria-label="Close game picker">×</button>
+      </div>
+      <label class="mv-search">
+        <span aria-hidden="true">⌕</span>
+        <input id="gameSearch" type="search" placeholder="Search teams, leagues, or matchups" autocomplete="off">
+      </label>
+      <div class="mv-picker-meta"><span id="gameCount">0 games available</span><span>LIVE GAMES FIRST</span></div>
+      <div id="gameList" class="mv-game-list"></div>
+      <p class="mv-picker-foot">Only games already loaded in Scores &amp; Streams are listed. Return to Scores, open the leagues you want, then reopen MultiView to refresh this list.</p>
+    </aside>
+  </div>
+
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/web-api.js?v=premium-recaps-20261107-1"></script>
+  <script src="/multiview.js?v=multiview-20261107-1"></script>
+</body>
+</html>
