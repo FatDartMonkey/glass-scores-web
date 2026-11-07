@@ -1047,23 +1047,31 @@ function validateDirectMediaUrl(value) {
 }
 
 function inferDirectStreamType(item, url, mimeType) {
-  const hint = [
+  const hints = [
     item && item.type,
+    item && item.streamType,
     item && item.mimeType,
     item && item.mime,
+    item && item.contentType,
     item && item.format,
-    item && item.container
-  ].filter(Boolean).join(' ').toLowerCase();
-
+    item && item.container,
+    item && item.source,
+    item && item.sourceLabel,
+    item && item.channelName,
+    item && item.channel,
+    item && item.name,
+    item && item.title
+  ];
+  const hint = hints.filter(Boolean).join(' ').toLowerCase();
   const pathname = url.pathname.toLowerCase();
 
   if (
-    /\.m3u8$/i.test(pathname) ||
+    /\.m3u8(?:$|[?#])/i.test(url.href) ||
     /mpegurl|application\/x-mpegurl|\bhls\b/i.test(hint)
   ) return 'hls';
 
   if (
-    /\.mpd$/i.test(pathname) ||
+    /\.mpd(?:$|[?#])/i.test(url.href) ||
     /dash|dash\+xml/i.test(hint)
   ) return 'dash';
 
@@ -1071,6 +1079,10 @@ function inferDirectStreamType(item, url, mimeType) {
     /\.(mp4|m4v|mov|webm|ogv|ogg)$/i.test(pathname) ||
     /^video\/(mp4|webm|ogg)/i.test(mimeType || '')
   ) return 'file';
+
+  // Highfly Premium's CDN backup can be returned as an opaque CDN endpoint
+  // without an .m3u8 suffix or a MIME type. It is an HLS source, not a web page.
+  if (/\bcdn\b/i.test(hint) && /premium/i.test(hint)) return 'hls';
 
   return 'auto';
 }
@@ -1152,9 +1164,15 @@ function hlsSourcesFrom(streamPayload) {
       item.title,
       item.description,
       item.label,
+      item.source,
+      item.sourceLabel,
       item.error,
       item.message
     ].filter(Boolean).join(' ');
+
+    // Highfly can return this informational row alongside real streams.
+    // It is a player recommendation, not a playable source URL.
+    if (/\btip\b.*\bexternal player\b|\buse an external player\b/i.test(providerLabel)) continue;
 
     // Some addons put a rate-limit response into the stream list as if it
     // were a playable source. Convert that placeholder into a real cooldown.
@@ -1162,7 +1180,7 @@ function hlsSourcesFrom(streamPayload) {
       throw activateRateLimit(null);
     }
 
-const candidateUrl =
+    const candidateUrl =
       item.url ||
       item.hlsUrl ||
       item.streamUrl ||
@@ -1175,21 +1193,32 @@ const candidateUrl =
       const url = parsedUrl.toString();
 
       const mimeCandidate = String(
-        item.mimeType || item.mime || ''
+        item.mimeType || item.mime || item.contentType || item.content_type || ''
       ).trim().toLowerCase();
 
       const mimeType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mimeCandidate)
         ? mimeCandidate
         : '';
 
-      const type = inferDirectStreamType(item, parsedUrl, mimeType);
+      const premium = isPremiumStream(item);
+      const inferredType = inferDirectStreamType(item, parsedUrl, mimeType);
+      const type = premium && inferredType === 'auto' &&
+        /\bcdn\b/i.test(providerLabel)
+        ? 'hls'
+        : inferredType;
 
-      const name = String(
+      const rawName = String(
         item.name ||
         item.title ||
         item.description ||
+        item.sourceLabel ||
+        item.source ||
         `Stream ${accepted.length + 1}`
       ).slice(0, 140);
+      const channelName = String(item.channelName || item.channel || '').trim();
+      const name = premium && /\bcdn\b/i.test(providerLabel)
+        ? ('Premium CDN' + (channelName ? ' · ' + channelName : ''))
+        : (premium && !/premium/i.test(rawName) ? rawName + ' (Premium)' : rawName);
 
       const requestHeaders = sourceHeaders(item);
       accepted.push({
@@ -1197,9 +1226,13 @@ const candidateUrl =
         type,
         mimeType,
         name,
-        resolution: inferStreamResolution(item, name, url),
+        resolution: inferStreamResolution(item, rawName + ' ' + providerLabel, url),
+        quality: String(item.quality || item.videoQuality || item.video_resolution || ''),
+        width: Number(item.width) || undefined,
+        height: Number(item.height || item.videoHeight) || undefined,
+        bitrateKbps: Number(item.bitrateKbps || item.bitrate) || undefined,
         description: String(item.description || item.title || '').slice(0, 240),
-        premium: isPremiumStream(item),
+        premium,
         headers: requestHeaders.player,
         relayHeaders: requestHeaders.relay
       });
