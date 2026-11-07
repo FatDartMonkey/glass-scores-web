@@ -305,6 +305,13 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  if (url.pathname === '/api/cast/config' && req.method === 'GET') {
+    const appId = String(process.env.CAST_RECEIVER_APP_ID || '').trim().toUpperCase();
+    const valid = /^[A-F0-9]{8}$/.test(appId);
+    json(res, 200, { ok: true, enabled: valid, appId: valid ? appId : '' });
+    return true;
+  }
+
   if (url.pathname === '/api/cast/session' && req.method === 'POST') {
     const body = await readJson(req);
     castRelay.createSession(req, res, body);
