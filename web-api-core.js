@@ -2093,6 +2093,51 @@ async function loadCbbPollRankings(force = false) {
 
   return cbbPollRankingsCache.promise;
 }
+// College football's standings rank is a conference position, not a national poll rank.
+// Load ESPN's separate poll feed and prefer the CFP committee list when available.
+const cfbPollRankingsCache = { value: null, expiresAt: 0, promise: null };
+
+async function loadCfbPollRankings(force = false) {
+  const now = Date.now();
+  if (!force && cfbPollRankingsCache.value && cfbPollRankingsCache.expiresAt > now) {
+    return cfbPollRankingsCache.value;
+  }
+  if (cfbPollRankingsCache.promise) return cfbPollRankingsCache.promise;
+
+  cfbPollRankingsCache.promise = (async () => {
+    const url = 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings?_t=' + Date.now();
+    const json = await fetchJson(url);
+    const polls = Array.isArray(json && json.rankings) ? json.rankings.slice() : [];
+    const pollLabel = (poll) => [poll && poll.type, poll && poll.name, poll && poll.shortName]
+      .filter(Boolean).join(' ').toLowerCase();
+    const priority = (poll) => {
+      const label = pollLabel(poll);
+      if (/\b(?:cfp|college football playoff|playoff committee)\b/.test(label)) return 0;
+      if (label.includes('ap top 25') || label.includes('ap poll') || label.trim() === 'ap') return 1;
+      if (label.includes('coaches')) return 2;
+      return 3;
+    };
+    polls.sort((a, b) => priority(a) - priority(b));
+
+    const ranks = new Map();
+    for (const poll of polls) {
+      for (const entry of Array.isArray(poll && poll.ranks) ? poll.ranks : []) {
+        const id = String(entry && entry.team && entry.team.id || '');
+        const rank = Number(entry && (entry.current ?? entry.rank));
+        if (!id || !Number.isFinite(rank) || rank < 1 || rank > 25 || ranks.has(id)) continue;
+        ranks.set(id, rank);
+      }
+    }
+
+    cfbPollRankingsCache.value = ranks;
+    cfbPollRankingsCache.expiresAt = Date.now() + 5 * 60 * 1000;
+    return ranks;
+  })().finally(() => {
+    cfbPollRankingsCache.promise = null;
+  });
+
+  return cfbPollRankingsCache.promise;
+}
 
 function normalizeUfcRankings(json) {
   const groups = [];
@@ -2417,18 +2462,23 @@ async function loadStandings(league, force = false, competitionId) {
   }
 
   const url = `${config.standings}?_t=${Date.now()}`;
-  const [json, cbbPollRanks] = await Promise.all([
+  const [json, cbbPollRanks, cfbPollRanks] = await Promise.all([
     fetchJson(url),
     league === 'CBB' ? loadCbbPollRankings(force).catch((error) => {
       console.warn('[scores] ESPN CBB poll rankings unavailable:', error);
       return new Map();
+    }) : Promise.resolve(new Map()),
+    league === 'CFB' ? loadCfbPollRankings(force).catch((error) => {
+      console.warn('[scores] ESPN CFB poll rankings unavailable:', error);
+      return new Map();
     }) : Promise.resolve(new Map())
   ]);
   const value = normalizeStandings(json, league);
-  if (league === 'CBB' && cbbPollRanks.size) {
+  const nationalRanks = league === 'CFB' ? cfbPollRanks : cbbPollRanks;
+  if ((league === 'CBB' || league === 'CFB') && nationalRanks.size) {
     for (const group of value.groups || []) {
       for (const row of group.rows || []) {
-        row.nationalRank = cbbPollRanks.get(String(row.id || '')) || null;
+        row.nationalRank = nationalRanks.get(String(row.id || '')) || null;
       }
     }
   }
