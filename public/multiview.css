@@ -396,5 +396,5 @@ body.mv-fullscreen .mv-tile.is-maximized {
 
 /* Google Cast control for the individual and complete MultiView grid. */
 .mv-cast-all{min-height:40px;padding:0 14px;border:1px solid rgba(95,160,255,.5);border-radius:11px;background:#203752;color:#dcecff;font-size:11px;font-weight:900;letter-spacing:.045em}
-.mv-cast-all:hover{background:#2b4b70}.mv-cast-all:disabled{opacity:.45;cursor:not-allowed}.mv-cast-all[hidden]{display:none!important}
+.mv-cast-all:hover{background:#2b4b70}.mv-cast-disconnect{min-height:40px;padding:0 12px;border:1px solid rgba(255,255,255,.16);border-radius:11px;background:#292f3a;color:#d8e0eb;font-size:10px;font-weight:900}.mv-cast-disconnect[hidden]{display:none!important}.mv-cast-all:disabled{opacity:.45;cursor:not-allowed}.mv-cast-all[hidden]{display:none!important}
 @media(max-width:760px){.mv-header-actions{flex-wrap:wrap}.mv-cast-all{flex:1 1 auto}}
