@@ -34,8 +34,9 @@
           String(item && item.league || '').toUpperCase() + ':' + String(item && item.id || '') !== identity
         );
         next.unshift(game);
-        localStorage.setItem(key, JSON.stringify(next.slice(0, 240)));
+        games.splice(0, games.length, ...next);
       }
+      localStorage.setItem(key, JSON.stringify(games.slice(0, 240)));
     } catch (error) {
       console.warn('[stream-player] Could not prepare the MultiView schedule:', error);
     }
