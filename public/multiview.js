@@ -174,14 +174,14 @@
     const source = slot && slot.streams[slot.currentSourceIndex];
     if (!slot || slot.destroyed || !source || !source.url) throw new Error('Choose a stream source before casting.');
     if (!source.castSourceId) throw new Error('This source is not registered for secure casting. Reopen the game and try again.');
-    const response = await fetch('/api/cast/session', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({sourceId:source.castSourceId,mode:'multiview'}) });
-    const result = await response.json();
-    if (!response.ok || !result || !result.ok || !result.relayUrl) throw new Error(result && result.error || 'The secure Cast relay could not prepare this source.');
     const type=String(source.type||'').toLowerCase(), url=String(source.url);
     const isHls=type==='hls'||/\\.m3u8(?:$|[?#])/i.test(url), isDash=type==='dash'||/\\.mpd(?:$|[?#])/i.test(url);
     if(isDash) throw new Error('This DASH source cannot be cast yet. Choose an HLS or MP4 source.');
     const mimeType=isHls?'application/x-mpegURL':(source.mimeType||(type==='file'?'video/mp4':''));
     if(!mimeType) throw new Error('The stream format is not supported for casting.');
+    const response = await fetch('/api/cast/session', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({sourceId:source.castSourceId,mode:'multiview'}) });
+    const result = await response.json();
+    if (!response.ok || !result || !result.ok || !result.relayUrl) throw new Error(result && result.error || 'The secure Cast relay could not prepare this source.');
     return {url:result.relayUrl,mimeType,title:matchup(slot.game),subtitle:source.name||'Scores & Streams',streamType:String(slot.game.state||'').toLowerCase()==='in'?'LIVE':'BUFFERED'};
   }
   async function sendCastPayload(payload) {
