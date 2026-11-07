@@ -3053,7 +3053,17 @@ async function loadJolpicaSchedule(year, forceRefresh = false) {
     const { root } = await fetchJolpica('races.json', year, { limit: 100 });
     const races = root.RaceTable && Array.isArray(root.RaceTable.Races) ? root.RaceTable.Races : [];
     if (!races.length) throw new Error('Jolpica returned no race calendar for ' + year + '.');
-    return races.map(jolpicaRace);
+    return races.map((race) => {
+      const normalized = jolpicaRace(race);
+      normalized.sessions = (normalized.sessions || []).map((session) => ({
+        ...session,
+        sessionKey: '',
+        sessionId: '',
+        year: Number(year),
+        providerSessionType: session.type
+      }));
+      return normalized;
+    });
   }, forceRefresh);
 }
 
@@ -3150,9 +3160,15 @@ async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
       const countryCircuitMatch = raceCountry && meetingCountry &&
         raceCountry === meetingCountry && raceCircuit && meetingCircuit &&
         (raceCircuit.includes(meetingCircuit) || meetingCircuit.includes(raceCircuit));
-      const dateMatch = race.startDate && meeting.startDate &&
-        String(race.startDate).slice(0, 10) === String(meeting.startDate).slice(0, 10);
-      return nameMatch || countryCircuitMatch || dateMatch;
+      const raceStartDay = String(race.startDate || '').slice(0, 10);
+      const meetingStartDay = String(meeting.startDate || '').slice(0, 10);
+      const dateMatch = raceStartDay && meetingStartDay && raceStartDay === meetingStartDay;
+      const dayDiff = raceStartDay && meetingStartDay
+        ? Math.abs(Date.parse(raceStartDay + 'T12:00:00Z') - Date.parse(meetingStartDay + 'T12:00:00Z'))
+        : Infinity;
+      const nearDateMatch = dayDiff <= 2 * 86400000 &&
+        raceCountry && meetingCountry && raceCountry === meetingCountry;
+      return nameMatch || countryCircuitMatch || dateMatch || nearDateMatch;
     });
     if (!open) return race;
     const sessions = open.sessions && open.sessions.length ? open.sessions : race.sessions;
