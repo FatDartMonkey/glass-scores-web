@@ -2054,6 +2054,18 @@
     return false;
   }
 
+  function isRecentRecapGame(game) {
+    if (!game || !isGameActuallyFinished(game)) return false;
+    const day = String(game.date || game.startTime || game.startDate || '').slice(0, 10);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) return false;
+    const played = new Date(day + 'T00:00:00');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (Number.isNaN(played.getTime())) return false;
+    const ageDays = Math.floor((today.getTime() - played.getTime()) / 86400000);
+    return ageDays >= 0 && ageDays <= 3;
+  }
+
   function isGameActuallyFinished(game) {
     if (!game) return false;
 
@@ -2297,9 +2309,11 @@
       event.stopPropagation();
       await openWatchForGame(game);
     };
-    const watchEligible = game.league === 'UFC'
+    const recapEligible = isRecentRecapGame(game);
+    const watchEligible = recapEligible || (game.league === 'UFC'
       ? game.state !== 'post'
-      : (game.state === 'in' || gameHasPlayByPlay(game));
+      : (game.state === 'in' || gameHasPlayByPlay(game)));
+    view.watchBtn.textContent = recapEligible ? 'RECAP' : 'WATCH';
 
     // Do not probe the streaming provider for every live card during each
     // score refresh. Resolve sources only after the user clicks WATCH.
@@ -2307,10 +2321,12 @@
     view.watchBtn.disabled = !watchEligible;
     applyGameWatchAvailability(view.watchBtn, game);
     view.watchBtn.setAttribute('aria-disabled', String(!watchEligible));
+    view.watchBtn.title = recapEligible
+      ? 'Watch this completed game recap'
+      : (watchEligible ? 'Watch this game live' : 'No watch option is available for this game');
     if (!watchEligible) {
       view.watchBtn.classList.remove('stream-available');
       view.watchBtn.classList.add('stream-unavailable');
-      view.watchBtn.title = 'Live streams are not available for this game';
     }
     const pinnedKey = String(state.settings.pinnedGameKey || '');
     const isPinnedGame = !!pinnedKey && gameSettingsKey(game) === pinnedKey;
@@ -3690,28 +3706,42 @@
 
     if (!isCatalogTest) clearLiveCatalogEvents();
 
+    const isRecap = isGameActuallyFinished(game);
     setWatchStatus(
       isCatalogTest
         ? 'Scanning the provider live catalog and checking every event…'
-        : 'Checking Sports Streams for this matchup…',
-      isCatalogTest ? 'Sports Streams · Live Catalog Test' : 'Sports Streams · Connecting'
+        : isRecap
+          ? 'Searching the Premium Recaps catalog for this completed game…'
+          : 'Checking Sports Streams for this matchup…',
+      isCatalogTest
+        ? 'Sports Streams · Live Catalog Test'
+        : isRecap
+          ? 'Sports Streams Premium · Recap lookup'
+          : 'Sports Streams · Connecting'
     );
 
-    if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') {
-      setWatchStatus('The Sports Streams resolver is unavailable. Restart the app after installing this update.');
+    const resolver = isRecap
+      ? window.widget && window.widget.resolveGameRecap
+      : window.widget && window.widget.resolveLiveStream;
+    if (typeof resolver !== 'function') {
+      setWatchStatus(
+        isRecap
+          ? 'The Premium Recaps resolver is unavailable. Refresh the app after the update deploys.'
+          : 'The Sports Streams resolver is unavailable. Restart the app after installing this update.'
+      );
       return;
     }
 
     let result;
 
     try {
-      result = await window.widget.resolveLiveStream({
+      result = await resolver({
         id: String(game.id || ''),
         testCatalog: isCatalogTest,
         league: game.league,
         name: game.name || game.eventName || '',
         date: game.date || null,
-        state: game.state,
+        state: isRecap ? 'post' : game.state,
         away: {
           abbr: game.away?.abbr,
           name: game.away?.name,
@@ -3754,7 +3784,9 @@
 
     if (!result || !result.ok || !Array.isArray(result.streams) || !result.streams.length) {
       let message = (result && result.message) ||
-        'Sports Streams has no compatible HLS source for this game.';
+        (isRecap
+          ? 'Sports Streams Premium has no recap source for this game.'
+          : 'Sports Streams has no compatible stream source for this game.');
 
       if (result && result.configPath &&
           ['ADDON_REQUEST_FAILED', 'CATALOG_MISSING', 'ADDON_UNSUPPORTED'].includes(result.reason)) {
@@ -3767,8 +3799,11 @@
           'Sports Streams · Rate limited'
         );
       } else {
-        setGameWatchAvailability(game, false);
-        setWatchStatus(message, 'Sports Streams · No source');
+        if (!isRecap) setGameWatchAvailability(game, false);
+        setWatchStatus(
+          message,
+          isRecap ? 'Sports Streams Premium · Recap unavailable' : 'Sports Streams · No source'
+        );
       }
       return;
     }
@@ -3787,8 +3822,10 @@
     if (els.watchPlayBtn) els.watchPlayBtn.disabled = false;
 
     setWatchStatus(
-      'Press Play to open the selected source, or choose another source.',
-      'Sports Streams · Ready'
+      isRecap
+        ? 'Premium recap ready. Press Play to watch the completed game, or choose another source.'
+        : 'Press Play to open the selected source, or choose another source.',
+      isRecap ? 'Sports Streams Premium · Recap ready' : 'Sports Streams · Ready'
     );
   }
 async function openWatchPlayerWindow() {
@@ -3808,9 +3845,10 @@ async function openWatchPlayerWindow() {
       ? selected : 0;
     const game = state.activeGame;
     const selectedSourceForTitle = watchResolvedStreams[selectedIndex];
+    const recapMode = isGameActuallyFinished(game);
     const gameTitle = game.testCatalog === true
       ? (watchSelectedEventTitle || selectedSourceForTitle?.eventTitle || 'Sports Streams Live Catalog Test')
-      : `${game.away?.abbr || game.away?.name || 'Away'} vs ${game.home?.abbr || game.home?.name || 'Home'} · ${game.league || ''}`;
+      : `${game.away?.abbr || game.away?.name || 'Away'} vs ${game.home?.abbr || game.home?.name || 'Home'} · ${game.league || ''}${recapMode ? ' · Recap' : ''}`;
     if (els.watchPlayBtn) els.watchPlayBtn.disabled = true;
     try {
       const result = await window.widget.openStreamWindow({
@@ -4370,6 +4408,8 @@ async function openWatchPlayerWindow() {
     if (window.scoresAnalytics) window.scoresAnalytics.track('game_open', { sport: String(game && game.league || 'unknown').toLowerCase() });
     stopWatchPlayback();
     state.activeGame = game;
+    const watchTab = els.detailTabs.find((btn) => btn.dataset.view === 'watch');
+    if (watchTab) watchTab.textContent = isGameActuallyFinished(game) ? 'Watch Recap' : 'Watch Live';
     setDetailView('box');
     configureSoccerMatchTabs(game);
     els.statsDrawer.classList.toggle('fighter-game', game.league === 'UFC');
@@ -10705,10 +10745,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       open.type = 'button';
       open.onclick = () => openStatsDrawer(game);
       actions.append(open);
-      const watch = el('button', 'featured-watch', 'WATCH LIVE');
+      const recapEligible = isRecentRecapGame(game);
+      const watch = el('button', 'featured-watch', recapEligible ? 'WATCH RECAP' : 'WATCH LIVE');
       watch.type = 'button';
       watch.dataset.gameKey = gameSettingsKey(game);
-      watch.disabled = !live && !gameHasPlayByPlay(game);
+      watch.disabled = !live && !gameHasPlayByPlay(game) && !recapEligible;
       watch.onclick = () => openWatchForGame(game);
       actions.append(watch);
       els.featuredGame.append(heading, raceInfo, actions);
@@ -10755,8 +10796,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const actions = el('div', 'featured-actions');
     const open = el('button', 'featured-open', game.league === 'UFC' ? 'Open Fight' : 'Open Match'); open.type = 'button'; open.onclick = () => openStatsDrawer(game);
     actions.append(open);
-    if ((game.league === 'UFC' && game.state !== 'post') || (game.league !== 'UFC' && game.state === 'in')) {
-      const watch = el('button', 'featured-watch', 'WATCH LIVE');
+    if ((game.league === 'UFC' && game.state !== 'post') ||
+        (game.league !== 'UFC' && game.state === 'in') ||
+        isRecentRecapGame(game)) {
+      const recapEligible = isRecentRecapGame(game);
+      const watch = el('button', 'featured-watch', recapEligible ? 'WATCH RECAP' : 'WATCH LIVE');
       watch.type = 'button';
       applyGameWatchAvailability(watch, game);
       watch.disabled = false;
