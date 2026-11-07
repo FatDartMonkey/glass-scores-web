@@ -9064,7 +9064,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!item || typeof item !== 'object') return false;
     const raw = item.raw && typeof item.raw === 'object' ? item.raw : {};
     const title = String(item.title || item.name || raw.name || raw.title || '');
-    return /sky\\s*sports?\\s*f1|skyf1/i.test(title) &&
+    return /sky\s*sports?\s*f1|skyf1/i.test(title) &&
       !/grand prix|qualifying|practice|sprint|race weekend/i.test(title);
   }
 
@@ -9074,9 +9074,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       item && item.title, item && item.description,
       raw.name, raw.title, raw.description, raw.quality
     ].filter(Boolean).join(' ').toLowerCase();
-    if (/\\b4k\\b|\\buhd\\b|2160p?|3840\\s*[x×]/i.test(text)) return { label: '4K', resolution: '2160p' };
-    if (/\\bfhd\\b|\\b1080p?\\b|1920\\s*[x×]/i.test(text)) return { label: 'FHD', resolution: '1080p' };
-    if (/\\b720p?\\b/i.test(text)) return { label: 'HD', resolution: '720p' };
+    if (/\b4k\b|\buhd\b|2160p?|3840\s*[x×]/i.test(text)) return { label: '4K', resolution: '2160p' };
+    if (/\bfhd\b|\b1080p?\b|1920\s*[x×]/i.test(text)) return { label: 'FHD', resolution: '1080p' };
+    if (/\b720p?\b/i.test(text)) return { label: 'HD', resolution: '720p' };
     return { label: 'Sky Sports F1', resolution: '' };
   }
 
@@ -9089,8 +9089,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       ...(Array.isArray(item.genres) ? item.genres : []),
       ...(Array.isArray(raw.genres) ? raw.genres : [])
     ].filter(Boolean).join(' ').toLowerCase();
-    if (/\\b(motogp|nascar|indycar|wec|imsa|formula e|formula 2|formula 3|rally)\\b/.test(text)) return false;
-    return /formula\\s*1|\\bf1\\b|grand prix|qualifying|practice|sprint/.test(text);
+    if (/\b(motogp|nascar|indycar|wec|imsa|formula e|formula 2|formula 3|rally)\b/.test(text)) return false;
+    return /formula\s*1|\bf1\b|grand prix|qualifying|practice|sprint/.test(text);
   }
 
   function renderStreamHub() {
@@ -9301,8 +9301,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         item.sourceMessage = String(error && error.message || error || 'Could not load stream sources.');
       }
 
-      const isF1EventCard = state.streamsHub.categoryKey === 'motorsports' &&
-        isFormulaOneLiveEvent(item);
+      const activeStreamCategory = streamHubCategory();
+      const isMotorsportsStreamView = !!activeStreamCategory &&
+        (activeStreamCategory.key === 'motorsports' || activeStreamCategory.key === 'all-sports');
+      const isF1EventCard = isMotorsportsStreamView && isFormulaOneLiveEvent(item);
       if (isF1EventCard && Array.isArray(state.streamsHub.f1ChannelItems)) {
         const seenUrls = new Set(item.streams.map((stream) => String(stream && stream.url || '')).filter(Boolean));
         let mergedChannelCount = 0;
