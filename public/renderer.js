@@ -2057,7 +2057,7 @@
   function isRecentRecapGame(game) {
     if (!game || !isGameActuallyFinished(game)) return false;
     const day = String(game.date || game.startTime || game.startDate || '').slice(0, 10);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) return false;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
     const played = new Date(day + 'T00:00:00');
     const today = new Date();
     today.setHours(0, 0, 0, 0);
