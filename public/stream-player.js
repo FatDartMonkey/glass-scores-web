@@ -41,16 +41,31 @@
       console.warn('[stream-player] Could not prepare the MultiView schedule:', error);
     }
 
-    const popup = window.open('/multiview.html', 'scores-and-streams-multiview',
-      'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
-    if (popup) {
-      try { popup.focus(); } catch (_) {}
-    } else {
-      showStatus('Your browser blocked the MultiView window. Allow pop-ups for Scores and Streams, then try again.');
+    const overlay = document.getElementById('playerMultiViewOverlay');
+    const frame = document.getElementById('playerMultiViewFrame');
+    if (!overlay || !frame) {
+      showStatus('MultiView could not be loaded inside the player. Please refresh the app.');
+      return;
     }
+    overlay.hidden = false;
+    frame.src = '/multiview.html?v=in-app-20261107-1';
+  }
+
+  function closeMultiViewFromPlayer() {
+    const overlay = document.getElementById('playerMultiViewOverlay');
+    const frame = document.getElementById('playerMultiViewFrame');
+    if (overlay) overlay.hidden = true;
+    if (frame) frame.src = 'about:blank';
   }
 
   multiViewButtons.forEach((button) => button.addEventListener('click', openMultiViewFromPlayer));
+  const closePlayerMultiView = document.getElementById('closePlayerMultiView');
+  if (closePlayerMultiView) closePlayerMultiView.addEventListener('click', closeMultiViewFromPlayer);
+  window.addEventListener('message', (event) => {
+    if (event.origin === location.origin && event.data && event.data.type === 'scores-multiview-close') {
+      closeMultiViewFromPlayer();
+    }
+  });
   if (window.scoresAnalytics) window.scoresAnalytics.track('stream_player_open', { view: 'stream-player' });
   video.addEventListener('playing', () => {
     if (analyticsPlaybackSent) return;
