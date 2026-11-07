@@ -386,3 +386,10 @@ body.mv-fullscreen .mv-remote-btn { height: 25px; min-height: 25px; }
     font-size: 8px;
   }
 }
+
+body.mv-fullscreen .mv-tile.is-maximized {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 8 !important;
+  border: 0 !important;
+}
