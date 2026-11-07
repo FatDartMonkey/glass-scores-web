@@ -3069,7 +3069,7 @@ async function loadJolpicaSchedule(year, forceRefresh = false) {
 
 async function loadJolpicaSeasonEntryLineups(year, forceRefresh = false) {
   return cachedF1Provider('jolpica:' + year + ':lineups', F1_CACHE_TTLS.schedule, async () => {
-    const { root } = await fetchJolpica('races.json', year, { limit: 100, results: 1 });
+    const { root } = await fetchJolpica('races.json', year, { limit: 100 });
     const races = root.RaceTable && Array.isArray(root.RaceTable.Races) ? root.RaceTable.Races : [];
     const byConstructor = new Map();
     for (const race of races) {
