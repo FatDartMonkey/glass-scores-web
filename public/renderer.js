@@ -10812,6 +10812,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       applyGameWatchAvailability(watch, game);
       watch.disabled = false;
       watch.setAttribute('aria-disabled', 'false');
+      watch.title = recapEligible ? 'Watch this completed game recap' : 'Watch this game live';
       watch.onclick = () => openWatchForGame(game);
       actions.append(watch);
     }
