@@ -25,7 +25,8 @@
     const key = 'scores-and-streams-multiview-games-v1';
     try {
       const saved = JSON.parse(localStorage.getItem(key) || '[]');
-      const games = Array.isArray(saved) ? saved : [];
+      const supplied = currentPlayerPayload && currentPlayerPayload.multiViewGames;
+      const games = Array.isArray(supplied) && supplied.length ? supplied : (Array.isArray(saved) ? saved : []);
       const game = currentPlayerPayload && currentPlayerPayload.multiViewGame;
       if (game && game.id && game.league && game.away && game.home) {
         const identity = String(game.league).toUpperCase() + ':' + String(game.id);
