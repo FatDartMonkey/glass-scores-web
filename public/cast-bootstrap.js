@@ -1,6 +1,6 @@
 'use strict';
 
-// Scores & Streams app-owned Custom Receiver; the sender fetches its registered app ID from /api/cast/config.
+// Google Cast Default Media Receiver; no developer registration is required.
 window.__scoresCastAvailable = false;
 window.__onGCastApiAvailable = function(isAvailable) {
   window.__scoresCastAvailable = !!isAvailable;
