@@ -108,6 +108,10 @@
     streamCatalogGrid: document.getElementById('streamCatalogGrid'),
     streamCatalogMore: document.getElementById('streamCatalogMore'),
     streamCatalogMoreBtn: document.getElementById('streamCatalogMoreBtn'),
+    nflRedZonePanel: document.getElementById('nflRedZonePanel'),
+    nflRedZoneStatus: document.getElementById('nflRedZoneStatus'),
+    nflRedZoneSources: document.getElementById('nflRedZoneSources'),
+    nflRedZoneRefreshBtn: document.getElementById('nflRedZoneRefreshBtn'),
     standingsContent: document.getElementById('standingsContent'),
     playoffContent: document.getElementById('playoffContent'),
     standingsTitle: document.getElementById('standingsTitle'),
@@ -280,6 +284,14 @@
       favoriteSports: [],
       favoriteSetupComplete: false
     }
+  };
+
+  const nflRedZoneState = {
+    loading: false,
+    loadedAt: 0,
+    promise: null,
+    message: 'Checking your Sports Streams addon for NFL RedZone…',
+    entries: []
   };
 
   const cards = new Map();
@@ -3054,7 +3066,267 @@
     card.append(top, title, description, actions);
     return card;
   }
+  function isNflRedZoneEntry(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    const raw = entry.raw && typeof entry.raw === 'object' ? entry.raw : {};
+    const values = [
+      entry.title, entry.name, entry.description, entry.sport,
+      entry.sportLabel, entry.catalogName, entry.status,
+      raw.id, raw.name, raw.title, raw.description, raw.sport,
+      raw.sportName, raw.league, raw.category, raw.channel,
+      raw.channelName, raw.channelType, raw.type
+    ].filter(Boolean).join(' ').toLowerCase();
+    return /red\\s*zone|redzone/.test(values);
+  }
+
+  function renderNflRedZonePanel() {
+    if (!els.nflRedZonePanel) return;
+    const visible = state.homeView === 'scores' && state.tab === 'NFL';
+    els.nflRedZonePanel.hidden = !visible;
+    if (!visible) return;
+
+    const cache = nflRedZoneState;
+    if (els.nflRedZoneStatus) {
+      els.nflRedZoneStatus.textContent = cache.loading
+        ? 'Searching your American Football and live-channel catalogs for NFL RedZone…'
+        : cache.message;
+    }
+    if (els.nflRedZoneRefreshBtn) els.nflRedZoneRefreshBtn.disabled = cache.loading;
+    if (!els.nflRedZoneSources) return;
+    els.nflRedZoneSources.replaceChildren();
+
+    if (cache.loading && !cache.entries.length) return;
+    if (!cache.entries.length) {
+      els.nflRedZoneSources.append(
+        el('div', 'nfl-redzone-status', cache.loadedAt
+          ? 'RedZone was not found in the available addon catalogs. Check that your Premium addon includes the NFL RedZone channel.'
+          : 'RedZone will appear here when it is found in your configured addon.')
+      );
+      return;
+    }
+
+    for (const entry of cache.entries) {
+      const row = el('div', 'nfl-redzone-entry');
+      const copy = el('div', 'nfl-redzone-entry-copy');
+      copy.append(
+        el('strong', '', 'NFL RedZone'),
+        el('small', '', entry.catalogName || 'Sports Streams · American Football')
+      );
+      row.append(copy);
+
+      if (entry.sourcesLoading) {
+        const loading = el('span', 'nfl-redzone-status', 'Checking stream sources…');
+        row.append(loading);
+      } else if (!entry.sourcesLoaded) {
+        const find = el('button', 'nfl-redzone-find', 'FIND STREAMS');
+        find.type = 'button';
+        find.addEventListener('click', () => void loadNflRedZoneSources(entry));
+        row.append(find);
+      } else if (!entry.streams || !entry.streams.length) {
+        const empty = el('span', 'nfl-redzone-status', entry.sourceMessage || 'No playable links returned.');
+        row.append(empty);
+        const retry = el('button', 'nfl-redzone-find', 'RETRY');
+        retry.type = 'button';
+        retry.addEventListener('click', () => {
+          entry.sourcesLoaded = false;
+          void loadNflRedZoneSources(entry);
+        });
+        row.append(retry);
+      } else {
+        const sourceList = el('div', 'nfl-redzone-source-list');
+        entry.streams.forEach((stream, index) => {
+          const button = el('button', 'nfl-redzone-source');
+          button.type = 'button';
+          const quality = stream.resolution && stream.resolution !== 'Unknown'
+            ? stream.resolution
+            : 'Quality unknown';
+          const premium = stream.premium === true ||
+            /premium/i.test((stream.name || '') + ' ' + (stream.description || ''));
+          const details = el('span', 'nfl-redzone-source-copy');
+          details.append(
+            el('strong', '', [quality, stream.name || 'RedZone stream'].join(' · ')),
+            el('small', '', premium ? 'PREMIUM SOURCE' : 'AVAILABLE STREAM')
+          );
+          button.append(details, el('span', 'nfl-redzone-play', 'PLAY ▶'));
+          button.addEventListener('click', () => void openAddonStreamPlayer(entry, index));
+          sourceList.append(button);
+        });
+        row.append(sourceList);
+      }
+      els.nflRedZoneSources.append(row);
+    }
+  }
+
+  async function loadNflRedZoneSources(entry) {
+    if (!entry || entry.sourcesLoading || entry.sourcesLoaded) return;
+    entry.sourcesLoading = true;
+    renderNflRedZonePanel();
+    try {
+      const result = await window.widget.resolveCatalogStreams(
+        entry.catalogId,
+        entry.catalogType,
+        entry.id
+      );
+      entry.streams = result && result.ok && Array.isArray(result.streams)
+        ? result.streams.slice()
+        : [];
+      entry.sourceMessage = result && result.message || 'No compatible NFL RedZone streams were returned.';
+      entry.sourcesLoaded = true;
+      sortStreamsByQualityInPlace(entry.streams);
+      if (entry.streams.length) entry.sourceMessage = '';
+    } catch (error) {
+      entry.streams = [];
+      entry.sourcesLoaded = true;
+      entry.sourceMessage = String(error && error.message || error || 'Could not resolve NFL RedZone streams.');
+    } finally {
+      entry.sourcesLoading = false;
+      renderNflRedZonePanel();
+    }
+  }
+
+  async function loadNflRedZoneCatalog(forceRefresh = false) {
+    const cache = nflRedZoneState;
+    if (!forceRefresh && cache.loadedAt && Date.now() - cache.loadedAt < 5 * 60 * 1000) {
+      renderNflRedZonePanel();
+      return cache.entries;
+    }
+    if (cache.promise) return cache.promise;
+
+    cache.loading = true;
+    cache.message = 'Searching your Sports Streams addon for NFL RedZone…';
+    renderNflRedZonePanel();
+
+    cache.promise = (async () => {
+      try {
+        const result = await window.widget.fetchStreamCatalogs(forceRefresh);
+        if (!result || !result.ok) {
+          throw new Error(result && result.message || 'Could not read the Sports Streams catalog.');
+        }
+
+        const categories = Array.isArray(result.categories) ? result.categories : [];
+        const candidates = [];
+        const seenCatalogs = new Set();
+        const addCatalog = (catalog, priority) => {
+          if (!catalog || !catalog.id) return;
+          const key = String(catalog.type || 'sport') + ':' + String(catalog.id);
+          if (seenCatalogs.has(key)) return;
+          seenCatalogs.add(key);
+          candidates.push({
+            id: String(catalog.id),
+            type: String(catalog.type || 'sport'),
+            name: String(catalog.name || catalog.title || catalog.id),
+            priority: Number(priority) || 0
+          });
+        };
+
+        const football = categories.find((category) =>
+          category && (category.key === 'american-football' ||
+            /american football|nfl/i.test(String(category.label || category.name || '')))
+        );
+        const alwaysOn = categories.find((category) =>
+          category && (category.key === 'always-on' || category.kind === 'always-on')
+        );
+
+        (football && Array.isArray(football.catalogs) ? football.catalogs : [])
+          .forEach((catalog) => addCatalog(catalog, 0));
+        (alwaysOn && Array.isArray(alwaysOn.catalogs) ? alwaysOn.catalogs : [])
+          .forEach((catalog) => addCatalog(catalog, 1));
+        if (result.liveCatalog) addCatalog(result.liveCatalog, 2);
+
+        // Some addons publish RedZone under an all-sports or channel catalog
+        // rather than their American Football category. Include only catalogs
+        // whose own names imply football, NFL, live channels, or TV.
+        const allSports = categories.find((category) => category && category.key === 'all-sports');
+        (allSports && Array.isArray(allSports.catalogs) ? allSports.catalogs : [])
+          .filter((catalog) => /football|nfl|channel|tv|live/i.test(
+            String(catalog && (catalog.name || catalog.id) || '')
+          ))
+          .forEach((catalog) => addCatalog(catalog, 3));
+
+        candidates.sort((a, b) => a.priority - b.priority);
+        const matches = new Map();
+        const scanCatalogs = candidates.slice(0, 10);
+
+        for (const catalog of scanCatalogs) {
+          // Prefer provider-side search so we do not page through entire sports
+          // catalogs just to find one channel listing.
+          let rows = [];
+          try {
+            const response = await window.widget.fetchStreamCatalog(
+              catalog.id, catalog.type, 0, 'RedZone'
+            );
+            if (response && response.ok && Array.isArray(response.items)) rows = response.items;
+          } catch (error) {
+            console.warn('[NFL RedZone] Search failed for ' + catalog.name, error);
+          }
+
+          const addMatches = (items) => {
+            for (const item of items || []) {
+              if (!isNflRedZoneEntry(item)) continue;
+              const key = catalog.id + ':' + String(item.id || '');
+              if (!item.id || matches.has(key)) continue;
+              matches.set(key, {
+                ...item,
+                key,
+                catalogId: catalog.id,
+                catalogType: catalog.type,
+                catalogName: catalog.name,
+                sourcesLoaded: false,
+                sourcesLoading: false,
+                streams: []
+              });
+            }
+          };
+          addMatches(rows);
+
+          // If search is unsupported, scan only the first two pages of the
+          // highest-priority football/channel feeds, sequentially.
+          if (!rows.some(isNflRedZoneEntry) && catalog.priority <= 1) {
+            for (const offset of [0, 20]) {
+              try {
+                const page = await window.widget.fetchStreamCatalog(
+                  catalog.id, catalog.type, offset, ''
+                );
+                const pageRows = page && page.ok && Array.isArray(page.items) ? page.items : [];
+                addMatches(pageRows);
+                if (pageRows.length < 20) break;
+              } catch (_) {
+                break;
+              }
+            }
+          }
+        }
+
+        cache.entries = [...matches.values()].slice(0, 4);
+        cache.loadedAt = Date.now();
+        cache.message = cache.entries.length
+          ? 'NFL RedZone found in your addon. Find streams to load the available feeds.'
+          : 'NFL RedZone was not found in the American Football, Live Now, or 24/7 channel catalogs.';
+      } catch (error) {
+        cache.message = String(error && error.message || error || 'Could not locate NFL RedZone.');
+        cache.entries = [];
+        cache.loadedAt = Date.now();
+      } finally {
+        cache.loading = false;
+        cache.promise = null;
+        renderNflRedZonePanel();
+      }
+      return cache.entries;
+    })();
+    return cache.promise;
+  }
+
   function renderList() {
+    if (els.nflRedZonePanel) {
+      const showRedZone = state.homeView === 'scores' && state.tab === 'NFL';
+      els.nflRedZonePanel.hidden = !showRedZone;
+      if (showRedZone) {
+        renderNflRedZonePanel();
+        if (!nflRedZoneState.loadedAt && !nflRedZoneState.loading) {
+          void loadNflRedZoneCatalog(false);
+        }
+      }
+    }
     // Formula 1 has its own dashboard panel and data pipeline. Never render
     // the last-selected NBA/NFL/Soccer score list underneath that view.
     if (state.homeView === 'motorsports') {
@@ -11845,6 +12117,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     state.streamsHub.search = els.streamCatalogSearch.value || '';
     renderStreamHub();
   });
+  if (els.nflRedZoneRefreshBtn) {
+    els.nflRedZoneRefreshBtn.addEventListener('click', () => {
+      void loadNflRedZoneCatalog(true);
+    });
+  }
   if (els.streamCatalogMoreBtn) els.streamCatalogMoreBtn.addEventListener('click', () => {
     if (state.streamsHub.categoryKey) {
       void loadStreamHubCategory(state.streamsHub.categoryKey, true);
