@@ -195,12 +195,13 @@
     }
 
     const type = String(source.type || '').toLowerCase();
-    const mimeType = source.mimeType ||
-      (type === 'hls' || /\.m3u8(?:$|[?#])/i.test(mediaUrl.href)
-        ? 'application/x-mpegURL'
-        : type === 'dash' || /\.mpd(?:$|[?#])/i.test(mediaUrl.href)
-          ? 'application/dash+xml'
-          : type === 'file' ? 'video/mp4' : '');
+    const isHlsSource = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(mediaUrl.href);
+    const isDashSource = type === 'dash' || /\.mpd(?:$|[?#])/i.test(mediaUrl.href);
+    const mimeType = isHlsSource
+      ? 'application/x-mpegURL'
+      : isDashSource
+        ? 'application/dash+xml'
+        : (source.mimeType || (type === 'file' ? 'video/mp4' : ''));
     if (!mimeType) {
       setSlotStatus(slot, 'This stream type cannot be identified for Chromecast playback.');
       return;
