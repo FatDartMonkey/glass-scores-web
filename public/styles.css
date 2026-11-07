@@ -14868,3 +14868,14 @@ html.pwa-installed body {
   .motorsports-mode-switch button { flex:1; }
   .motorsports-data-table th, .motorsports-data-table td { padding:7px 5px; font-size:8px; }
 }
+
+
+/* Constructor and driver identity treatments. */
+
+.motorsports-driver-cell, .motorsports-constructor-cell { display:inline-flex; align-items:center; gap:7px; min-width:0; }
+.motorsports-driver-cell { white-space:nowrap; }
+.motorsports-driver-headshot { width:25px; height:25px; flex:0 0 25px; border-radius:50%; object-fit:cover; background:rgba(255,255,255,.06); }
+.motorsports-team-color { width:3px; height:22px; flex:0 0 3px; border-radius:3px; background:#707987; }
+.motorsports-driver-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:800; }
+.motorsports-constructor-cell strong { color:var(--text); font-weight:850; }
+.motorsports-data-table tbody tr td:first-child { font-weight:900; }
