@@ -9208,47 +9208,28 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           });
           sourcePanel.append(retry);
         } else {
-          const filtered = item.streams.filter((stream) => {
-            const group = streamTypeGroup(stream.type);
-            return state.streamsHub.typeFilter === 'all' || group === state.streamsHub.typeFilter;
+          item.streams.forEach((stream, index) => {
+            const button = el('button', 'stream-source-option');
+            button.type = 'button';
+            const details = el('span', 'stream-source-option-copy');
+            const label = [
+              stream.resolution && stream.resolution !== 'Unknown' ? stream.resolution : '',
+              stream.name || 'Stream'
+            ].filter(Boolean).join(' · ');
+            details.append(
+              el('strong', '', label),
+              el('small', '', stream.premium ? 'PREMIUM SOURCE' : 'AVAILABLE STREAM')
+            );
+            button.append(details, el('span', 'stream-source-play', 'PLAY  ▶'));
+            button.addEventListener('click', () => void openAddonStreamPlayer(item, index));
+            sourcePanel.append(button);
           });
-          const groups = [
-            { key: 'hls', label: 'HLS STREAMS' },
-            { key: 'dash', label: 'MPEG-DASH STREAMS' },
-            { key: 'file', label: 'DIRECT VIDEO FILES' },
-            { key: 'auto', label: 'OTHER DIRECT STREAMS' }
-          ];
-          for (const group of groups) {
-            const streams = filtered.filter((stream) => streamTypeGroup(stream.type) === group.key);
-            if (!streams.length) continue;
-            const section = el('div', 'stream-source-group');
-            section.append(el('div', 'stream-source-group-title', group.label + ' · ' + streams.length));
-            streams.forEach((stream) => {
-              const index = item.streams.indexOf(stream);
-              const button = el('button', 'stream-source-option');
-              button.type = 'button';
-              const details = el('span', 'stream-source-option-copy');
-              details.append(
-                el('strong', '', stream.name || 'Stream'),
-                el('small', '', (stream.resolution || 'Quality unknown') + ' · ' + streamTypeLabel(stream.type))
-              );
-              if (stream.url) {
-                const urlText = el('small', 'stream-source-option-url', stream.url);
-                urlText.title = stream.url;
-                details.append(urlText);
-              }
-              button.append(details, el('span', 'stream-source-play', 'PLAY  ▶'));
-              button.addEventListener('click', () => void openAddonStreamPlayer(item, index));
-              section.append(button);
-            });
-            sourcePanel.append(section);
-          }
-          if (!filtered.length) {
-            sourcePanel.append(el('div', 'stream-source-empty', 'No sources of this type were returned for this event.'));
+          if (item.channelSourceMessage) {
+            sourcePanel.append(el('div', 'stream-source-note', item.channelSourceMessage));
           }
           if (item.unsupportedCount) {
             sourcePanel.append(el('div', 'stream-source-note',
-              item.unsupportedCount + ' DASH source(s) are not yet compatible with the current player and were hidden.'));
+              item.unsupportedCount + ' source(s) were not compatible with the current player and were hidden.'));
           }
         }
         card.append(sourcePanel);
