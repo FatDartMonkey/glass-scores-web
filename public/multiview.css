@@ -43,6 +43,7 @@ button { color: inherit; cursor: pointer; }
   background: linear-gradient(135deg,#2878dd,#2455a1); padding: 0 16px;
   color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .045em;
 }
+.mv-primary:disabled { opacity: .5; cursor: not-allowed; filter: saturate(.45); }
 .mv-main { width: min(1800px, 100%); margin: 0 auto; padding: 22px; }
 .mv-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 0 0 18px; }
 .mv-toolbar h1 { margin: 0 0 5px; font-size: clamp(20px,2.4vw,28px); letter-spacing: -.025em; }
