@@ -2791,38 +2791,13 @@ async function loadOpenF1Season(year, forceRefresh = false) {
   let upcomingRaces = openF1SortSessions(
     sessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
   );
-  let nextSeasonSchedule = null;
-
-  if (!upcomingRaces.length) {
-    try {
-      const [nextMeetings, nextSessions] = await Promise.all([
-        fetchOpenF1Rows('meetings', { year: Number(year) + 1 }),
-        fetchOpenF1Rows('sessions', { year: Number(year) + 1 })
-      ]);
-      const normalizedMeetings = nextMeetings.map(normalizeOpenF1Meeting);
-      const normalizedSessions = nextSessions.map(normalizeOpenF1Session);
-      const nextMap = new Map(normalizedMeetings.map((meeting) => [meeting.meetingKey, meeting]));
-      normalizedSessions.forEach((session) => {
-        const meeting = nextMap.get(session.meetingKey);
-        if (meeting) meeting.sessions.push(session);
-      });
-      normalizedMeetings.forEach((meeting) => {
-        meeting.sessions = openF1SortSessions(meeting.sessions);
-      });
-      nextSeasonSchedule = {
-        year: Number(year) + 1,
-        meetings: normalizedMeetings.sort((a, b) => Date.parse(a.dateStart || '') - Date.parse(b.dateStart || '')),
-        sessions: normalizedSessions
-      };
-      upcomingRaces = openF1SortSessions(
-        normalizedSessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
-      );
-    } catch (_) {}
-  }
+  const upcomingRaces = openF1SortSessions(
+    sessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
+  );
 
   const nextRaceSession = upcomingRaces[0] || null;
-  const scheduleMeetings = nextSeasonSchedule ? meetings.concat(nextSeasonSchedule.meetings) : meetings.slice();
-  const scheduleSessions = nextSeasonSchedule ? sessions.concat(nextSeasonSchedule.sessions) : sessions.slice();
+  const scheduleMeetings = meetings.slice();
+  const scheduleSessions = sessions.slice();
   const scheduleMeetingMap = new Map(scheduleMeetings.map((meeting) => [meeting.meetingKey, meeting]));
   const nextRaceMeeting = nextRaceSession ? scheduleMeetingMap.get(nextRaceSession.meetingKey) || null : null;
   const nextMeetingSessions = nextRaceMeeting
@@ -3170,19 +3145,24 @@ async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
     ? openF1.latestRace : null;
   let latestRace = openLatest;
   let latestRaceError = '';
-  if (!latestRace) {
-    const completed = enrichedCalendar.filter((race) => {
-      const ts = Date.parse(race.startDate || '');
-      return Number.isFinite(ts) && ts < Date.now();
-    });
-    const latest = completed[completed.length - 1];
-    if (latest && latest.round) {
+  const now = Date.now();
+  const completed = enrichedCalendar.filter((race) => {
+    const raceStart = Date.parse(race.startDate || '');
+    const weekendEnd = Date.parse(race.endDate || race.startDate || '');
+    return Number.isFinite(weekendEnd) && weekendEnd < now && Number.isFinite(raceStart);
+  }).sort((a, b) => Date.parse(a.startDate) - Date.parse(b.startDate));
+  const latestCompletedRace = completed[completed.length - 1] || null;
+  const openLatestRound = openLatest && openLatest.meeting
+    ? Number(openLatest.meeting.round || 0) : 0;
+  if (!openLatest || (latestCompletedRace && latestCompletedRace.round &&
+      Number(latestCompletedRace.round) > openLatestRound)) {
+    if (latestCompletedRace && latestCompletedRace.round) {
       try {
-        const results = await loadJolpicaRaceResults(year, latest.round, forceRefresh);
+        const results = await loadJolpicaRaceResults(year, latestCompletedRace.round, forceRefresh);
         if (results.results.length) {
           latestRace = {
-            session: { name: 'Race', dateStart: latest.startDate },
-            meeting: latest,
+            session: { name: 'Race', dateStart: latestCompletedRace.startDate },
+            meeting: latestCompletedRace,
             results: results.results.map((row) => ({
               position: row.position, name: row.name, team: row.team,
               duration: row.time, gap: row.gap, laps: row.laps,
