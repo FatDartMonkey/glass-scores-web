@@ -145,6 +145,12 @@
     cbbScheduleTrigger: document.getElementById('cbbScheduleTrigger'),
     cbbScheduleLabel: document.getElementById('cbbScheduleLabel'),
     cbbScheduleMenu: document.getElementById('cbbScheduleMenu'),
+    cfbScheduleSort: document.getElementById('cfbScheduleSort'),
+    cfbScheduleToolbar: document.getElementById('cfbScheduleToolbar'),
+    cfbSchedulePicker: document.getElementById('cfbSchedulePicker'),
+    cfbScheduleTrigger: document.getElementById('cfbScheduleTrigger'),
+    cfbScheduleLabel: document.getElementById('cfbScheduleLabel'),
+    cfbScheduleMenu: document.getElementById('cfbScheduleMenu'),
     soccerCompetitionPicker: document.getElementById('soccerCompetitionPicker'),
     soccerCompetitionTrigger: document.getElementById('soccerCompetitionTrigger'),
     soccerCompetitionMenu: document.getElementById('soccerCompetitionMenu'),
@@ -11773,7 +11779,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
     const showCbbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CBB';
     const showCfbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CFB';
-    if (els.cfbScheduleToolbar) els.cfbScheduleToolbar.style.display = showCfbScheduleToolbar ? 'flex' : 'none';
+    if (els.cfbScheduleToolbar) els.cfbScheduleToolbar.hidden = !showCfbScheduleToolbar;
+    if (!showCfbScheduleToolbar) closeCfbSchedulePicker();
     if (els.cfbScheduleSort) {
       refreshCfbScheduleSortOptions();
       els.cfbScheduleSort.value = state.cfbScheduleSort || 'time';
@@ -11782,9 +11789,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.cfbSchedulePicker) {
       els.cfbSchedulePicker.classList.toggle('open', !!(els.cfbScheduleMenu && !els.cfbScheduleMenu.hidden));
     }
-    if (els.cbbScheduleToolbar) {
-      els.cbbScheduleToolbar.style.display = showCbbScheduleToolbar ? 'flex' : 'none';
-    }
+    if (els.cbbScheduleToolbar) els.cbbScheduleToolbar.hidden = !showCbbScheduleToolbar;
+    if (!showCbbScheduleToolbar) closeCbbSchedulePicker();
     if (els.cbbScheduleSort) {
       refreshCbbScheduleSortOptions();
       els.cbbScheduleSort.value = state.cbbScheduleSort || 'time';
