@@ -10265,10 +10265,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
 
-  async function loadMotorsportsPage(forceRefresh = false) {
+  async function loadMotorsportsPage(forceRefresh = false, seasonOverride) {
     const hub = state.motorsports;
+    const requestedSeason = Number(seasonOverride || hub.season || new Date().getFullYear());
     if (hub.loading) return;
-    if (hub.loaded && !forceRefresh) {
+    if (hub.loaded && !forceRefresh && Number(hub.data && hub.data.season) === requestedSeason) {
       renderMotorsportsPage();
       return;
     }
@@ -10280,9 +10281,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (typeof fetchF1 !== 'function') {
         throw new Error('The Motorsports API bridge is outdated in this browser cache. Refresh the page to load the F1 data connector.');
       }
-      const result = await fetchF1(forceRefresh);
+      const result = await fetchF1(forceRefresh, requestedSeason);
       if (!result || !result.ok) throw new Error(result && result.error || 'The F1 data service did not return a usable response.');
       hub.data = result;
+      hub.season = requestedSeason;
       hub.loaded = true;
     } catch (error) {
       hub.error = String(error && error.message || error || 'Could not load OpenF1 schedule and Formula 1 data.');
