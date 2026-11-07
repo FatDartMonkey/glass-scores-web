@@ -260,6 +260,8 @@
       forcedLiveSyncAt: 0,
       forcedLiveSyncPromise: null,
       items: [],
+      f1ChannelItems: [],
+      f1ChannelSourceCache: new Map(),
       loading: false,
       error: '',
       search: '',
@@ -9058,18 +9060,37 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     // Stream categories now appear only in the Motorsports section.
   }
 
-  function streamTypeLabel(type) {
-    if (type === 'hls') return 'HLS';
-    if (type === 'dash') return 'MPEG-DASH';
-    if (type === 'file') return 'Direct Video';
-    return 'Other Direct';
+  function isF1SkySportsChannelEntry(item) {
+    if (!item || typeof item !== 'object') return false;
+    const raw = item.raw && typeof item.raw === 'object' ? item.raw : {};
+    const title = String(item.title || item.name || raw.name || raw.title || '');
+    return /sky\\s*sports?\\s*f1|skyf1/i.test(title) &&
+      !/grand prix|qualifying|practice|sprint|race weekend/i.test(title);
   }
 
-  function streamTypeGroup(type) {
-    if (type === 'hls') return 'hls';
-    if (type === 'dash') return 'dash';
-    if (type === 'file') return 'file';
-    return 'auto';
+  function f1SkySportsChannelQuality(item) {
+    const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : {};
+    const text = [
+      item && item.title, item && item.description,
+      raw.name, raw.title, raw.description, raw.quality
+    ].filter(Boolean).join(' ').toLowerCase();
+    if (/\\b4k\\b|\\buhd\\b|2160p?|3840\\s*[x×]/i.test(text)) return { label: '4K', resolution: '2160p' };
+    if (/\\bfhd\\b|\\b1080p?\\b|1920\\s*[x×]/i.test(text)) return { label: 'FHD', resolution: '1080p' };
+    if (/\\b720p?\\b/i.test(text)) return { label: 'HD', resolution: '720p' };
+    return { label: 'Sky Sports F1', resolution: '' };
+  }
+
+  function isFormulaOneLiveEvent(item) {
+    if (!item || typeof item !== 'object') return false;
+    const raw = item.raw && typeof item.raw === 'object' ? item.raw : {};
+    const text = [
+      item.title, item.description, item.sport, item.catalogName,
+      raw.sport, raw.sportName, raw.league, raw.category,
+      ...(Array.isArray(item.genres) ? item.genres : []),
+      ...(Array.isArray(raw.genres) ? raw.genres : [])
+    ].filter(Boolean).join(' ').toLowerCase();
+    if (/\\b(motogp|nascar|indycar|wec|imsa|formula e|formula 2|formula 3|rally)\\b/.test(text)) return false;
+    return /formula\\s*1|\\bf1\\b|grand prix|qualifying|practice|sprint/.test(text);
   }
 
   function renderStreamHub() {
