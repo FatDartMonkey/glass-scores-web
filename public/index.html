@@ -169,6 +169,18 @@
         <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
         <section id="scoresPanel" class="home-view-panel scores-panel">
           <section id="featuredGame" class="featured-game" hidden></section>
+          <section id="nflRedZonePanel" class="nfl-redzone-panel" hidden aria-label="NFL RedZone streams">
+            <div class="nfl-redzone-header">
+              <div>
+                <span class="nfl-redzone-eyebrow">NFL STREAMS</span>
+                <h2> NFL RedZone</h2>
+                <p>Live whip-around coverage from your configured Sports Streams addon.</p>
+              </div>
+              <button type="button" id="nflRedZoneRefreshBtn" class="nfl-redzone-refresh">REFRESH</button>
+            </div>
+            <div id="nflRedZoneStatus" class="nfl-redzone-status" role="status" aria-live="polite">Checking your addon for NFL RedZone…</div>
+            <div id="nflRedZoneSources" class="nfl-redzone-sources"></div>
+          </section>
           <section id="list" class="list" aria-live="polite"></section>
         </section>
         <section id="standingsPanel" class="home-view-panel standings-panel" hidden>
