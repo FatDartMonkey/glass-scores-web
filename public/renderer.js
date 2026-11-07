@@ -4389,7 +4389,36 @@
           : 'Sports Streams · Ready'
     );
   }
-async function openWatchPlayerWindow() {
+function buildMultiViewGamesSnapshot() {
+    return allGamesCombined()
+      .filter((game) => game && game.id && game.away && game.home &&
+        ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase()) &&
+        !isGameActuallyFinished(game))
+      .map((game) => ({
+        id: String(game.id), league: String(game.league || '').toUpperCase(),
+        date: game.date || game.startTime || game.startDate || null,
+        state: String(game.state || '').toLowerCase(),
+        name: game.name || game.eventName || '', eventName: game.eventName || '',
+        statusName: game.statusName || '', shortDetail: game.shortDetail || '',
+        away: {
+          id: game.away.id || null, abbr: game.away.abbr || game.away.abbreviation || '',
+          name: game.away.name || game.away.shortName || '',
+          fullName: game.away.fullName || game.away.displayName || game.away.name || '',
+          logo: game.away.logo || ''
+        },
+        home: {
+          id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
+          name: game.home.name || game.home.shortName || '',
+          fullName: game.home.fullName || game.home.displayName || game.home.name || '',
+          logo: game.home.logo || ''
+        }
+      }))
+      .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
+        String(a.date || '').localeCompare(String(b.date || '')))
+      .slice(0, 240);
+  }
+
+  async function openWatchPlayerWindow() {
     if (!state.activeGame || !watchResolvedStreams.length) {
       setWatchStatus('Choose a game and wait for a compatible stream source before pressing Play.');
       return;
@@ -4418,6 +4447,7 @@ async function openWatchPlayerWindow() {
         league: game.league,
         streams: watchResolvedStreams,
         selectedIndex,
+        multiViewGames: buildMultiViewGamesSnapshot(),
         multiViewGame: game && game.id && game.away && game.home && ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase())
           ? {
               id: String(game.id),
@@ -9913,7 +9943,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         gameId: String(item.id || ''),
         league: 'STREAMS',
         streams: item.streams,
-        selectedIndex: index
+        selectedIndex: index,
+        multiViewGames: buildMultiViewGamesSnapshot()
       });
       if (!result || !result.ok) throw new Error((result && result.message) || 'Could not open the stream player.');
       if (els.streamCatalogStatus) {
