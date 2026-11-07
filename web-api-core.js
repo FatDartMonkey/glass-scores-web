@@ -2949,111 +2949,274 @@ async function loadOpenF1Season(year, forceRefresh = false) {
   return value;
 }
 
-async function loadMotorsportsF1(forceRefresh = false) {
-  const cached = motorsportsF1Cache.get('F1');
+const F1_CACHE_TTLS = {
+  championship: 15 * 60 * 1000,
+  schedule: 12 * 60 * 60 * 1000,
+  completedResults: 30 * 60 * 1000
+};
+const f1JolpicaCache = new Map();
+const f1JolpicaInflight = new Map();
+
+async function fetchJolpica(resource, year, query = {}) {
+  const url = new URL('https://api.jolpi.ca/ergast/f1/' + encodeURIComponent(String(year)) + '/' + resource.replace(/^\/+/, ''));
+  Object.entries({ limit: 100, ...query }).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+  });
+  const response = await fetchJson(url.toString());
+  const root = response && response.MRData;
+  if (!root) throw new Error('Jolpica returned an unexpected F1 response for ' + resource);
+  return { root, table: root.RaceTable || {}, data: root.StandingsTable || {} };
+}
+
+async function cachedF1Provider(key, ttl, loader, forceRefresh = false) {
+  const now = Date.now();
+  const current = f1JolpicaCache.get(key);
+  if (!forceRefresh && current && current.expiresAt > now) return current.value;
+  if (!forceRefresh && f1JolpicaInflight.has(key)) return f1JolpicaInflight.get(key);
+  const promise = (async () => {
+    try {
+      const value = await loader();
+      f1JolpicaCache.set(key, { value, expiresAt: Date.now() + ttl });
+      return value;
+    } finally {
+      f1JolpicaInflight.delete(key);
+    }
+  })();
+  f1JolpicaInflight.set(key, promise);
+  return promise;
+}
+
+function jolpicaDriverRow(row) {
+  const driver = row && row.Driver || {};
+  const constructor = Array.isArray(row && row.Constructors) ? row.Constructors[0] || {} : {};
+  const rawPosition = Number(row && row.position);
+  return {
+    id: String(driver.driverId || driver.permanentNumber || ''),
+    name: [driver.givenName, driver.familyName].filter(Boolean).join(' ') || driver.code || '',
+    code: driver.code || '',
+    number: driver.permanentNumber || '',
+    nationality: driver.nationality || '',
+    dateOfBirth: driver.dateOfBirth || '',
+    team: constructor.name || '',
+    constructorId: constructor.constructorId || '',
+    logo: '',
+    headshot: '',
+    rank: Number.isFinite(rawPosition) && rawPosition > 0 ? rawPosition : null,
+    points: row && row.points != null ? Number(row.points) : null,
+    wins: row && row.wins != null ? Number(row.wins) : null,
+    podiums: null,
+    poles: null,
+    starts: null,
+    source: 'Jolpica'
+  };
+}
+
+function jolpicaConstructorRow(row) {
+  const constructor = row && row.Constructor || {};
+  const rawPosition = Number(row && row.position);
+  return {
+    id: String(constructor.constructorId || ''),
+    name: constructor.name || '',
+    nationality: constructor.nationality || '',
+    rank: Number.isFinite(rawPosition) && rawPosition > 0 ? rawPosition : null,
+    points: row && row.points != null ? Number(row.points) : null,
+    wins: row && row.wins != null ? Number(row.wins) : null,
+    podiums: null,
+    drivers: [],
+    source: 'Jolpica'
+  };
+}
+
+async function loadJolpicaStandings(year, type, forceRefresh = false) {
+  const path = type === 'drivers' ? 'driverStandings.json' : 'constructorStandings.json';
+  return cachedF1Provider('jolpica:' + year + ':' + type, F1_CACHE_TTLS.championship, async () => {
+    const { root } = await fetchJolpica('' + path, year, { limit: 100 });
+    const lists = root.StandingsTable && root.StandingsTable.StandingsLists;
+    const rows = Array.isArray(lists) && lists[0]
+      ? (type === 'drivers' ? lists[0].DriverStandings : lists[0].ConstructorStandings) || []
+      : [];
+    if (!rows.length) throw new Error('Jolpica returned no ' + type + ' standings for ' + year + '.');
+    return rows.map(type === 'drivers' ? jolpicaDriverRow : jolpicaConstructorRow);
+  }, forceRefresh);
+}
+
+function jolpicaRace(race) {
+  const circuit = race && race.Circuit || {};
+  const location = circuit.Location || {};
+  const sessions = [
+    ['FirstPractice', 'Practice 1'], ['SecondPractice', 'Practice 2'],
+    ['ThirdPractice', 'Practice 3'], ['Sprint', 'Sprint'],
+    ['SprintQualifying', 'Sprint Qualifying'], ['Qualifying', 'Qualifying']
+  ].map(([key, name]) => race && race[key] ? {
+    name, type: name, dateStart: [race[key].date, race[key].time].filter(Boolean).join('T'),
+    dateEnd: '', isCancelled: false, source: 'Jolpica'
+  } : null).filter(Boolean);
+  if (race && race.date) sessions.push({
+    name: 'Race', type: 'Race',
+    dateStart: [race.date, race.time].filter(Boolean).join('T'),
+    dateEnd: '', isCancelled: false, source: 'Jolpica'
+  });
+  return {
+    id: String(race && race.round || ''),
+    round: Number(race && race.round) || null,
+    name: race && race.raceName || 'Grand Prix',
+    location: location.locality || '',
+    country: location.country || '',
+    circuit: circuit.circuitName || '',
+    circuitId: circuit.circuitId || '',
+    circuitUrl: circuit.url || '',
+    startDate: race && race.date ? [race.date, race.time].filter(Boolean).join('T') : '',
+    endDate: race && race.date ? [race.date, race.time].filter(Boolean).join('T') : '',
+    sessions,
+    isCancelled: false,
+    source: 'Jolpica'
+  };
+}
+
+async function loadJolpicaSchedule(year, forceRefresh = false) {
+  return cachedF1Provider('jolpica:' + year + ':schedule', F1_CACHE_TTLS.schedule, async () => {
+    const { root } = await fetchJolpica('races.json', year, { limit: 100 });
+    const races = root.RaceTable && Array.isArray(root.RaceTable.Races) ? root.RaceTable.Races : [];
+    if (!races.length) throw new Error('Jolpica returned no race calendar for ' + year + '.');
+    return races.map(jolpicaRace);
+  }, forceRefresh);
+}
+
+async function loadJolpicaRaceResults(year, round, forceRefresh = false) {
+  return cachedF1Provider('jolpica:' + year + ':results:' + round, F1_CACHE_TTLS.completedResults, async () => {
+    const { root } = await fetchJolpica(String(round) + '/results.json', year, { limit: 100 });
+    const races = root.RaceTable && Array.isArray(root.RaceTable.Races) ? root.RaceTable.Races : [];
+    const race = races[0] || {};
+    return {
+      race: jolpicaRace(race),
+      results: (race.Results || []).map((row) => {
+        const normalized = jolpicaDriverRow(row);
+        const status = row.status || '';
+        return {
+          ...normalized,
+          position: Number(row.position) || null,
+          grid: Number(row.grid) || null,
+          time: row.Time && row.Time.time || '',
+          gap: row.Time && row.Time.millis
+            ? (Number(row.Time.millis) / 1000).toFixed(3) + 's'
+            : row.FastestLap && row.FastestLap.Time && row.FastestLap.Time.time || '',
+          points: row.points != null ? Number(row.points) : null,
+          laps: Number(row.laps) || null,
+          status,
+          fastestLap: row.FastestLap && row.FastestLap.rank === '1',
+          fastestLapTime: row.FastestLap && row.FastestLap.Time && row.FastestLap.Time.time || '',
+          source: 'Jolpica'
+        };
+      }).sort((a, b) => (a.position || 999) - (b.position || 999))
+    };
+  }, forceRefresh);
+}
+
+async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
+  const requestedYear = Number(requestedSeason);
+  const year = Number.isInteger(requestedYear) && requestedYear >= 1950 && requestedYear <= new Date().getFullYear() + 2
+    ? requestedYear : new Date().getFullYear();
+  const cacheKey = 'F1:' + year;
+  const cached = motorsportsF1Cache.get(cacheKey);
   if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
 
-  const year = new Date().getFullYear();
-  const rangeUrl = new URL('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard');
-  rangeUrl.searchParams.set('dates', String(year) + '0101-' + String(year) + '1231');
-  rangeUrl.searchParams.set('limit', '100');
-
-  let scoreboard;
-  try {
-    scoreboard = await fetchJson(rangeUrl.toString() + '&_t=' + Date.now());
-  } catch (_) {
-    scoreboard = await fetchJson('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard?_t=' + Date.now());
-  }
-
-  let league = Array.isArray(scoreboard.leagues) ? scoreboard.leagues[0] : null;
-  if (!league || !Array.isArray(league.calendar)) {
-    const fallback = await fetchJson('https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard?_t=' + Date.now());
-    scoreboard = fallback;
-    league = Array.isArray(fallback.leagues) ? fallback.leagues[0] : null;
-  }
-
-  const seasonYear = Number((league && league.season && league.season.year) || year);
-  const calendar = (Array.isArray(league && league.calendar) ? league.calendar : [])
-    .map((item) => {
-      const rawRef = String(item.event && (item.event.$ref || item.event.href) || '');
-      const match = rawRef.match(/\/events\/([^/?]+)/);
-      return {
-        id: match ? match[1] : '',
-        name: item.label || item.name || 'Grand Prix',
-        startDate: item.startDate || '',
-        endDate: item.endDate || ''
-      };
-    })
-    .filter((item) => item.name)
-    .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
-
-  const events = (Array.isArray(scoreboard.events) ? scoreboard.events : [])
-    .map(normalizeF1Event)
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-
-  const [driversResult, constructorsResult, openF1Result] = await Promise.allSettled([
-    loadF1Standings(seasonYear, 0),
-    loadF1Standings(seasonYear, 1),
-    loadOpenF1Season(seasonYear, forceRefresh)
+  const [scheduleResult, driversResult, constructorsResult, openF1Result] = await Promise.allSettled([
+    loadJolpicaSchedule(year, forceRefresh),
+    loadJolpicaStandings(year, 'drivers', forceRefresh),
+    loadJolpicaStandings(year, 'constructors', forceRefresh),
+    loadOpenF1Season(year, forceRefresh)
   ]);
+
+  const calendar = scheduleResult.status === 'fulfilled' ? scheduleResult.value : [];
   const openF1 = openF1Result.status === 'fulfilled' ? openF1Result.value : null;
-  const openF1Calendar = openF1 && Array.isArray(openF1.meetings)
-    ? openF1.meetings.map((meeting) => ({
-        id: meeting.meetingKey,
-        name: meeting.name,
-        location: meeting.location,
-        country: meeting.country,
-        circuit: meeting.circuit,
-        startDate: meeting.dateStart,
-        endDate: meeting.dateEnd,
-        sessions: meeting.sessions || []
-      }))
-    : [];
-  const openF1Drivers = openF1 && Array.isArray(openF1.drivers) ? openF1.drivers : [];
-  const openF1Constructors = openF1 && Array.isArray(openF1.constructors) ? openF1.constructors : [];
+  const openF1Calendar = openF1 && Array.isArray(openF1.meetings) ? openF1.meetings.map((meeting) => ({
+    id: meeting.meetingKey, name: meeting.name, location: meeting.location,
+    country: meeting.country, circuit: meeting.circuit,
+    startDate: meeting.dateStart, endDate: meeting.dateEnd,
+    sessions: meeting.sessions || [], source: 'OpenF1'
+  })) : [];
+
+  const enrichedCalendar = calendar.map((race) => {
+    const open = openF1Calendar.find((meeting) => {
+      const a = String(race.name || '').toLowerCase().replace(/grand prix|formula 1|f1/g, '').replace(/[^a-z0-9]+/g, '');
+      const b = String(meeting.name || '').toLowerCase().replace(/grand prix|formula 1|f1/g, '').replace(/[^a-z0-9]+/g, '');
+      const countryMatch = race.country && meeting.country &&
+        race.country.toLowerCase() === meeting.country.toLowerCase();
+      return (a && b && (a.includes(b) || b.includes(a))) || countryMatch;
+    });
+    if (!open) return race;
+    const sessions = open.sessions && open.sessions.length ? open.sessions : race.sessions;
+    return { ...race, id: race.id || open.id, sessions, openF1MeetingKey: open.id, source: 'Jolpica + OpenF1' };
+  });
+
+  const drivers = driversResult.status === 'fulfilled' ? driversResult.value : [];
+  const constructors = constructorsResult.status === 'fulfilled' ? constructorsResult.value : [];
+
+  const openLatest = openF1 && openF1.latestRace && openF1.latestRace.results && openF1.latestRace.results.length
+    ? openF1.latestRace : null;
+  let latestRace = openLatest;
+  let latestRaceError = '';
+  if (!latestRace) {
+    const completed = enrichedCalendar.filter((race) => {
+      const ts = Date.parse(race.startDate || '');
+      return Number.isFinite(ts) && ts < Date.now();
+    });
+    const latest = completed[completed.length - 1];
+    if (latest && latest.round) {
+      try {
+        const results = await loadJolpicaRaceResults(year, latest.round, forceRefresh);
+        if (results.results.length) {
+          latestRace = {
+            session: { name: 'Race', dateStart: latest.startDate },
+            meeting: latest,
+            results: results.results.map((row) => ({
+              position: row.position, name: row.name, team: row.team,
+              duration: row.time, gap: row.gap, laps: row.laps,
+              status: /disqualified/i.test(row.status) ? 'DSQ' : /did not start/i.test(row.status) ? 'DNS' : /retired|not classified/i.test(row.status) ? 'DNF' : '',
+              points: row.points, grid: row.grid, fastestLap: row.fastestLap,
+              fastestLapTime: row.fastestLapTime, headshot: row.headshot
+            }))
+          };
+        }
+      } catch (error) {
+        latestRaceError = String(error && error.message || error);
+      }
+    }
+  }
 
   const value = {
     ok: true,
-    season: seasonYear,
+    season: year,
     openF1,
-    league: {
-      name: (league && league.name) || 'Formula 1',
-      abbreviation: (league && league.abbreviation) || 'F1',
-      logo: league && Array.isArray(league.logos) && league.logos[0] && league.logos[0].href || ''
+    league: { name: 'Formula 1', abbreviation: 'F1', logo: '' },
+    calendar: enrichedCalendar.length ? enrichedCalendar : openF1Calendar,
+    events: [],
+    drivers,
+    constructors,
+    latestRace,
+    providers: {
+      schedule: scheduleResult.status === 'fulfilled' ? 'Jolpica' : openF1Calendar.length ? 'OpenF1' : '',
+      standings: drivers.length || constructors.length ? 'Jolpica' : '',
+      results: latestRace && latestRace.results && latestRace.results.length ? (openLatest ? 'OpenF1' : 'Jolpica') : ''
     },
-    calendar: openF1Calendar.length ? openF1Calendar : calendar,
-    events,
-    // Championship tables in the Motorsports UI intentionally use ESPN's
-    // official F1 standings endpoints. OpenF1 remains the source for schedule,
-    // session timing and latest race classification only.
-    drivers: driversResult.status === 'fulfilled' ? driversResult.value : [],
-    constructors: constructorsResult.status === 'fulfilled' ? constructorsResult.value : [],
     errors: {
-      drivers: driversResult.status === 'rejected'
-        ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : '',
-      constructors: constructorsResult.status === 'rejected'
-        ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : '',
-      openF1: openF1Result.status === 'rejected'
-        ? String(openF1Result.reason && openF1Result.reason.message || openF1Result.reason || '') : ''
+      schedule: scheduleResult.status === 'rejected' ? String(scheduleResult.reason && scheduleResult.reason.message || scheduleResult.reason || '') : '',
+      drivers: driversResult.status === 'rejected' ? String(driversResult.reason && driversResult.reason.message || driversResult.reason || '') : '',
+      constructors: constructorsResult.status === 'rejected' ? String(constructorsResult.reason && constructorsResult.reason.message || constructorsResult.reason || '') : '',
+      openF1: openF1Result.status === 'rejected' ? String(openF1Result.reason && openF1Result.reason.message || openF1Result.reason || '') : '',
+      latestRace: latestRaceError
     },
     updatedAt: Date.now()
   };
-
-  motorsportsF1Cache.set('F1', {
-    value,
-    expiresAt: Date.now() + MOTORSPORTS_F1_TTL_MS
-  });
+  motorsportsF1Cache.set(cacheKey, { value, expiresAt: Date.now() + MOTORSPORTS_F1_TTL_MS });
   return value;
 }
 
-ipcMain.handle('motorsports:f1:fetch', async (_event, forceRefresh = false) => {
+ipcMain.handle('motorsports:f1:fetch', async (_event, forceRefresh = false, requestedSeason) => {
   try {
-    return await loadMotorsportsF1(forceRefresh === true);
+    return await loadMotorsportsF1(forceRefresh === true, requestedSeason);
   } catch (error) {
-    return {
-      ok: false,
-      error: String(error && error.message || error || 'Could not load Formula 1 data from ESPN.')
-    };
+    return { ok: false, error: String(error && error.message || error || 'Could not load Formula 1 data.') };
   }
 });
 
