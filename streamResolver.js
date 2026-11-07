@@ -1758,7 +1758,7 @@ async function resolveGameRecap(gameInput, options = {}) {
           catalog.id, catalog.name, catalog.title, catalog.description,
           catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : ''
         ].filter(Boolean).join(' '));
-        return /\b(recap|recaps|replay|replays|highlights)\b/.test(identity);
+        return /\b(recap|recaps|replay|replays|highlights|completed)\b/.test(identity);
       });
 
     if (!recapCatalogs.length) {
@@ -1829,11 +1829,18 @@ async function resolveGameRecap(gameInput, options = {}) {
     let providerSourcesFound = 0;
     for (const candidate of candidates) {
       const type = String(candidate.catalog.type || 'sport');
-      const payload = await fetchCachedJson(
-        apiUrl(base, 'stream', type, candidate.meta.id),
-        options.fetchImpl,
-        STREAM_CACHE_MS
-      );
+      let payload;
+      try {
+        payload = await fetchCachedJson(
+          apiUrl(base, 'stream', type, candidate.meta.id),
+          options.fetchImpl,
+          STREAM_CACHE_MS
+        );
+      } catch (error) {
+        if (error && error.code === 'RATE_LIMITED') throw error;
+        catalogErrors.push(String(candidate.meta.name || candidate.meta.id) + ': ' + String(error && error.message || error));
+        continue;
+      }
       const rawStreams = Array.isArray(payload && payload.streams)
         ? payload.streams
         : Array.isArray(payload && payload.results) ? payload.results : [];
