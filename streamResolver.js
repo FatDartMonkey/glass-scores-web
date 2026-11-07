@@ -1886,6 +1886,27 @@ async function resolveGameRecap(gameInput, options = {}) {
       if (/^streamed_[a-z0-9_-]{8,220}$/i.test(recapId)) {
         return 'https://recaps.highfly.to/vod/' + encodeURIComponent(recapId) + '/playlist.m3u8';
       }
+
+      // Some recap catalogs expose only the numeric VOD id. The supplied
+      // Highfly playlist pattern uses "streamed_{sport}_{team_a}_{team_b}_{id}".
+      // Re-create that directory using alphabetically ordered team slugs.
+      if (/^\d{3,12}$/.test(recapId)) {
+        const sportSlug = ({
+          NBA: 'basketball', CBB: 'basketball',
+          NFL: 'american_football', CFB: 'american_football',
+          MLB: 'baseball', SOCCER: 'football', UFC: 'fight'
+        })[game.league];
+        const teamSlugs = [
+          game.away.fullName || game.away.name || game.away.abbr,
+          game.home.fullName || game.home.name || game.home.abbr
+        ].map((value) => normalizeText(value).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''))
+          .filter(Boolean)
+          .sort();
+        if (sportSlug && teamSlugs.length === 2) {
+          const vodSlug = 'streamed_' + sportSlug + '_' + teamSlugs.join('_') + '_' + recapId;
+          return 'https://recaps.highfly.to/vod/' + encodeURIComponent(vodSlug) + '/playlist.m3u8';
+        }
+      }
       return '';
     };
 
