@@ -152,10 +152,23 @@ function hasAlias(text, alias, abbr) {
 }
 
 function candidateText(meta) {
-  const values = [meta.id, meta.name, meta.title, meta.description, meta.releaseInfo, meta.year];
-  if (Array.isArray(meta.genres)) values.push(meta.genres.join(' '));
-  if (Array.isArray(meta.videos)) {
-    for (const video of meta.videos) values.push(video && (video.title || video.name || video.id));
+  const values = [
+    meta && meta.id, meta && meta.name, meta && meta.title,
+    meta && meta.description, meta && meta.releaseInfo, meta && meta.year,
+    meta && meta.slug, meta && meta.eventName, meta && meta.sport
+  ];
+  if (Array.isArray(meta && meta.genres)) values.push(meta.genres.join(' '));
+  if (Array.isArray(meta && meta.videos)) {
+    for (const video of meta.videos) {
+      if (!video) continue;
+      values.push(video.title, video.name, video.id, video.url, video.hlsUrl, video.streamUrl);
+    }
+  }
+  if (Array.isArray(meta && meta.streams)) {
+    for (const stream of meta.streams) {
+      if (!stream) continue;
+      values.push(stream.name, stream.title, stream.url, stream.hlsUrl, stream.streamUrl);
+    }
   }
   return normalizeText(values.filter(Boolean).join(' '));
 }
@@ -1751,60 +1764,83 @@ async function resolveGameRecap(gameInput, options = {}) {
       return { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'The configured addon does not expose both catalog and stream resources.' };
     }
 
-    const recapCatalogs = (Array.isArray(manifest.catalogs) ? manifest.catalogs : [])
-      .filter((catalog) => {
-        if (!catalog || !catalog.id) return false;
-        const identity = normalizeText([
-          catalog.id, catalog.name, catalog.title, catalog.description,
-          catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : ''
-        ].filter(Boolean).join(' '));
-        return /\b(recap|recaps|replay|replays|highlights|completed)\b/.test(identity);
-      });
+    const catalogRows = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+    const recapCatalogs = catalogRows.filter((catalog) => {
+      if (!catalog || !catalog.id) return false;
+      const extra = Array.isArray(catalog.extra)
+        ? catalog.extra.map((item) => typeof item === 'string' ? item : JSON.stringify(item)).join(' ')
+        : (catalog.extra && typeof catalog.extra === 'object'
+          ? Object.values(catalog.extra).join(' ')
+          : String(catalog.extra || ''));
+      const identity = normalizeText([
+        catalog.id, catalog.type, catalog.name, catalog.title, catalog.description,
+        catalog.genre, Array.isArray(catalog.genres) ? catalog.genres.join(' ') : '',
+        extra
+      ].filter(Boolean).join(' '));
+      return /\\b(recap|recaps|replay|replays|highlights|completed|vod|archive|past matches|full matches)\\b/.test(identity);
+    });
 
     if (!recapCatalogs.length) {
+      const available = catalogRows.slice(0, 30).map((catalog) =>
+        String(catalog && (catalog.name || catalog.title || catalog.id) || '')
+      ).filter(Boolean);
       return {
         ok: false,
         reason: 'RECAP_CATALOG_MISSING',
-        message: 'The configured Sports Streams manifest does not expose a Recaps catalog. Confirm that the Premium manifest URL is active.'
+        message: 'No Premium Recaps/VOD catalog was advertised by this manifest. Available catalogs: ' +
+          (available.join(', ') || 'none') + '. Confirm the Premium manifest URL is the one being used by the server.',
+        availableCatalogs: available,
+        configPath
       };
     }
 
     const matches = new Map();
     const catalogErrors = [];
-    for (const catalog of recapCatalogs.slice(0, 3)) {
-      let metas = [];
-      try {
-        // A compact title search is the lowest-cost path. If the catalog's
-        // search implementation is broad or unavailable, fall back to its
-        // first few pages and perform deterministic team matching locally.
-        const searchTerm = [
-          game.away.fullName || game.away.name || game.away.abbr,
-          game.home.fullName || game.home.name || game.home.abbr
-        ].filter(Boolean).join(' ');
-        metas = await fetchCatalog(base, catalog, options.fetchImpl, searchTerm, 0);
-        const addMatches = (rows) => {
-          for (const meta of rows) {
-            const match = matchCandidate(meta, game, String(catalog.id), 0);
-            if (!match) continue;
-            const key = String(catalog.type || 'sport') + ':' + String(catalog.id) + ':' + String(meta.id);
-            const prior = matches.get(key);
-            if (!prior || match.score > prior.score) {
-              matches.set(key, { ...match, catalog, key });
-            }
+    for (const catalog of recapCatalogs.slice(0, 5)) {
+      const catalogMatchCountBefore = matches.size;
+      const addMatches = (rows) => {
+        for (const meta of rows) {
+          const match = matchCandidate(meta, game, String(catalog.id), 0);
+          if (!match) continue;
+          const key = String(catalog.type || 'sport') + ':' + String(catalog.id) + ':' + String(meta.id);
+          const prior = matches.get(key);
+          if (!prior || match.score > prior.score) {
+            matches.set(key, { ...match, catalog, key });
           }
-        };
-        addMatches(metas);
+        }
+      };
 
-        if (!matches.size) {
+      try {
+        // Different Stremio catalog implementations tokenize search
+        // differently. Try a few compact forms before paging the catalog.
+        const awayName = game.away.fullName || game.away.name || game.away.abbr;
+        const homeName = game.home.fullName || game.home.name || game.home.abbr;
+        const searchTerms = [
+          awayName + ' ' + homeName,
+          awayName + ' vs ' + homeName,
+          game.away.name + ' ' + game.home.name,
+          game.away.abbr + ' ' + game.home.abbr,
+          'streamed ' + game.league.toLowerCase()
+        ].map((value) => String(value || '').trim())
+          .filter((value, index, rows) => value && rows.indexOf(value) === index);
+
+        for (const term of searchTerms) {
+          const rows = await fetchCatalog(base, catalog, options.fetchImpl, term, 0);
+          addMatches(rows);
+          if (matches.size > catalogMatchCountBefore) break;
+        }
+
+        // Search may be unsupported or overly strict. Search the newest
+        // recap pages locally; each page is fetched sequentially to avoid
+        // bursting the provider with recap requests.
+        if (matches.size === catalogMatchCountBefore) {
           const pageSize = 20;
-          const maxPages = 5;
+          const maxPages = 10;
           for (let page = 0; page < maxPages; page += 1) {
-            const rows = page === 0
-              ? await fetchCatalog(base, catalog, options.fetchImpl, '', 0)
-              : await fetchCatalog(base, catalog, options.fetchImpl, '', page * pageSize);
+            const rows = await fetchCatalog(base, catalog, options.fetchImpl, '', page * pageSize);
             if (!rows.length) break;
             addMatches(rows);
-            if (rows.length < pageSize || matches.size) break;
+            if (matches.size > catalogMatchCountBefore || rows.length < pageSize) break;
           }
         }
       } catch (error) {
@@ -1815,21 +1851,48 @@ async function resolveGameRecap(gameInput, options = {}) {
 
     const candidates = [...matches.values()]
       .sort((a, b) => b.score - a.score)
-      .slice(0, 3);
+      .slice(0, 5);
     if (!candidates.length) {
       return {
         ok: false,
         reason: 'RECAP_NOT_FOUND',
-        message: 'No recap was found for this matchup in the Premium Recaps catalog. Recaps are only retained for a limited time.',
+        message: 'The Premium Recaps catalog loaded, but no entry matched both teams. ' +
+          'Catalog errors: ' + (catalogErrors.join(' | ') || 'none'),
         catalogErrors,
         configPath
       };
     }
 
+    const directPlaylistForMeta = (meta) => {
+      const candidates = [
+        meta && meta.url, meta && meta.hlsUrl, meta && meta.streamUrl,
+        meta && meta.playlistUrl, meta && meta.playlist,
+        ...(Array.isArray(meta && meta.videos) ? meta.videos.map((video) =>
+          video && (video.url || video.hlsUrl || video.streamUrl || video.playlistUrl)
+        ) : [])
+      ];
+      for (const value of candidates) {
+        if (typeof value !== 'string' || !/\\.m3u8(?:$|[?#])/i.test(value)) continue;
+        try {
+          const parsed = validateDirectMediaUrl(value);
+          if (parsed.protocol === 'https:') return parsed.toString();
+        } catch (_) {}
+      }
+
+      // Highfly's Premium recap playlist URL is /vod/{recap-id}/playlist.m3u8.
+      // Some catalog entries expose that recap ID directly rather than a
+      // normal Stremio stream object, so use the ID as the VOD directory.
+      const recapId = String(meta && (meta.id || meta.slug || meta.vodId) || '').trim();
+      if (/^streamed_[a-z0-9_-]{8,220}$/i.test(recapId)) {
+        return 'https://recaps.highfly.to/vod/' + encodeURIComponent(recapId) + '/playlist.m3u8';
+      }
+      return '';
+    };
+
     let providerSourcesFound = 0;
     for (const candidate of candidates) {
       const type = String(candidate.catalog.type || 'sport');
-      let payload;
+      let payload = null;
       try {
         payload = await fetchCachedJson(
           apiUrl(base, 'stream', type, candidate.meta.id),
@@ -1839,13 +1902,42 @@ async function resolveGameRecap(gameInput, options = {}) {
       } catch (error) {
         if (error && error.code === 'RATE_LIMITED') throw error;
         catalogErrors.push(String(candidate.meta.name || candidate.meta.id) + ': ' + String(error && error.message || error));
-        continue;
       }
+
       const rawStreams = Array.isArray(payload && payload.streams)
         ? payload.streams
         : Array.isArray(payload && payload.results) ? payload.results : [];
       providerSourcesFound += rawStreams.length;
-      const streams = hlsSourcesFrom(payload).slice(0, 16).map((stream) => ({
+      let streams = hlsSourcesFrom(payload).slice(0, 16);
+
+      if (!streams.length) {
+        const directUrl = directPlaylistForMeta(candidate.meta);
+        if (directUrl) {
+          streams = [{
+            url: directUrl,
+            type: 'hls',
+            mimeType: 'application/vnd.apple.mpegurl',
+            name: 'Premium Recap',
+            resolution: 'Unknown',
+            description: 'Highfly Premium completed-game recap',
+            headers: {},
+            relayHeaders: {}
+          }];
+        }
+      }
+
+      // Last-chance extraction for providers that put the playlist directly
+      // in metadata instead of returning a stream resource payload.
+      if (!streams.length) {
+        streams = hlsSourcesFrom({
+          streams: [
+            ...(Array.isArray(candidate.meta.videos) ? candidate.meta.videos : []),
+            candidate.meta
+          ]
+        }).slice(0, 16);
+      }
+
+      streams = streams.map((stream) => ({
         ...stream,
         name: String(stream.name || 'Recap').slice(0, 140),
         eventTitle: String(candidate.meta.name || candidate.meta.title || 'Game Recap').slice(0, 160),
@@ -1872,7 +1964,9 @@ async function resolveGameRecap(gameInput, options = {}) {
       reason: providerSourcesFound ? 'NO_PLAYABLE_RECAP' : 'NO_RECAP_STREAMS',
       message: providerSourcesFound
         ? 'The recap was found, but the addon did not return a supported direct media source.'
-        : 'The recap catalog entry was found, but it did not return any stream sources.',
+        : 'The recap catalog entries were found, but none returned a stream. ' +
+          'Catalog errors: ' + (catalogErrors.join(' | ') || 'none'),
+      catalogErrors,
       configPath
     };
   } catch (error) {
