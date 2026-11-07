@@ -2526,9 +2526,9 @@
   function cbbScheduleOptionItems() {
     return [
       { value: 'time', label: 'All games · Start time', section: 'SORT GAMES', detail: 'Keep games in tip-off order' },
-      { value: 'ranked', label: 'Ranked matchups first', section: 'SORT GAMES', detail: 'Prioritize AP Top 25 teams' },
+      { value: 'ranked', label: 'Ranked matchups only', section: 'FILTER GAMES', detail: 'Hide every game without an AP Top 25 team' },
       { value: 'conference', label: 'Group by conference', section: 'SORT GAMES', detail: 'Organize the schedule by league' },
-      { value: 'conference-ranked', label: 'Conference + ranked', section: 'SORT GAMES', detail: 'Group conferences, then rank games' },
+      { value: 'conference-ranked', label: 'Ranked games by conference', section: 'FILTER GAMES', detail: 'Show only AP Top 25 matchups, grouped by conference' },
       ...(state.cbbConferenceEntries || []).map((conference) => ({
         value: 'conference-filter:' + conference.name,
         label: conference.abbr || conference.name,
@@ -2734,12 +2734,21 @@
 
   function cbbRankForTeam(team) {
     if (!team) return null;
-    const fromScoreboard = Number(team.rank);
-    const fromPoll = team.id ? Number(state.cbbNationalRankByTeamId.get(String(team.id))) : NaN;
-    const rank = Number.isFinite(fromScoreboard) && fromScoreboard > 0
-      ? fromScoreboard
-      : fromPoll;
-    return Number.isFinite(rank) && rank > 0 && rank <= 25 ? rank : null;
+    // ESPN may expose the poll position through different fields depending
+    // on whether the team came from a scoreboard or a standings response.
+    const candidates = [
+      team.rank,
+      team.nationalRank,
+      team.apRank,
+      team.pollRank,
+      team.curatedRank && (team.curatedRank.current ?? team.curatedRank.rank),
+      team.rankInfo && (team.rankInfo.current ?? team.rankInfo.rank),
+      team.id ? state.cbbNationalRankByTeamId.get(String(team.id)) : null
+    ];
+    const rank = candidates
+      .map((value) => Number(value))
+      .find((value) => Number.isFinite(value) && value > 0 && value <= 25);
+    return Number.isFinite(rank) ? rank : null;
   }
 
   function cbbGameRankInfo(game) {
