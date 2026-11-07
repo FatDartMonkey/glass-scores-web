@@ -14773,3 +14773,39 @@ html.pwa-installed body {
     grid-template-columns: 16px minmax(0,1fr) auto auto minmax(29px,auto) !important;
   }
 }
+
+
+/* NFL RedZone live stream access card */
+.nfl-redzone-panel {
+  margin: 10px 14px 14px;
+  padding: 13px;
+  border: 1px solid rgba(226,65,80,.34);
+  border-radius: 15px;
+  background: linear-gradient(125deg,rgba(141,32,48,.17),rgba(36,40,48,.42) 56%,rgba(40,45,54,.32));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045);
+}
+.nfl-redzone-panel[hidden] { display: none !important; }
+.nfl-redzone-header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.nfl-redzone-header h2 { margin:3px 0 4px; color:var(--text); font-size:15px; font-weight:950; letter-spacing:.015em; }
+.nfl-redzone-header p { margin:0; color:var(--muted); font-size:10px; line-height:1.4; }
+.nfl-redzone-eyebrow { color:#ff7883; font-size:8px; font-weight:950; letter-spacing:.14em; }
+.nfl-redzone-refresh {
+  flex:0 0 auto; min-height:31px; padding:0 10px; border:1px solid rgba(255,105,120,.34);
+  border-radius:8px; background:rgba(148,34,50,.2); color:#ffc1c7; font-size:9px; font-weight:950;
+}
+.nfl-redzone-status { margin-top:9px; color:var(--muted); font-size:10px; line-height:1.45; }
+.nfl-redzone-sources { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+.nfl-redzone-source {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:13px;
+  min-height:37px; max-width:100%; padding:6px 10px;
+  border:1px solid rgba(255,255,255,.14); border-radius:9px;
+  background:rgba(15,19,26,.55); color:var(--text); text-align:left;
+}
+.nfl-redzone-source strong { font-size:10px; font-weight:900; }
+.nfl-redzone-source small { display:block; margin-top:2px; color:var(--muted); font-size:8px; }
+.nfl-redzone-source .stream-source-play { color:#ff9ba4; white-space:nowrap; font-size:9px; font-weight:950; }
+.nfl-redzone-source:disabled, .nfl-redzone-refresh:disabled { opacity:.55; cursor:wait; }
+@media (max-width:640px) {
+  .nfl-redzone-panel { margin:9px 9px 12px; padding:11px; }
+  .nfl-redzone-header h2 { font-size:14px; }
+}
