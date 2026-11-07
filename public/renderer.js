@@ -9975,41 +9975,29 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     const openF1 = data.openF1 || {};
     const openF1Meetings = Array.isArray(openF1.meetings) ? openF1.meetings : [];
-    const calendar = openF1Meetings.length
-      ? openF1Meetings.map((meeting) => ({
-          id: meeting.meetingKey,
-          name: meeting.name,
-          location: meeting.location,
-          country: meeting.country,
-          circuit: meeting.circuit,
-          startDate: meeting.dateStart,
-          endDate: meeting.dateEnd,
-          sessions: Array.isArray(meeting.sessions) ? meeting.sessions : [],
-          isCancelled: meeting.isCancelled === true
-        }))
-      : (Array.isArray(data.calendar) ? data.calendar : []);
+    const jolpicaCalendar = Array.isArray(data.calendar) ? data.calendar : [];
+    const calendar = jolpicaCalendar.length ? jolpicaCalendar : openF1Meetings.map((meeting) => ({
+      id: meeting.meetingKey, name: meeting.name, location: meeting.location,
+      country: meeting.country, circuit: meeting.circuit, startDate: meeting.dateStart,
+      endDate: meeting.dateEnd, sessions: Array.isArray(meeting.sessions) ? meeting.sessions : [],
+      isCancelled: meeting.isCancelled === true
+    }));
     const events = Array.isArray(data.events) ? data.events : [];
     const drivers = Array.isArray(data.drivers) ? data.drivers : [];
     const constructors = Array.isArray(data.constructors) ? data.constructors : [];
     const now = Date.now();
     const openF1NextRace = openF1.nextRace || null;
-    const nextRace = openF1NextRace && openF1NextRace.meeting
-      ? {
-          name: openF1NextRace.meeting.name,
-          location: openF1NextRace.meeting.location,
-          country: openF1NextRace.meeting.country,
-          circuit: openF1NextRace.meeting.circuit,
-          startDate: openF1NextRace.meeting.dateStart,
-          endDate: openF1NextRace.meeting.dateEnd,
-          sessions: openF1NextRace.sessions || []
-        }
-      : calendar.find((race) => {
-          const end = Date.parse(race.endDate || race.startDate || '');
-          return Number.isFinite(end) && end >= now;
-        }) || calendar.find((race) => {
-          const start = Date.parse(race.startDate || '');
-          return Number.isFinite(start) && start >= now;
-        });
+    const nextRace = calendar.find((race) => {
+      const start = Date.parse(race.startDate || '');
+      const end = Date.parse(race.endDate || '');
+      return Number.isFinite(start) && start <= now && Number.isFinite(end) && end >= now;
+    }) || calendar.find((race) => {
+      const start = Date.parse(race.startDate || '');
+      const end = Date.parse(race.endDate || race.startDate || '');
+      return !race.isCancelled && Number.isFinite(end) && end >= now &&
+        (!Number.isFinite(start) || start >= now || end >= now);
+    }) || calendar.filter((race) => !race.isCancelled)
+      .sort((a, b) => Date.parse(b.startDate || '') - Date.parse(a.startDate || ''))[0] || null;
     const completedRaces = calendar.filter((race) => {
       const end = Date.parse(race.endDate || '');
       return Number.isFinite(end) && end < now;
@@ -10022,6 +10010,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       [
         { label: 'SEASON', value: String(data.season || '—'), detail: 'Formula 1' },
         { label: 'RACE WEEKENDS', value: String(calendar.length || '—'), detail: completedRaces.length + ' completed' },
+        ...(leader ? [{ label: 'DRIVER LEADER', value: leader.name, detail: String(leader.points ?? '—') + ' points' }] : []),
+        ...(constructorLeader ? [{ label: 'CONSTRUCTOR LEADER', value: constructorLeader.name, detail: String(constructorLeader.points ?? '—') + ' points' }] : [])
       ].forEach((item) => {
         const card = el('article', 'motorsports-stat-card');
         card.append(
@@ -10127,6 +10117,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.motorsportsLatestResults) {
       els.motorsportsLatestResults.replaceChildren();
       const openF1Latest = openF1.latestRace;
+      const normalizedLatest = data.latestRace || null;
       if (openF1Latest && Array.isArray(openF1Latest.results) && openF1Latest.results.length) {
         const meetingName = openF1Latest.meeting && openF1Latest.meeting.name || 'Latest Grand Prix';
         const sessionName = openF1Latest.session && openF1Latest.session.name || 'Race';
@@ -10143,6 +10134,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             { label: 'FASTEST LAP', value: (row) => row.fastestLapTime || (row.fastestLap ? 'YES' : '—') }
           ],
           'No OpenF1 race results were returned.',
+          20
+        ));
+      } else if (normalizedLatest && Array.isArray(normalizedLatest.results) && normalizedLatest.results.length) {
+        const meetingName = normalizedLatest.meeting && normalizedLatest.meeting.name || 'Latest Grand Prix';
+        els.motorsportsLatestResults.append(el('div', 'motorsports-results-subheading', meetingName + ' · Race'));
+        els.motorsportsLatestResults.append(motorsportsTable(
+          normalizedLatest.results,
+          [
+            { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
+            { label: 'DRIVER', value: (row) => row.name },
+            { label: 'TEAM', value: (row) => row.team || '—' },
+            { label: 'GRID', value: (row) => row.grid ?? '—' },
+            { label: 'TIME / GAP', value: (row) => row.duration || row.gap || row.status || '—' },
+            { label: 'PTS', value: (row) => row.points ?? '—' },
+            { label: 'FASTEST LAP', value: (row) => row.fastestLapTime || (row.fastestLap ? 'YES' : '—') }
+          ],
+          'No race results are available from Jolpica.',
           20
         ));
       } else {
