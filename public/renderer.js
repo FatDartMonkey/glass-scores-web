@@ -2815,13 +2815,29 @@
       favorites,
       pinFavorites
     );
-    if (state.tab === 'CBB' && String(state.cbbScheduleSort || '').startsWith('conference-filter:')) {
-      const selectedConference = state.cbbScheduleSort.slice('conference-filter:'.length).toLowerCase();
-      orderedGames = orderedGames.filter((game) =>
-        [game && game.away, game && game.home].some((team) =>
-          cbbConferenceForTeam(team).toLowerCase() === selectedConference
-        )
-      );
+    if (state.tab === 'CBB') {
+      const scheduleMode = String(state.cbbScheduleSort || 'time');
+
+      // Ranked modes are strict filters: never show an unranked matchup.
+      // A game qualifies when at least one team is in the AP Top 25.
+      if (scheduleMode === 'ranked' || scheduleMode === 'conference-ranked') {
+        orderedGames = orderedGames.filter((game) =>
+          cbbGameRankInfo(game).rankedCount > 0
+        );
+      }
+
+      // An individual conference selection shows only true intraconference
+      // matchups. Cross-conference games involving one selected team stay hidden.
+      if (scheduleMode.startsWith('conference-filter:')) {
+        const selectedConference = scheduleMode.slice('conference-filter:'.length).trim().toLowerCase();
+        orderedGames = orderedGames.filter((game) => {
+          const awayConference = cbbConferenceForTeam(game && game.away).toLowerCase();
+          const homeConference = cbbConferenceForTeam(game && game.home).toLowerCase();
+          return !!selectedConference &&
+            awayConference === selectedConference &&
+            homeConference === selectedConference;
+        });
+      }
     }
     const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames) : orderedGames;
     return prioritizePinnedGame(sortedGames);
