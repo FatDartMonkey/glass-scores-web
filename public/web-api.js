@@ -157,6 +157,20 @@
     return payload;
   }
 
+  async function resolveGameRecap(game) {
+    const response = await fetchWithAccess('/api/stream/recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ game })
+    });
+    let payload;
+    try { payload = await response.json(); } catch (_) {
+      throw new Error(`The recap service returned HTTP ${response.status}.`);
+    }
+    if (!response.ok) throw new Error(payload.message || `Recap service error ${response.status}`);
+    return payload;
+  }
+
   async function callStreamApi(path, body) {
     const response = await fetchWithAccess(path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -222,6 +236,7 @@
       }
     },
     resolveLiveStream,
+    resolveGameRecap,
     fetchStreamCatalogs: (forceRefresh = false) => callStreamApi('/api/streams/catalogs' + (forceRefresh ? '?force=1' : '')), 
     fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
     resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
