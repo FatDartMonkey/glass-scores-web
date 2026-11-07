@@ -22,6 +22,10 @@
   let targetSlot = null;
   let audioOwner = null;
   let resolveQueue = Promise.resolve();
+  let castContext = null;
+  let castApiAvailable = false;
+  let pseudoFullscreen = false;
+  let idleTimer = null;
   let games = readGames();
   const slots = [null, null, null, null];
 
@@ -108,8 +112,200 @@
     });
   }
 
+  function supportsAirPlay(video) {
+    return !!(video && (
+      typeof video.webkitShowPlaybackTargetPicker === 'function' ||
+      (video.remote && typeof video.remote.prompt === 'function')
+    ));
+  }
+
+  function sourceHasRemoteHeaders(source) {
+    const headers = source && source.headers && typeof source.headers === 'object'
+      ? source.headers : {};
+    const relayHeaders = source && source.relayHeaders && typeof source.relayHeaders === 'object'
+      ? source.relayHeaders : {};
+    return Object.keys(headers).length > 0 || Object.keys(relayHeaders).length > 0;
+  }
+
+  function setCastAvailability(available) {
+    castApiAvailable = available === true;
+    slots.forEach((slot) => {
+      if (slot && slot.castButton) slot.castButton.hidden = !castApiAvailable;
+    });
+  }
+
+  function initializeCastSdk() {
+    window.__onGCastApiAvailable = (available) => {
+      if (!available || !window.cast || !window.cast.framework || !window.chrome || !window.chrome.cast) {
+        setCastAvailability(false);
+        return;
+      }
+      try {
+        castContext = window.cast.framework.CastContext.getInstance();
+        castContext.setOptions({
+          receiverApplicationId: window.chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845',
+          autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+        });
+        setCastAvailability(true);
+      } catch (error) {
+        console.warn('[multiview] Google Cast initialization failed:', error);
+        setCastAvailability(false);
+      }
+    };
+
+    if (window.cast && window.cast.framework && window.chrome && window.chrome.cast) {
+      window.__onGCastApiAvailable(true);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    script.async = true;
+    script.onerror = () => {
+      setCastAvailability(false);
+      console.info('[multiview] Google Cast SDK is unavailable in this browser.');
+    };
+    document.head.appendChild(script);
+  }
+
+  async function castSlot(slot) {
+    if (!slot || slot.destroyed || !castApiAvailable || !castContext) {
+      setSlotStatus(slot, 'Google Cast is not available in this browser. Try Chrome on desktop or Android.');
+      return;
+    }
+    const source = slot.streams[slot.currentSourceIndex];
+    if (!source || !source.url) {
+      setSlotStatus(slot, 'Choose a stream source before casting.');
+      return;
+    }
+    if (sourceHasRemoteHeaders(source)) {
+      setSlotStatus(slot, 'This source requires private request headers that a standard Cast receiver cannot use. Try another source.');
+      return;
+    }
+
+    let mediaUrl;
+    try {
+      mediaUrl = new URL(String(source.url));
+      if (mediaUrl.protocol !== 'https:' || mediaUrl.username || mediaUrl.password) {
+        throw new Error('A public HTTPS stream URL is required for Chromecast.');
+      }
+    } catch (error) {
+      setSlotStatus(slot, error.message || 'This stream URL cannot be sent to Chromecast.');
+      return;
+    }
+
+    const type = String(source.type || '').toLowerCase();
+    const mimeType = source.mimeType ||
+      (type === 'hls' || /\.m3u8(?:$|[?#])/i.test(mediaUrl.href)
+        ? 'application/x-mpegURL'
+        : type === 'dash' || /\.mpd(?:$|[?#])/i.test(mediaUrl.href)
+          ? 'application/dash+xml'
+          : type === 'file' ? 'video/mp4' : '');
+    if (!mimeType) {
+      setSlotStatus(slot, 'This stream type cannot be identified for Chromecast playback.');
+      return;
+    }
+
+    try {
+      setSlotStatus(slot, 'Connecting to Chromecast…');
+      let session = castContext.getCurrentSession();
+      if (!session) {
+        await castContext.requestSession();
+        session = castContext.getCurrentSession();
+      }
+      if (!session) throw new Error('No Cast device was selected.');
+
+      const mediaInfo = new window.chrome.cast.media.MediaInfo(mediaUrl.toString(), mimeType);
+      mediaInfo.streamType = String(slot.game.state || '').toLowerCase() === 'in'
+        ? window.chrome.cast.media.StreamType.LIVE
+        : window.chrome.cast.media.StreamType.BUFFERED;
+      const metadata = new window.chrome.cast.media.GenericMediaMetadata();
+      metadata.title = matchup(slot.game);
+      metadata.subtitle = source.name || 'Scores & Streams';
+      mediaInfo.metadata = metadata;
+
+      const request = new window.chrome.cast.media.LoadRequest(mediaInfo);
+      request.autoplay = true;
+      await session.loadMedia(request);
+
+      if (slot.hls) {
+        try { slot.hls.stopLoad(); } catch (_) {}
+      }
+      if (slot.dash && typeof slot.dash.pause === 'function') {
+        try { slot.dash.pause(); } catch (_) {}
+      }
+      slot.video.pause();
+      setSlotStatus(slot, 'Playing ' + matchup(slot.game) + ' on your Cast device.');
+      setGlobalStatus('Casting ' + matchup(slot.game) + '. This sends one game, not the full four-screen grid.');
+    } catch (error) {
+      const message = error && (error.description || error.message) || 'Cast could not start.';
+      setSlotStatus(slot, 'Chromecast error: ' + message);
+    }
+  }
+
+  function launchAirPlay(slot) {
+    if (!slot || slot.destroyed) return;
+    const source = slot.streams[slot.currentSourceIndex];
+    if (!source || !source.url) {
+      setSlotStatus(slot, 'Choose a stream source before using AirPlay.');
+      return;
+    }
+    if (sourceHasRemoteHeaders(source)) {
+      setSlotStatus(slot, 'This source requires private headers and cannot be handed directly to AirPlay. Try another source.');
+      return;
+    }
+    const type = String(source.type || '').toLowerCase();
+    if (type === 'dash' || /\.mpd(?:$|[?#])/i.test(String(source.url))) {
+      setSlotStatus(slot, 'AirPlay needs a direct HLS or video URL. Choose an HLS source instead.');
+      return;
+    }
+
+    let url;
+    try {
+      url = new URL(String(source.url));
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('An HTTPS media URL is required for AirPlay.');
+    } catch (error) {
+      setSlotStatus(slot, error.message || 'This source cannot be sent to AirPlay.');
+      return;
+    }
+
+    // hls.js uses Media Source Extensions, which cannot be transferred to
+    // AirPlay as a remote playback URL. Switch this element to the original
+    // HLS playlist so Safari can hand the URL to the Apple TV.
+    destroyPlayback(slot);
+    slot.video.setAttribute('x-webkit-airplay', 'allow');
+    slot.video.disableRemotePlayback = false;
+    slot.video.src = url.toString();
+    slot.video.load();
+    setAudioOwner(slot.index);
+
+    try {
+      if (typeof slot.video.webkitShowPlaybackTargetPicker === 'function') {
+        slot.video.webkitShowPlaybackTargetPicker();
+      } else if (slot.video.remote && typeof slot.video.remote.prompt === 'function') {
+        slot.video.remote.prompt().catch((error) => {
+          setSlotStatus(slot, 'AirPlay device picker could not open: ' + (error && error.message || 'unsupported browser'));
+        });
+      } else {
+        setSlotStatus(slot, 'AirPlay is available in Safari on Apple devices. Open MultiView in Safari to use it.');
+        return;
+      }
+      slot.video.play().catch(() => {});
+      setSlotStatus(slot, 'Choose an AirPlay device from the system picker.');
+    } catch (error) {
+      setSlotStatus(slot, 'AirPlay could not start: ' + (error && error.message || error));
+    }
+  }
+
   function setFullscreenState(isFullscreen) {
     document.body.classList.toggle('mv-fullscreen', isFullscreen);
+    if (!isFullscreen) {
+      document.body.classList.remove('mv-idle');
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = null;
+    } else {
+      revealFullscreenControls();
+    }
     if (els.fullscreen) {
       els.fullscreen.hidden = isFullscreen;
       els.fullscreen.setAttribute('aria-pressed', String(isFullscreen));
@@ -123,25 +319,39 @@
     if (footer) footer.hidden = isFullscreen;
   }
 
+  function revealFullscreenControls() {
+    if (!document.body.classList.contains('mv-fullscreen')) return;
+    document.body.classList.remove('mv-idle');
+    if (idleTimer) clearTimeout(idleTimer);
+    const delay = window.matchMedia && window.matchMedia('(max-width: 760px)').matches ? 3800 : 2600;
+    idleTimer = setTimeout(() => {
+      if (document.body.classList.contains('mv-fullscreen') && !els.picker.hidden) return;
+      if (document.body.classList.contains('mv-fullscreen')) document.body.classList.add('mv-idle');
+    }, delay);
+  }
+
   async function enterBorderlessFullscreen() {
     try {
-      if (!document.fullscreenElement) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
       }
-      setFullscreenState(!!document.fullscreenElement);
-      if (!document.fullscreenElement) {
-        setGlobalStatus('Fullscreen was not granted by the browser. Use F11 for browser fullscreen.');
-      }
-    } catch (error) {
-      setGlobalStatus('Could not enter fullscreen. Use F11 or check the browser fullscreen permission.');
+    } catch (_) {
+      // Some mobile browsers do not expose document fullscreen. Use the
+      // fixed-viewport fallback below so the video grid still fills the page.
+    }
+    pseudoFullscreen = !document.fullscreenElement;
+    setFullscreenState(true);
+    if (pseudoFullscreen) {
+      setGlobalStatus('Full-viewport mode enabled. Your browser may keep its own top and bottom bars visible.');
     }
   }
 
   async function exitBorderlessFullscreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-    } catch (_) {}
-    setFullscreenState(!!document.fullscreenElement);
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch (_) {}
+    }
+    pseudoFullscreen = false;
+    setFullscreenState(false);
   }
 
   function renderGrid() {
@@ -196,8 +406,13 @@
     actions.className = 'mv-tile-actions';
     const playPause = makeIconButton('Ⅱ', 'Pause or resume this stream');
     const fullscreen = makeIconButton('⛶', 'Expand this screen');
-    const remove = makeIconButton('×', 'Remove this game');
-    actions.append(playPause, fullscreen, remove);
+    const castButton = makeIconButton('CAST', 'Cast this game to a Chromecast or Google Cast TV');
+    castButton.classList.add('mv-remote-btn', 'mv-cast-btn');
+    castButton.hidden = true;
+    const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
+    airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
+    airplayButton.hidden = !supportsAirPlay(video);
+    actions.append(playPause, castButton, airplayButton, fullscreen, remove);
     head.append(titleWrap, actions);
 
     const stage = document.createElement('div');
@@ -244,7 +459,7 @@
 
     const slot = {
       index, game, tile, title, video, stage, status, sourceSelect,
-      audio, volume, playPause, fullscreen, hls: null, dash: null,
+      audio, volume, playPause, castButton, airplayButton, fullscreen, hls: null, dash: null,
       streams: [], currentSourceIndex: -1, fatalRetries: 0, destroyed: false
     };
 
@@ -312,6 +527,8 @@
       }
     });
 
+    castButton.addEventListener('click', () => void castSlot(slot));
+    airplayButton.addEventListener('click', () => launchAirPlay(slot));
     remove.addEventListener('click', () => removeSlot(index));
     return slot;
   }
@@ -639,8 +856,16 @@
   if (els.fullscreen) els.fullscreen.addEventListener('click', () => void enterBorderlessFullscreen());
   if (els.exitFullscreen) els.exitFullscreen.addEventListener('click', () => void exitBorderlessFullscreen());
   document.addEventListener('fullscreenchange', () => {
-    setFullscreenState(!!document.fullscreenElement);
+    if (!document.fullscreenElement) pseudoFullscreen = false;
+    setFullscreenState(!!document.fullscreenElement || pseudoFullscreen);
   });
+  ['pointermove', 'pointerdown', 'touchstart', 'wheel'].forEach((eventName) => {
+    document.addEventListener(eventName, revealFullscreenControls, { passive: true });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (document.body.classList.contains('mv-fullscreen')) revealFullscreenControls();
+  });
+
   document.addEventListener('keydown', (event) => {
     if ((event.key === 'f' || event.key === 'F') && !event.ctrlKey && !event.metaKey && !event.altKey &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName)) {
@@ -680,6 +905,7 @@
     if (event.key === 'Escape' && !els.picker.hidden) closePicker();
   });
 
+  initializeCastSdk();
   renderGrid();
   if (!games.length) {
     setGlobalStatus('No loaded game list was received. Return to Scores and reopen MultiView after loading schedules.');
