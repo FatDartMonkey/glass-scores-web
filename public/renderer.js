@@ -3076,7 +3076,7 @@
       raw.sportName, raw.league, raw.category, raw.channel,
       raw.channelName, raw.channelType, raw.type
     ].filter(Boolean).join(' ').toLowerCase();
-    return /red\\s*zone|redzone/.test(values);
+    return /red\s*zone|redzone/.test(values);
   }
 
   function renderNflRedZonePanel() {
@@ -3097,11 +3097,11 @@
 
     if (cache.loading && !cache.entries.length) return;
     if (!cache.entries.length) {
-      els.nflRedZoneSources.append(
-        el('div', 'nfl-redzone-status', cache.loadedAt
-          ? 'RedZone was not found in the available addon catalogs. Check that your Premium addon includes the NFL RedZone channel.'
-          : 'RedZone will appear here when it is found in your configured addon.')
-      );
+      if (!cache.loadedAt) {
+        els.nflRedZoneSources.append(
+          el('div', 'nfl-redzone-status', 'RedZone will appear here when it is found in your configured addon.')
+        );
+      }
       return;
     }
 
