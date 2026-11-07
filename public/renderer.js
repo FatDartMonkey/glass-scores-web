@@ -12865,59 +12865,56 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   buildSettingsDrawerUI();
   const multiViewBtn = document.getElementById('multiViewBtn');
-  if (multiViewBtn) {
-    multiViewBtn.addEventListener('click', () => {
-      const compactGames = allGamesCombined()
-        .filter((game) => game && game.id && game.away && game.home &&
-          ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase()) &&
-          !isGameActuallyFinished(game))
-        .map((game) => ({
-          id: String(game.id),
-          league: String(game.league || '').toUpperCase(),
-          date: game.date || game.startTime || game.startDate || null,
-          state: String(game.state || '').toLowerCase(),
-          name: game.name || game.eventName || '',
-          eventName: game.eventName || '',
-          statusName: game.statusName || '',
-          shortDetail: game.shortDetail || '',
-          away: {
-            id: game.away.id || null,
-            abbr: game.away.abbr || game.away.abbreviation || '',
-            name: game.away.name || game.away.shortName || '',
-            fullName: game.away.fullName || game.away.displayName || game.away.name || '',
-            logo: game.away.logo || ''
-          },
-          home: {
-            id: game.home.id || null,
-            abbr: game.home.abbr || game.home.abbreviation || '',
-            name: game.home.name || game.home.shortName || '',
-            fullName: game.home.fullName || game.home.displayName || game.home.name || '',
-            logo: game.home.logo || ''
-          }
-        }))
-        .sort((a, b) => {
-          const liveA = a.state === 'in' ? 0 : 1;
-          const liveB = b.state === 'in' ? 0 : 1;
-          return liveA - liveB || String(a.date || '').localeCompare(String(b.date || ''));
-        })
-        .slice(0, 240);
-
-      try {
-        localStorage.setItem('scores-and-streams-multiview-games-v1', JSON.stringify(compactGames));
-      } catch (error) {
-        console.warn('[multiview] Could not save the current schedule snapshot:', error);
-      }
-
-      const popup = window.open('/multiview.html', 'scores-and-streams-multiview',
-        'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
-      if (popup) {
-        try { popup.location.href = '/multiview.html'; } catch (_) {}
-        try { popup.focus(); } catch (_) {}
-      } else {
-        window.location.assign('/multiview.html');
-      }
-    });
-  }
+  const multiViewOverlay = document.getElementById('multiViewInApp');
+  const multiViewFrame = document.getElementById('multiViewInAppFrame');
+  const closeMultiViewOverlay = () => {
+    if (!multiViewOverlay) return;
+    multiViewOverlay.hidden = true;
+    if (multiViewFrame) multiViewFrame.src = 'about:blank';
+    document.body.classList.remove('multiview-inapp-open');
+  };
+  const openMultiViewOverlay = () => {
+    if (!multiViewOverlay || !multiViewFrame) return;
+    const compactGames = allGamesCombined()
+      .filter((game) => game && game.id && game.away && game.home &&
+        ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase()) &&
+        !isGameActuallyFinished(game))
+      .map((game) => ({
+        id: String(game.id), league: String(game.league || '').toUpperCase(),
+        date: game.date || game.startTime || game.startDate || null,
+        state: String(game.state || '').toLowerCase(),
+        name: game.name || game.eventName || '', eventName: game.eventName || '',
+        statusName: game.statusName || '', shortDetail: game.shortDetail || '',
+        away: {
+          id: game.away.id || null, abbr: game.away.abbr || game.away.abbreviation || '',
+          name: game.away.name || game.away.shortName || '',
+          fullName: game.away.fullName || game.away.displayName || game.away.name || '',
+          logo: game.away.logo || ''
+        },
+        home: {
+          id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
+          name: game.home.name || game.home.shortName || '',
+          fullName: game.home.fullName || game.home.displayName || game.home.name || '',
+          logo: game.home.logo || ''
+        }
+      }))
+      .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
+        String(a.date || '').localeCompare(String(b.date || '')))
+      .slice(0, 240);
+    try { localStorage.setItem('scores-and-streams-multiview-games-v1', JSON.stringify(compactGames)); }
+    catch (error) { console.warn('[multiview] Could not save schedule snapshot:', error); }
+    multiViewOverlay.hidden = false;
+    document.body.classList.add('multiview-inapp-open');
+    multiViewFrame.src = '/multiview.html?v=in-app-20261107-1';
+  };
+  if (multiViewBtn) multiViewBtn.addEventListener('click', openMultiViewOverlay);
+  const closeMultiViewButton = document.getElementById('closeMultiViewInApp');
+  if (closeMultiViewButton) closeMultiViewButton.addEventListener('click', closeMultiViewOverlay);
+  window.addEventListener('message', (event) => {
+    if (event.origin === location.origin && event.data && event.data.type === 'scores-multiview-close') {
+      closeMultiViewOverlay();
+    }
+  });
 
   if (els.settingsBtn) els.settingsBtn.addEventListener('click', openSettingsDrawer);
   if (els.themeToggle) {
