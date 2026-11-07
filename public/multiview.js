@@ -406,18 +406,20 @@
     actions.className = 'mv-tile-actions';
     const playPause = makeIconButton('Ⅱ', 'Pause or resume this stream');
     const fullscreen = makeIconButton('⛶', 'Expand this screen');
+    const remove = makeIconButton('×', 'Remove this game');
     const castButton = makeIconButton('CAST', 'Cast this game to a Chromecast or Google Cast TV');
     castButton.classList.add('mv-remote-btn', 'mv-cast-btn');
     castButton.hidden = !castApiAvailable;
     const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
     airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
-    airplayButton.hidden = !supportsAirPlay(video);
+    airplayButton.hidden = true;
     actions.append(playPause, castButton, airplayButton, fullscreen, remove);
     head.append(titleWrap, actions);
 
     const stage = document.createElement('div');
     stage.className = 'mv-video-stage';
     const video = document.createElement('video');
+    airplayButton.hidden = !supportsAirPlay(video);
     video.autoplay = true;
     video.playsInline = true;
     video.preload = 'auto';
