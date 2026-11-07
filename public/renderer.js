@@ -11779,6 +11779,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
   }
   function paintTabs() {
+    document.documentElement.dataset.activeSport = String(state.tab || 'LIVE');
+    document.documentElement.dataset.homeView = String(state.homeView || 'scores');
     const index = Math.max(0, TABS.indexOf(state.tab));
     if (els.liveFilters) els.liveFilters.hidden = true;
     if (els.soccerCompetitionSelect) {
