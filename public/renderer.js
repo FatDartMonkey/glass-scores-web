@@ -3322,7 +3322,8 @@
       els.nflRedZonePanel.hidden = !showRedZone;
       if (showRedZone) {
         renderNflRedZonePanel();
-        if (!nflRedZoneState.loadedAt && !nflRedZoneState.loading) {
+        if (!nflRedZoneState.loading &&
+            (!nflRedZoneState.loadedAt || Date.now() - nflRedZoneState.loadedAt >= 5 * 60 * 1000)) {
           void loadNflRedZoneCatalog(false);
         }
       }
