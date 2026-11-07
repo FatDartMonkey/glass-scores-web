@@ -20,7 +20,7 @@
         <button type="button" data-layout="4" aria-pressed="false">4 VIEW</button>
       </div>
       <button type="button" id="addGameBtn" class="mv-primary">＋ ADD GAME</button>
-      <button type="button" id="castMultiViewBtn" class="mv-cast-all" title="Cast the complete 2-view or 4-view layout">CAST MULTIVIEW</button>
+      <button type="button" id="tvModeBtn" class="mv-cast-all" title="Prepare this screen for free tab or screen mirroring">TV CASTING MODE</button>
       <button type="button" id="fullscreenBtn" class="mv-fullscreen-btn" aria-pressed="false" title="Borderless fullscreen">⛶ FULLSCREEN</button>
     </div>
   </header>
@@ -59,9 +59,20 @@
     </aside>
   </div>
 
+  <section id="tvCastHelp" class="tv-cast-help" hidden role="dialog" aria-modal="true" aria-labelledby="tvCastTitle">
+    <div class="tv-cast-card">
+      <button type="button" id="closeTvCastHelp" class="tv-cast-close" aria-label="Close">×</button>
+      <h2 id="tvCastTitle">Cast MultiView for free</h2>
+      <p>Your full 2-view or 4-view screen is ready. Start screen or tab mirroring from your device:</p>
+      <div class="tv-cast-platform"><strong>Windows / Chrome</strong><span>Open Chrome ⋮ → Cast, save and share → Cast tab. Choose your TV.</span></div>
+      <div class="tv-cast-platform"><strong>Android</strong><span>Open Google Home → select your TV → Cast my screen. Keep Scores &amp; Streams open.</span></div>
+      <p class="tv-cast-note">Keep this page open while casting. Your computer or phone decodes the streams; the TV mirrors the complete MultiView screen. Performance depends on your device and network.</p>
+      <button type="button" id="startTvCastBtn" class="mv-primary">ENTER FULLSCREEN TV MODE</button>
+    </div>
+  </section>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-api.js?v=premium-recaps-20261107-1"></script>
-  <script src="/multiview.js?v=cast-grid-20261107-1"></script>
+  <script src="/multiview.js?v=free-tv-cast-20261107-1"></script>
 </body>
 </html>
