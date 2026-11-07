@@ -19,6 +19,7 @@
   let layout = 2;
   let targetSlot = null;
   let audioOwner = null;
+  let resolveQueue = Promise.resolve();
   let games = readGames();
   const slots = [null, null, null, null];
 
@@ -567,8 +568,10 @@
     const slot = createSlot(game, index);
     slots[index] = slot;
     renderGrid();
-    setGlobalStatus('Searching streams for ' + matchup(game) + '…');
-    await resolveSlot(slot);
+    setGlobalStatus('Queued stream lookup for ' + matchup(game) + '…');
+    const pending = resolveQueue.then(() => resolveSlot(slot));
+    resolveQueue = pending.catch(() => {});
+    await pending;
     renderGrid();
   }
 
