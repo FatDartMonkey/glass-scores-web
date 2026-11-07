@@ -14883,3 +14883,16 @@ html.pwa-installed body {
 
 /* Only show the schedule picker for the selected college sport. */
 .cbb-schedule-toolbar[hidden] { display: none !important; }
+
+
+/* Hard guard: show only the schedule picker belonging to the active college sport. */
+html:not([data-active-sport="CBB"]) #cbbScheduleToolbar,
+html:not([data-active-sport="CFB"]) #cfbScheduleToolbar,
+html:not([data-home-view="scores"]) #cbbScheduleToolbar,
+html:not([data-home-view="scores"]) #cfbScheduleToolbar {
+  display: none !important;
+}
+html[data-active-sport="CBB"] #cfbScheduleToolbar,
+html[data-active-sport="CFB"] #cbbScheduleToolbar {
+  display: none !important;
+}
