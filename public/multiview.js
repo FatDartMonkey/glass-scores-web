@@ -866,7 +866,8 @@
   if (els.exitFullscreen) els.exitFullscreen.addEventListener('click', () => void exitBorderlessFullscreen());
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement) pseudoFullscreen = false;
-    setFullscreenState(!!document.fullscreenElement || pseudoFullscreen);
+    const pageIsFullscreen = document.fullscreenElement === document.documentElement || pseudoFullscreen;
+    setFullscreenState(pageIsFullscreen);
   });
   ['pointermove', 'pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach((eventName) => {
     document.addEventListener(eventName, revealFullscreenControls, { passive: true });
