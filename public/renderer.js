@@ -265,7 +265,6 @@
       loading: false,
       error: '',
       search: '',
-      typeFilter: 'all',
       expandedKey: ''
     },
     settings: {
@@ -9303,7 +9302,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
       const activeStreamCategory = streamHubCategory();
       const isMotorsportsStreamView = !!activeStreamCategory &&
-        (activeStreamCategory.key === 'motorsports' || activeStreamCategory.key === 'all-sports');
+        (activeStreamCategory.key === 'all-sports' || isMotorsportsStreamCategory(activeStreamCategory));
       const isF1EventCard = isMotorsportsStreamView && isFormulaOneLiveEvent(item);
       if (isF1EventCard && Array.isArray(state.streamsHub.f1ChannelItems)) {
         const seenUrls = new Set(item.streams.map((stream) => String(stream && stream.url || '')).filter(Boolean));
@@ -9431,7 +9430,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           const rows = Array.isArray(response.items) ? response.items : [];
           for (const entry of rows) {
             if (!entry || !entry.id) continue;
-            const isMotorsportsCatalog = category.key === 'motorsports' || category.key === 'all-sports';
+            const isMotorsportsCatalog = category.key === 'all-sports' || isMotorsportsStreamCategory(category);
             if (isMotorsportsCatalog && isF1SkySportsChannelEntry(entry)) {
               const channelKey = catalog.id + ':' + entry.id;
               if (!hub.f1ChannelItems.some((channel) => channel.key === channelKey)) {
@@ -11847,19 +11846,6 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     state.streamsHub.search = els.streamCatalogSearch.value || '';
     renderStreamHub();
   });
-  if (els.streamTypeFilters) {
-    els.streamTypeFilters.querySelectorAll('[data-stream-type]').forEach((button) => {
-      button.addEventListener('click', () => {
-        state.streamsHub.typeFilter = button.dataset.streamType || 'all';
-        els.streamTypeFilters.querySelectorAll('[data-stream-type]').forEach((item) => {
-          const active = item === button;
-          item.classList.toggle('active', active);
-          item.setAttribute('aria-pressed', String(active));
-        });
-        renderStreamHub();
-      });
-    });
-  }
   if (els.streamCatalogMoreBtn) els.streamCatalogMoreBtn.addEventListener('click', () => {
     if (state.streamsHub.categoryKey) {
       void loadStreamHubCategory(state.streamsHub.categoryKey, true);
