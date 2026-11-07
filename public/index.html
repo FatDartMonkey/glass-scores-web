@@ -166,6 +166,29 @@
             </select>
           </div>
         </div>
+        <div id="cfbScheduleToolbar" class="cfb-schedule-toolbar no-drag" style="display:none">
+          <div class="cfb-schedule-toolbar-copy">
+            <span class="cfb-schedule-toolbar-label">COLLEGE FOOTBALL</span>
+            <span class="cfb-schedule-toolbar-subtitle">Schedule filters</span>
+          </div>
+          <div class="cfb-schedule-picker" id="cfbSchedulePicker">
+            <button type="button" class="cfb-schedule-trigger" id="cfbScheduleTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="cfbScheduleMenu">
+              <span class="cfb-schedule-picker-icon" aria-hidden="true">🏈</span>
+              <span class="cfb-schedule-picker-copy">
+                <span class="cfb-schedule-picker-kicker">SORT / FILTER</span>
+                <strong id="cfbScheduleLabel">All games · Start time</strong>
+              </span>
+              <svg class="cfb-schedule-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
+            <div class="cfb-schedule-menu" id="cfbScheduleMenu" role="listbox" aria-label="College Football schedule filters" hidden></div>
+            <select id="cfbScheduleSort" class="cfb-schedule-native-select" aria-label="College Football schedule filter" tabindex="-1" aria-hidden="true">
+              <option value="time">All games · Start time</option>
+              <option value="ranked">Ranked matchups first</option>
+              <option value="conference">Group by conference</option>
+              <option value="conference-ranked">Conferences + ranked first</option>
+            </select>
+          </div>
+        </div>
         <section class="live-filters no-drag" id="liveFilters" aria-label="Filter live games" hidden></section>
         <section id="scoresPanel" class="home-view-panel scores-panel">
           <section id="featuredGame" class="featured-game" hidden></section>
