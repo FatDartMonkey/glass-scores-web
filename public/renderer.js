@@ -3507,14 +3507,25 @@
     streams.forEach((stream, index) => {
       const option = document.createElement('option');
       option.value = String(index);
-      const resolution = stream.resolution || 'Unknown';
-      option.textContent = `${resolution} · ${stream.name || `Stream ${index + 1}`}`;
+      const hasResolution = !!stream.resolution && stream.resolution !== 'Unknown';
+      const resolution = hasResolution ? stream.resolution : '';
+      const name = stream.name || `Stream ${index + 1}`;
+      const premium = stream.premium === true || /premium/i.test(name + ' ' + (stream.description || ''));
+      option.textContent = premium
+        ? `PREMIUM · ${[resolution, name].filter(Boolean).join(' · ')}`
+        : [resolution || 'Unknown', name].join(' · ');
+      option.title = [stream.description, stream.type ? 'Type: ' + stream.type.toUpperCase() : '', premium ? 'Premium source' : '']
+        .filter(Boolean).join(' · ');
       select.appendChild(option);
     });
     select.disabled = streams.length === 0;
     if (els.watchSourceResolution) {
-      const firstResolution = streams.length ? (streams[0].resolution || 'Unknown') : '—';
-      els.watchSourceResolution.textContent = firstResolution;
+      const first = streams[0];
+      const firstPremium = !!(first && (first.premium === true || /premium/i.test((first.name || '') + ' ' + (first.description || ''))));
+      const firstResolution = first && first.resolution && first.resolution !== 'Unknown'
+        ? first.resolution
+        : (firstPremium ? 'PREMIUM' : 'Unknown');
+      els.watchSourceResolution.textContent = streams.length ? firstResolution : '—';
     }
     if (!streams.length) {
       const option = document.createElement('option');
@@ -3828,11 +3839,20 @@
 
     if (els.watchPlayBtn) els.watchPlayBtn.disabled = false;
 
+    const premiumCount = watchResolvedStreams.filter((stream) =>
+      stream && (stream.premium === true || /premium/i.test((stream.name || '') + ' ' + (stream.description || '')))
+    ).length;
     setWatchStatus(
       isRecap
         ? 'Premium recap ready. Press Play to watch the completed game, or choose another source.'
-        : 'Press Play to open the selected source, or choose another source.',
-      isRecap ? 'Sports Streams Premium · Recap ready' : 'Sports Streams · Ready'
+        : premiumCount
+          ? `Found ${premiumCount} Premium source${premiumCount === 1 ? '' : 's'}, including any available CDN backup. Press Play or choose a source.`
+          : 'Press Play to open the selected source, or choose another source.',
+      isRecap
+        ? 'Sports Streams Premium · Recap ready'
+        : premiumCount
+          ? `Sports Streams · Ready · ${premiumCount} Premium`
+          : 'Sports Streams · Ready'
     );
   }
 async function openWatchPlayerWindow() {
@@ -12013,7 +12033,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       if (!Number.isInteger(selected)) return;
       const source = watchResolvedStreams[selected];
       if (els.watchSourceResolution) {
-        els.watchSourceResolution.textContent = source?.resolution || 'Unknown';
+        const isPremium = !!(source && (source.premium === true || /premium/i.test((source.name || '') + ' ' + (source.description || ''))));
+        els.watchSourceResolution.textContent = source?.resolution && source.resolution !== 'Unknown'
+          ? source.resolution
+          : (isPremium ? 'PREMIUM' : 'Unknown');
       }
       openWatchPlayerWindow();
     });
