@@ -301,14 +301,10 @@
     const playPause = makeIconButton('Ⅱ', 'Pause or resume this stream');
     const fullscreen = makeIconButton('⛶', 'Expand this screen');
     const remove = makeIconButton('×', 'Remove this game');
-    const castButton = makeIconButton('CAST', 'Cast this game to a Chromecast or Google Cast TV');
-    castButton.classList.add('mv-remote-btn', 'mv-cast-btn');
-    castButton.hidden = !castApiAvailable;
     const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
     airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
     airplayButton.hidden = true;
     actions.append(playPause, airplayButton, fullscreen, remove);
-    castButton.hidden = true;
     head.append(titleWrap, actions);
 
     const stage = document.createElement('div');
@@ -356,7 +352,7 @@
 
     const slot = {
       index, game, tile, title, video, stage, status, sourceSelect,
-      audio, volume, playPause, castButton, airplayButton, fullscreen, hls: null, dash: null,
+      audio, volume, playPause, airplayButton, fullscreen, hls: null, dash: null,
       streams: [], currentSourceIndex: -1, fatalRetries: 0, destroyed: false
     };
 
@@ -430,7 +426,6 @@
       }
     });
 
-    castButton.addEventListener('click', () => void castSlot(slot));
     airplayButton.addEventListener('click', () => launchAirPlay(slot));
     remove.addEventListener('click', () => removeSlot(index));
     return slot;
