@@ -357,6 +357,7 @@
   }
 
   async function resolveSlot(slot) {
+    if (!slot || slot.destroyed || slots[slot.index] !== slot) return;
     if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') {
       setSlotStatus(slot, 'The stream resolver is unavailable. Refresh the app and try again.');
       slot.tile.classList.remove('is-loading');
@@ -453,7 +454,10 @@
         slot.hls = instance;
         instance.on(Hls.Events.MANIFEST_PARSED, () => {
           if (slot.destroyed || slot.hls !== instance) return;
-          slot.video.play().catch(() => setSlotStatus(slot, 'Stream ready. Press Play on the video to start.'));
+          slot.video.play().catch(() => {
+            setSlotStatus(slot, 'Stream ready. Press the play button in this screen to start.');
+            slot.tile.classList.remove('is-loading');
+          });
         });
         instance.on(Hls.Events.ERROR, (_event, data) => {
           if (!data || slot.hls !== instance) return;
@@ -481,7 +485,10 @@
       if (slot.video.canPlayType('application/vnd.apple.mpegurl') && !hasHeaders) {
         slot.video.src = url;
         slot.video.load();
-        slot.video.play().catch(() => setSlotStatus(slot, 'Stream ready. Press Play to start.'));
+        slot.video.play().catch(() => {
+          setSlotStatus(slot, 'Stream ready. Press the play button in this screen to start.');
+          slot.tile.classList.remove('is-loading');
+        });
         return;
       }
       setSlotStatus(slot, hasHeaders
@@ -498,7 +505,10 @@
     }
     slot.video.src = url;
     slot.video.load();
-    slot.video.play().catch(() => setSlotStatus(slot, 'Media loaded. Press Play to start.'));
+    slot.video.play().catch(() => {
+      setSlotStatus(slot, 'Media loaded. Press the play button in this screen to start.');
+      slot.tile.classList.remove('is-loading');
+    });
   }
 
   function openPicker(index) {
