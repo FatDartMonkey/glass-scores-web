@@ -522,8 +522,14 @@
     });
 
     fullscreen.addEventListener('click', async () => {
+      if (document.body.classList.contains('mv-fullscreen')) {
+        const maximized = tile.classList.toggle('is-maximized');
+        fullscreen.textContent = maximized ? '⛶' : '⛶';
+        fullscreen.title = maximized ? 'Restore MultiView grid' : 'Expand this screen';
+        return;
+      }
       try {
-        if (document.fullscreenElement) await document.exitFullscreen();
+        if (document.fullscreenElement === stage) await document.exitFullscreen();
         else await stage.requestFullscreen();
       } catch (_) {
         tile.classList.toggle('is-maximized');
@@ -862,7 +868,7 @@
     if (!document.fullscreenElement) pseudoFullscreen = false;
     setFullscreenState(!!document.fullscreenElement || pseudoFullscreen);
   });
-  ['pointermove', 'pointerdown', 'touchstart', 'wheel'].forEach((eventName) => {
+  ['pointermove', 'pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach((eventName) => {
     document.addEventListener(eventName, revealFullscreenControls, { passive: true });
   });
   document.addEventListener('keydown', (event) => {
