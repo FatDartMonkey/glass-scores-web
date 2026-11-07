@@ -3104,7 +3104,23 @@
         });
       }
     }
-    const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames) : orderedGames;
+
+    if (state.tab === 'CFB') {
+      const scheduleMode = String(state.cfbScheduleSort || 'time');
+      if (scheduleMode === 'ranked' || scheduleMode === 'conference-ranked') {
+        orderedGames = orderedGames.filter((game) => cfbGameRankInfo(game).rankedCount > 0);
+      }
+      if (scheduleMode.startsWith('conference-filter:')) {
+        const selectedConference = scheduleMode.slice('conference-filter:'.length).trim().toLowerCase();
+        orderedGames = orderedGames.filter((game) => {
+          const awayConference = cfbConferenceForTeam(game && game.away).toLowerCase();
+          const homeConference = cfbConferenceForTeam(game && game.home).toLowerCase();
+          return !!selectedConference && awayConference === selectedConference && homeConference === selectedConference;
+        });
+      }
+    }
+    const sortedGames = state.tab === 'CBB' ? sortCbbScheduleGames(orderedGames)
+      : state.tab === 'CFB' ? sortCfbScheduleGames(orderedGames) : orderedGames;
     return prioritizePinnedGame(sortedGames);
   }
   function emptyMessage() {
@@ -11756,6 +11772,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.soccerCompetitionSelect.value = state.soccerCompetition;
     }
     const showCbbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CBB';
+    const showCfbScheduleToolbar = state.homeView === 'scores' && state.tab === 'CFB';
+    if (els.cfbScheduleToolbar) els.cfbScheduleToolbar.style.display = showCfbScheduleToolbar ? 'flex' : 'none';
+    if (els.cfbScheduleSort) {
+      refreshCfbScheduleSortOptions();
+      els.cfbScheduleSort.value = state.cfbScheduleSort || 'time';
+      updateCfbSchedulePicker();
+    }
+    if (els.cfbSchedulePicker) {
+      els.cfbSchedulePicker.classList.toggle('open', !!(els.cfbScheduleMenu && !els.cfbScheduleMenu.hidden));
+    }
     if (els.cbbScheduleToolbar) {
       els.cbbScheduleToolbar.style.display = showCbbScheduleToolbar ? 'flex' : 'none';
     }
@@ -11883,6 +11909,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       void ensureCbbConferenceLookup().then(() => {
         if (state.tab === 'CBB' && state.homeView === 'scores') {
           refreshCbbScheduleSortOptions();
+          renderList();
+          renderFeaturedGame();
+        }
+      });
+    }
+    if (state.tab === 'CFB') {
+      void ensureCfbConferenceLookup().then(() => {
+        if (state.tab === 'CFB' && state.homeView === 'scores') {
+          refreshCfbScheduleSortOptions();
           renderList();
           renderFeaturedGame();
         }
