@@ -152,7 +152,9 @@
       try {
         castContext = window.cast.framework.CastContext.getInstance();
         castContext.setOptions({
-          receiverApplicationId: CAST_RECEIVER_APP_ID,
+          receiverApplicationId: CAST_RECEIVER_APP_ID === 'REPLACE_WITH_REGISTERED_CAST_RECEIVER_APP_ID'
+            ? (window.chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845')
+            : CAST_RECEIVER_APP_ID,
           autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
         });
         setCastAvailability(true);
