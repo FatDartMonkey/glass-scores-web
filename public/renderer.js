@@ -9904,6 +9904,31 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function motorsportsCell(value, className = '') {
     const cell = document.createElement('td');
     if (className) cell.className = className;
+    if (value && typeof value === 'object' && value.type === 'driver') {
+      const wrap = el('span', 'motorsports-driver-cell');
+      if (value.headshot) {
+        const image = el('img', 'motorsports-driver-headshot');
+        image.src = value.headshot;
+        image.alt = '';
+        image.loading = 'lazy';
+        image.referrerPolicy = 'no-referrer';
+        image.onerror = () => image.remove();
+        wrap.append(image);
+      }
+      const color = el('span', 'motorsports-team-color');
+      if (/^[0-9a-f]{6}$/i.test(String(value.teamColour || ''))) color.style.backgroundColor = '#' + value.teamColour;
+      wrap.append(color, el('span', 'motorsports-driver-name', value.name || 'Driver'));
+      cell.append(wrap);
+      return cell;
+    }
+    if (value && typeof value === 'object' && value.type === 'constructor') {
+      const wrap = el('span', 'motorsports-constructor-cell');
+      const color = el('span', 'motorsports-team-color');
+      if (/^[0-9a-f]{6}$/i.test(String(value.teamColour || ''))) color.style.backgroundColor = '#' + value.teamColour;
+      wrap.append(color, el('strong', '', value.name || 'Constructor'));
+      cell.append(wrap);
+      return cell;
+    }
     cell.textContent = value == null || value === '' ? '—' : String(value);
     return cell;
   }
@@ -10088,7 +10113,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         drivers,
         [
           { label: 'POS', value: (row, index) => row.rank || index + 1, className: 'motorsports-position' },
-          { label: 'DRIVER', value: (row) => (row.code ? row.code + ' · ' : '') + row.name },
+          { label: 'DRIVER', value: (row) => ({ type: 'driver', name: (row.code ? row.code + ' · ' : '') + row.name, headshot: row.headshot, teamColour: row.teamColour }) },
           { label: 'TEAM', value: (row) => row.team || '—' },
           { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
           { label: 'WINS', value: (row) => row.wins },
@@ -10104,7 +10129,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         constructors,
         [
           { label: 'POS', value: (row, index) => row.rank || index + 1, className: 'motorsports-position' },
-          { label: 'CONSTRUCTOR', value: (row) => row.name },
+          { label: 'CONSTRUCTOR', value: (row) => ({ type: 'constructor', name: row.name, teamColour: row.teamColour }) },
           { label: 'PTS', value: (row) => row.points, className: 'motorsports-points' },
           { label: 'WINS', value: (row) => row.wins },
           { label: 'DRIVERS', value: (row) => (row.drivers || []).join(', ') || '—' }
