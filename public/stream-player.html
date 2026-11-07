@@ -85,6 +85,7 @@
       </select>
       <button id="remotePlayPause" type="button" hidden>Pause TV</button>
       <button id="castStop" type="button" hidden>Disconnect</button>
+      <button id="openMultiViewBtn" type="button" title="Open MultiView alongside this stream">▦ MultiView</button>
       <button id="returnToScores" type="button">Back to Scores</button>
 
 
@@ -99,6 +100,7 @@
       <span class="video-time" id="videoDuration">LIVE</span>
       <button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute">🔊</button>
       <input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+      <button class="video-control-button" id="multiViewOverlayBtn" type="button" aria-label="Open MultiView" title="Open MultiView">▦</button>
       <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
     </div>
     <button class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
