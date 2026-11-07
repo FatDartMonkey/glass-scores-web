@@ -2056,6 +2056,7 @@
 
   function isRecentRecapGame(game) {
     if (!game || !isGameActuallyFinished(game)) return false;
+    if (!['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase())) return false;
     const day = String(game.date || game.startTime || game.startDate || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
     const played = new Date(day + 'T00:00:00');
@@ -3707,6 +3708,12 @@
     if (!isCatalogTest) clearLiveCatalogEvents();
 
     const isRecap = isGameActuallyFinished(game);
+    const launcherTitle = document.querySelector('.watch-launcher-title');
+    if (launcherTitle) {
+      launcherTitle.textContent = isRecap
+        ? 'Premium game recap · opens in the player'
+        : 'Live streams open in a separate window';
+    }
     setWatchStatus(
       isCatalogTest
         ? 'Scanning the provider live catalog and checking every event…'
