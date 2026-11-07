@@ -13,7 +13,9 @@
     search: document.getElementById('gameSearch'),
     list: document.getElementById('gameList'),
     gameCount: document.getElementById('gameCount'),
-    layoutButtons: Array.from(document.querySelectorAll('[data-layout]'))
+    layoutButtons: Array.from(document.querySelectorAll('[data-layout]')),
+    fullscreen: document.getElementById('fullscreenBtn'),
+    exitFullscreen: document.getElementById('exitFullscreenBtn')
   };
 
   let layout = 2;
@@ -104,6 +106,42 @@
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
+  }
+
+  function setFullscreenState(isFullscreen) {
+    document.body.classList.toggle('mv-fullscreen', isFullscreen);
+    if (els.fullscreen) {
+      els.fullscreen.hidden = isFullscreen;
+      els.fullscreen.setAttribute('aria-pressed', String(isFullscreen));
+      els.fullscreen.textContent = isFullscreen ? 'EXIT FULLSCREEN' : '⛶ FULLSCREEN';
+    }
+    if (els.exitFullscreen) els.exitFullscreen.hidden = !isFullscreen;
+    if (els.summary) els.summary.hidden = isFullscreen;
+    const toolbar = document.querySelector('.mv-toolbar');
+    if (toolbar) toolbar.hidden = isFullscreen;
+    const footer = document.querySelector('.mv-footer');
+    if (footer) footer.hidden = isFullscreen;
+  }
+
+  async function enterBorderlessFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+      setFullscreenState(!!document.fullscreenElement);
+      if (!document.fullscreenElement) {
+        setGlobalStatus('Fullscreen was not granted by the browser. Use F11 for browser fullscreen.');
+      }
+    } catch (error) {
+      setGlobalStatus('Could not enter fullscreen. Use F11 or check the browser fullscreen permission.');
+    }
+  }
+
+  async function exitBorderlessFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch (_) {}
+    setFullscreenState(!!document.fullscreenElement);
   }
 
   function renderGrid() {
@@ -597,6 +635,20 @@
     renderGrid();
     setGlobalStatus('MultiView layout changed to ' + layout + ' screens.');
   }
+
+  if (els.fullscreen) els.fullscreen.addEventListener('click', () => void enterBorderlessFullscreen());
+  if (els.exitFullscreen) els.exitFullscreen.addEventListener('click', () => void exitBorderlessFullscreen());
+  document.addEventListener('fullscreenchange', () => {
+    setFullscreenState(!!document.fullscreenElement);
+  });
+  document.addEventListener('keydown', (event) => {
+    if ((event.key === 'f' || event.key === 'F') && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName)) {
+      event.preventDefault();
+      if (document.fullscreenElement) void exitBorderlessFullscreen();
+      else void enterBorderlessFullscreen();
+    }
+  });
 
   els.add.addEventListener('click', () => openPicker());
   els.closePicker.addEventListener('click', closePicker);
