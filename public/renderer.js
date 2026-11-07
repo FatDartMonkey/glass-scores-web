@@ -10146,8 +10146,12 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   function startMotorsportsAutoRefresh() {
     const hub = state.motorsports;
     if (hub.refreshTimer) window.clearInterval(hub.refreshTimer);
+    if (document.hidden || state.homeView !== 'motorsports') {
+      hub.refreshTimer = null;
+      return;
+    }
     hub.refreshTimer = window.setInterval(() => {
-      if (state.homeView !== 'motorsports') return;
+      if (document.hidden || state.homeView !== 'motorsports') return;
       const streamHub = state.streamsHub;
       const jobs = [loadMotorsportsPage(true)];
       if (streamHub.categoriesLoaded && streamHub.categoryKey && !streamHub.loading &&
@@ -10575,8 +10579,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   async function setHomeView(view, categoryKey = '') {
     const normalized = view === 'playoffs' ? 'standings' : view;
     if (!['scores', 'standings', 'motorsports'].includes(normalized)) return;
+    const previousView = state.homeView;
     if (normalized !== 'standings') state.standingsPick = '';
     state.homeView = normalized;
+    if (normalized !== 'scores') {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
     if (window.scoresAnalytics) window.scoresAnalytics.track('app_view', { view: normalized });
     renderViewControls();
     paintTabs();
@@ -10600,6 +10609,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       state.motorsports.refreshTimer = null;
     }
     renderRightRail();
+    if (normalized === 'scores' && previousView !== 'scores' && !document.hidden) {
+      void refresh();
+    }
   }
 
   function populateLeagueSelects() {
@@ -11709,14 +11721,32 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       .catch(() => {});
   }
 
-  // Background pre-fetcher so cards always display their team leaders immediately on page open
+  // Keep background summary enrichment bounded. Failed providers are retried
+  // after a short cooldown instead of being queried again on every score poll.
   const summaryLeaderPrimeInFlight = new Set();
+  const summaryLeaderPrimeRetryAfter = new Map();
+  const playByPlayPrimeRetryAfter = new Map();
+
+  function rememberPrimeCooldown(cache, key, durationMs) {
+    cache.set(key, Date.now() + durationMs);
+    if (cache.size > 256) {
+      const now = Date.now();
+      for (const [entryKey, expiresAt] of cache) {
+        if (expiresAt <= now) cache.delete(entryKey);
+        if (cache.size <= 192) break;
+      }
+    }
+  }
 
   async function primeVisibleCardLeaders() {
+    if (document.hidden || state.homeView !== 'scores') return;
+    const now = Date.now();
     const visibleGames = gamesForTab().filter((game) => {
       if (!game || game.league === 'UFC') return false;
       const cacheKey = `${game.league}:${game.id}`;
       if (state.summaryCache.has(cacheKey) || summaryLeaderPrimeInFlight.has(cacheKey)) return false;
+      if ((summaryLeaderPrimeRetryAfter.get(cacheKey) || 0) > now ||
+          (playByPlayPrimeRetryAfter.get(cacheKey) || 0) > now) return false;
       if (game.league === 'NFL') {
         const awayHas = getFootballTeamLeaders(game.away, game).length >= 2;
         const homeHas = getFootballTeamLeaders(game.home, game).length >= 2;
@@ -11728,7 +11758,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       }
       if (game.state !== 'pre' && !extractCardLeaders(game).length) return true;
       return false;
-    }).slice(0, 16);
+    }).slice(0, 4);
 
     if (!visibleGames.length) return;
 
@@ -11739,12 +11769,16 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         const res = await window.widget.fetchSummary(game.league, game.eventId || game.id, game.competitionId);
         if (res && res.ok && res.summary) {
           state.summaryCache.set(cacheKey, res.summary);
+          summaryLeaderPrimeRetryAfter.delete(cacheKey);
           const cardView = cards.get(cacheKey);
           if (cardView) {
             updateCard(cardView, game, state.tab === 'LIVE' || state.tab === 'FAV');
           }
+        } else {
+          rememberPrimeCooldown(summaryLeaderPrimeRetryAfter, cacheKey, 90 * 1000);
         }
       } catch (_) {
+        rememberPrimeCooldown(summaryLeaderPrimeRetryAfter, cacheKey, 2 * 60 * 1000);
       } finally {
         summaryLeaderPrimeInFlight.delete(cacheKey);
       }
@@ -11852,11 +11886,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     // Compatibility: old Favorites navigation requests now go to Home.
     if (tab === 'FAV') tab = 'LIVE';
     state.standingsPick = '';
+    let returningToScores = false;
 
     // A league click is navigation back to Scores. Previously setTab only
     // changed the selected league, leaving Motorsports visible underneath.
     if (state.homeView !== 'scores') {
+      returningToScores = true;
       state.homeView = 'scores';
+      clearTimeout(state.timer);
+      state.timer = null;
       renderViewControls();
       renderRightRail();
     }
@@ -11927,7 +11965,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       ? getHomeFavoriteLeagues()
       : SCORE_LEAGUES.includes(state.tab) ? [state.tab] : [];
     const missingActiveData = requiredLeagues.some((league) => !state.data[league].loaded);
-    if (resetHomeDate || missingActiveData) {
+    if (resetHomeDate || missingActiveData || returningToScores) {
       await refresh();
     }
     if (state.tab === 'CBB') {
@@ -11953,20 +11991,34 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* Live Polling                                                      */
   /* ---------------------------------------------------------------- */
   async function primeStartedGamePlayByPlay() {
+    if (document.hidden || state.homeView !== 'scores') return false;
     const now = Date.now();
     const candidates = allGamesCombined().filter((game) => {
       const start = Date.parse(game.date || '');
-      return game.league !== 'UFC' && game.state === 'pre' && Number.isFinite(start) && start <= now && !gameHasPlayByPlay(game);
-    }).slice(0, 12);
+      const cacheKey = game.league + ':' + game.id;
+      return game.league !== 'UFC' && game.state === 'pre' &&
+        Number.isFinite(start) && start <= now && !gameHasPlayByPlay(game) &&
+        (playByPlayPrimeRetryAfter.get(cacheKey) || 0) <= now &&
+        (summaryLeaderPrimeRetryAfter.get(cacheKey) || 0) <= now &&
+        !summaryLeaderPrimeInFlight.has(cacheKey);
+    }).slice(0, 4);
 
+    let changed = false;
     await Promise.all(candidates.map(async (game) => {
+      const cacheKey = game.league + ':' + game.id;
+      rememberPrimeCooldown(playByPlayPrimeRetryAfter, cacheKey, 60 * 1000);
       try {
         const res = await window.widget.fetchSummary(game.league, game.id, game.competitionId);
-        if (!res || !res.ok || !res.summary) return;
-        state.summaryCache.set(game.league + ':' + game.id, res.summary);
+        if (!res || !res.ok || !res.summary) {
+          rememberPrimeCooldown(playByPlayPrimeRetryAfter, cacheKey, 2 * 60 * 1000);
+          return;
+        }
+        state.summaryCache.set(cacheKey, res.summary);
+        changed = true;
         const hs = res.summary.headerStatus;
         const hasPbp = gameHasPlayByPlay(game);
         if (hasPbp) {
+          playByPlayPrimeRetryAfter.delete(cacheKey);
           game.state = 'in';
           if (hs) {
             game.statusName = hs.statusName || game.statusName;
@@ -11976,16 +12028,38 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             if (hs.homeScore !== null && hs.homeScore !== undefined) game.home.score = hs.homeScore;
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        rememberPrimeCooldown(playByPlayPrimeRetryAfter, cacheKey, 2 * 60 * 1000);
+      }
     }));
+    return changed;
+  }
+
+  function automaticScoreRefreshDelayMs() {
+    const configuredSeconds = Number(state.settings.refreshIntervalSec);
+    if (!Number.isFinite(configuredSeconds) || configuredSeconds <= 0) return 0;
+    if (document.hidden || state.homeView !== 'scores') return 0;
+
+    const configuredDelay = Math.max(1000, configuredSeconds * 1000);
+    const selectedDate = toEspnDateLocal(state.selectedDate);
+    const today = toEspnDateLocal(localTodayDate());
+    const hasLiveGames = allGamesCombined().some((game) =>
+      game && game.state === 'in' && !isGameActuallyFinished(game)
+    );
+
+    // Completed dates do not need background polling unless a game is still live.
+    if (selectedDate < today && !hasLiveGames) return 0;
+    // Future schedules change slowly and are already cached for several minutes.
+    if (selectedDate > today) return Math.max(configuredDelay, 10 * 60 * 1000);
+    // Keep live games responsive, but don't poll idle scoreboards every 15 seconds.
+    return hasLiveGames ? configuredDelay : Math.max(configuredDelay, 60 * 1000);
   }
 
   function schedule() {
     clearTimeout(state.timer);
-    const sec = Number(state.settings.refreshIntervalSec);
-    if (sec > 0) {
-      state.timer = setTimeout(refresh, sec * 1000);
-    }
+    state.timer = null;
+    const delayMs = automaticScoreRefreshDelayMs();
+    if (delayMs > 0) state.timer = setTimeout(refresh, delayMs);
   }
 
   let postScoreRefreshPromise = null;
@@ -12015,9 +12089,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
         // Play-by-play enrichment is also optional and must never delay the
         // first paint of the scores list.
-        await primeStartedGamePlayByPlay();
+        const backgroundDataChanged = await primeStartedGamePlayByPlay();
         if (dateAtStart !== toEspnDateLocal(state.selectedDate)) return;
-        renderAfterBackgroundGameUpdates();
+        if (backgroundDataChanged) renderAfterBackgroundGameUpdates();
 
         if (state.activeGame && !els.statsDrawer.hidden) {
           const updatedGame = allGamesCombined().find(
@@ -12153,9 +12227,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const month = Number(dateParam.slice(4, 6));
     const day = Number(dateParam.slice(6, 8));
     if (!year || !month || !day) return;
-    // Keep a rolling local-device window warm: nearby back/forward navigation
-    // should render from cache rather than waiting on ESPN.
-    for (let offset = -2; offset <= 14; offset++) {
+    // Warm only the immediately adjacent dates. Preloading two weeks for every
+    // selected league creates needless network and parsing work on page entry.
+    for (let offset = -1; offset <= 1; offset++) {
       if (offset === 0) continue;
       const date = new Date(year, month - 1, day + offset, 12, 0, 0, 0);
       const nextDate = toEspnDateLocal(date);
@@ -12168,6 +12242,11 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
 
   async function refresh() {
+    if (document.hidden || state.homeView !== 'scores') {
+      clearTimeout(state.timer);
+      state.timer = null;
+      return;
+    }
     const requestId = ++scoreboardRequestSequence;
     const dateParam = toEspnDateLocal(state.selectedDate);
     const tabAtStart = state.tab;
@@ -12828,6 +12907,26 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       renderList();
     });
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(state.timer);
+      state.timer = null;
+      if (state.motorsports.refreshTimer) {
+        window.clearInterval(state.motorsports.refreshTimer);
+        state.motorsports.refreshTimer = null;
+      }
+      return;
+    }
+
+    // Refresh once on return, then let the adaptive scheduler take over.
+    if (state.homeView === 'scores') {
+      void refresh();
+    } else if (state.homeView === 'motorsports') {
+      void loadMotorsportsPage(true);
+      startMotorsportsAutoRefresh();
+    }
+  });
 
   window.addEventListener('online', refresh);
 
