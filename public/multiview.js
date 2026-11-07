@@ -408,7 +408,7 @@
     const fullscreen = makeIconButton('⛶', 'Expand this screen');
     const castButton = makeIconButton('CAST', 'Cast this game to a Chromecast or Google Cast TV');
     castButton.classList.add('mv-remote-btn', 'mv-cast-btn');
-    castButton.hidden = true;
+    castButton.hidden = !castApiAvailable;
     const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
     airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
     airplayButton.hidden = !supportsAirPlay(video);
