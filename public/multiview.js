@@ -15,7 +15,9 @@
     gameCount: document.getElementById('gameCount'),
     layoutButtons: Array.from(document.querySelectorAll('[data-layout]')),
     fullscreen: document.getElementById('fullscreenBtn'),
-    exitFullscreen: document.getElementById('exitFullscreenBtn')
+    exitFullscreen: document.getElementById('exitFullscreenBtn'),
+    castDisconnect: document.getElementById('castDisconnectBtn'),
+    castAll: document.getElementById('castAllBtn')
   };
 
   let layout = 2;
@@ -23,7 +25,13 @@
   let audioOwner = null;
   let resolveQueue = Promise.resolve();
   let castContext = null;
+  let castReceiverAppId = '';
+  let castInitPromise = null;
+  const CAST_GRID_NAMESPACE = 'urn:x-cast:com.scoresandstreams.multiview';
   let castApiAvailable = false;
+  let remotePlayer = null;
+  let remoteController = null;
+  let castLoadInProgress = false;
   let pseudoFullscreen = false;
   let idleTimer = null;
   let games = readGames();
@@ -127,88 +135,154 @@
     return Object.keys(headers).length > 0 || Object.keys(relayHeaders).length > 0;
   }
 
-  function setCastAvailability(available) {
-    castApiAvailable = available === true;
+  function updateCastControls() {
+    const connected = !!(castContext && castContext.getCurrentSession());
+    if (els.castDisconnect) els.castDisconnect.hidden = !connected;
+    if (els.castAll) { els.castAll.hidden = !castApiAvailable; if (!castLoadInProgress && els.castAll.textContent === 'PREPARING TV…') els.castAll.textContent = 'CAST MULTIVIEW'; }
     slots.forEach((slot) => {
       if (slot && slot.castButton) slot.castButton.hidden = !castApiAvailable;
     });
   }
 
-  function initializeCastSdk() {
-    window.__onGCastApiAvailable = (available) => {
-      if (!available || !window.cast || !window.cast.framework || !window.chrome || !window.chrome.cast) {
-        setCastAvailability(false);
-        return;
-      }
+  async function initializeCast() {
+    if (!window.cast || !window.cast.framework || castContext || castInitPromise) return castInitPromise;
+    castInitPromise = (async () => {
       try {
+        const response = await fetch('/api/cast/config', { credentials: 'same-origin', cache: 'no-store' });
+        const config = await response.json();
+        castReceiverAppId = String(config && config.receiverApplicationId || '').trim();
+        if (!response.ok || !/^[A-F0-9]{8}$/i.test(castReceiverAppId)) {
+          throw new Error('The app-owned MultiView Cast receiver is not configured yet.');
+        }
         castContext = window.cast.framework.CastContext.getInstance();
         castContext.setOptions({
-          receiverApplicationId: window.chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845',
+          receiverApplicationId: castReceiverAppId,
           autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
         });
-        setCastAvailability(true);
+        remotePlayer = new window.cast.framework.RemotePlayer();
+        remoteController = new window.cast.framework.RemotePlayerController(remotePlayer);
+        remoteController.addEventListener(window.cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
+        castContext.addEventListener(window.cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
+        castContext.addEventListener(window.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, updateCastControls);
+        castApiAvailable = true;
+        updateCastControls();
       } catch (error) {
         console.warn('[multiview] Google Cast initialization failed:', error);
-        setCastAvailability(false);
+        castApiAvailable = false;
+        if (els.castAll) els.castAll.hidden = true;
+        setGlobalStatus(error && error.message || 'Google Cast is not configured.');
+        updateCastControls();
+      } finally {
+        castInitPromise = null;
       }
-    };
+    })();
+    return castInitPromise;
+  }
 
-    if (window.cast && window.cast.framework && window.chrome && window.chrome.cast) {
-      window.__onGCastApiAvailable(true);
+  async function castMultiView() {
+    if (!castApiAvailable || !castContext || castLoadInProgress) return;
+    const active = slots.slice(0, layout).filter((slot) => slot && !slot.destroyed);
+    if (!active.length) {
+      setGlobalStatus('Add at least one game before casting MultiView.');
       return;
     }
-
-    const script = document.createElement('script');
-    script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
-    script.async = true;
-    script.onerror = () => {
-      setCastAvailability(false);
-      console.info('[multiview] Google Cast SDK is unavailable in this browser.');
-    };
-    document.head.appendChild(script);
+    castLoadInProgress = true;
+    if (els.castAll) { els.castAll.disabled = true; els.castAll.textContent = 'PREPARING TV…'; }
+    try {
+      setGlobalStatus('Preparing all ' + active.length + ' MultiView stream(s) for your TV…');
+      let session = castContext.getCurrentSession();
+      if (!session) {
+        await castContext.requestSession();
+        session = castContext.getCurrentSession();
+      }
+      if (!session) throw new Error('No Cast device was selected.');
+      const castGames = [];
+      for (const slot of active) {
+        const source = slot.streams[slot.currentSourceIndex];
+        if (!source || !source.url) throw new Error('Choose a working stream source for ' + matchup(slot.game) + ' first.');
+        const url = String(source.url);
+        if (!/^https?:\/\//i.test(url)) throw new Error('A selected source is not a web media URL: ' + matchup(slot.game));
+        const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
+        let mediaUrl = url;
+        if (source.castSourceId) {
+          const response = await fetch('/api/cast/session', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ sourceId: source.castSourceId })
+          });
+          const result = await response.json();
+          if (!response.ok || !result || !result.ok || !result.relayUrl) {
+            throw new Error(result && result.error || 'Could not prepare TV relay for ' + matchup(slot.game));
+          }
+          mediaUrl = result.relayUrl;
+        } else if (Object.keys(headers).length) {
+          throw new Error(matchup(slot.game) + ' requires private stream headers and is not registered with the secure Cast relay. Reopen its source and try again.');
+        }
+        const type = String(source.type || '').toLowerCase();
+        const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(url) || /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+        const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(url);
+        castGames.push({
+          title: matchup(slot.game),
+          league: String(slot.game.league || ''),
+          url: mediaUrl,
+          mimeType: isHls ? 'application/x-mpegurl' : (isDash ? 'application/dash+xml' : String(source.mimeType || 'video/mp4')),
+          streamType: source.isLive === false || source.live === false ? 'BUFFERED' : 'LIVE'
+        });
+      }
+      await session.sendMessage(CAST_GRID_NAMESPACE, {
+        type: 'LOAD_GRID',
+        layout: castGames.length === 1 ? 1 : (castGames.length <= 2 ? 2 : 4),
+        games: castGames
+      });
+      setGlobalStatus('Casting all ' + castGames.length + ' game(s) simultaneously to your TV.');
+      if (els.castAll) els.castAll.textContent = 'MULTIVIEW CASTING';
+      updateCastControls();
+    } catch (error) {
+      console.error('[multiview] MultiView Cast failed:', error);
+      setGlobalStatus('Could not cast MultiView: ' + String(error && (error.description || error.message || error.code) || error));
+    } finally {
+      castLoadInProgress = false;
+      if (els.castAll) els.castAll.disabled = false;
+    }
   }
 
   async function castSlot(slot) {
-    if (!slot || slot.destroyed || !castApiAvailable || !castContext) {
-      setSlotStatus(slot, 'Google Cast is not available in this browser. Try Chrome on desktop or Android.');
-      return;
-    }
-    const source = slot.streams[slot.currentSourceIndex];
+    if (!slot || slot.destroyed || castLoadInProgress) return;
+    const sourceIndex = slot.currentSourceIndex;
+    const source = slot.streams[sourceIndex];
     if (!source || !source.url) {
       setSlotStatus(slot, 'Choose a stream source before casting.');
       return;
     }
-    if (sourceHasRemoteHeaders(source)) {
-      setSlotStatus(slot, 'This source requires private request headers that a standard Cast receiver cannot use. Try another source.');
-      return;
-    }
-
-    let mediaUrl;
-    try {
-      mediaUrl = new URL(String(source.url));
-      if (mediaUrl.protocol !== 'https:' || mediaUrl.username || mediaUrl.password) {
-        throw new Error('A public HTTPS stream URL is required for Chromecast.');
-      }
-    } catch (error) {
-      setSlotStatus(slot, error.message || 'This stream URL cannot be sent to Chromecast.');
+    if (!/^https?:\/\//i.test(String(source.url))) {
+      setSlotStatus(slot, 'This source does not have a web media URL and cannot be cast.');
       return;
     }
 
     const type = String(source.type || '').toLowerCase();
-    const isHlsSource = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(mediaUrl.href);
-    const isDashSource = type === 'dash' || /\.mpd(?:$|[?#])/i.test(mediaUrl.href);
-    const mimeType = isHlsSource
-      ? 'application/x-mpegURL'
-      : isDashSource
-        ? 'application/dash+xml'
-        : (source.mimeType || (type === 'file' ? 'video/mp4' : ''));
-    if (!mimeType) {
-      setSlotStatus(slot, 'This stream type cannot be identified for Chromecast playback.');
+    const url = String(source.url);
+    const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(url);
+    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(url) ||
+      /mpegurl|x-mpegurl/i.test(source.mimeType || '');
+    if (isDash) {
+      setSlotStatus(slot, 'This DASH source cannot be cast through the existing Google Cast receiver. Choose HLS or MP4.');
+      return;
+    }
+    let contentType = source.mimeType || '';
+    if (isHls) contentType = 'application/x-mpegurl';
+    else if (!contentType) contentType = 'video/mp4';
+
+    const headers = source.headers && typeof source.headers === 'object' ? source.headers : {};
+    if (!source.castSourceId && Object.keys(headers).length) {
+      setSlotStatus(slot, 'This stream requires private headers and has no secure Cast relay registration. Try another source.');
       return;
     }
 
+    castLoadInProgress = true;
+    let localPlaybackStopped = false;
     try {
-      setSlotStatus(slot, 'Connecting to Chromecast…');
+      setSlotStatus(slot, 'Connecting to Google Cast…');
+      if (!castContext) throw new Error('Google Cast is unavailable in this browser. Open MultiView in a Cast-supported browser.');
       let session = castContext.getCurrentSession();
       if (!session) {
         await castContext.requestSession();
@@ -216,31 +290,77 @@
       }
       if (!session) throw new Error('No Cast device was selected.');
 
-      const mediaInfo = new window.chrome.cast.media.MediaInfo(mediaUrl.toString(), mimeType);
-      mediaInfo.streamType = String(slot.game.state || '').toLowerCase() === 'in'
-        ? window.chrome.cast.media.StreamType.LIVE
-        : window.chrome.cast.media.StreamType.BUFFERED;
+      if (slot.hls) { try { slot.hls.stopLoad(); } catch (_) {} }
+      if (slot.dash && typeof slot.dash.pause === 'function') { try { slot.dash.pause(); } catch (_) {} }
+      slot.video.pause();
+      localPlaybackStopped = true;
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+
+      let mediaUrl = url;
+      if (source.castSourceId) {
+        setSlotStatus(slot, 'Preparing secure TV stream…');
+        const response = await fetch('/api/cast/session', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ sourceId: source.castSourceId })
+        });
+        let result;
+        try { result = await response.json(); }
+        catch (_) { throw new Error('The secure Cast service returned an invalid response.'); }
+        if (!response.ok || !result || !result.ok || !result.relayUrl) {
+          throw new Error(result && result.error || ('Secure Cast service error ' + response.status + '.'));
+        }
+        mediaUrl = result.relayUrl;
+        if (isHls) {
+          const probe = await fetch(mediaUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { Accept: 'application/vnd.apple.mpegurl, application/x-mpegurl, */*' }
+          });
+          if (!probe.ok) throw new Error('The secure relay could not retrieve the HLS playlist (HTTP ' + probe.status + ').');
+          const playlist = await probe.text();
+          if (!playlist.trimStart().startsWith('#EXTM3U')) {
+            throw new Error('The secure relay did not return a valid HLS playlist.');
+          }
+        }
+      }
+
+      const mediaInfo = new window.chrome.cast.media.MediaInfo(mediaUrl, contentType);
+      const sourceStreamType = String(source.streamType || '').toUpperCase();
+      const isVod = source.isLive === false || source.live === false || sourceStreamType === 'BUFFERED' ||
+        String(slot.game.state || '').toLowerCase() !== 'in';
+      mediaInfo.streamType = isVod
+        ? window.chrome.cast.media.StreamType.BUFFERED
+        : window.chrome.cast.media.StreamType.LIVE;
       const metadata = new window.chrome.cast.media.GenericMediaMetadata();
       metadata.title = matchup(slot.game);
       metadata.subtitle = source.name || 'Scores & Streams';
       mediaInfo.metadata = metadata;
-
       const request = new window.chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
-      await session.loadMedia(request);
-
-      if (slot.hls) {
-        try { slot.hls.stopLoad(); } catch (_) {}
-      }
-      if (slot.dash && typeof slot.dash.pause === 'function') {
-        try { slot.dash.pause(); } catch (_) {}
-      }
-      slot.video.pause();
-      setSlotStatus(slot, 'Playing ' + matchup(slot.game) + ' on your Cast device.');
-      setGlobalStatus('Casting ' + matchup(slot.game) + '. This sends one game, not the full four-screen grid.');
+      const result = await session.loadMedia(request);
+      setSlotStatus(slot, 'Chromecast accepted the stream. Playback is starting on your TV.');
+      setGlobalStatus('Casting ' + matchup(slot.game) + ' using the existing Google Cast integration.');
+      console.info('[multiview] Cast load accepted:', {
+        mediaSessionId: result && result.mediaSessionId,
+        playerState: result && result.playerState,
+        mediaUrlIsRelay: mediaUrl.includes('/api/cast/relay/')
+      });
+      updateCastControls();
     } catch (error) {
-      const message = error && (error.description || error.message) || 'Cast could not start.';
-      setSlotStatus(slot, 'Chromecast error: ' + message);
+      console.error('[multiview] Cast media load failed:', error);
+      const message = 'Could not cast this stream: ' +
+        String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
+      if (localPlaybackStopped && !slot.destroyed) {
+        await playSlotSource(slot, sourceIndex);
+        setSlotStatus(slot, message + '. Restarting playback in MultiView…');
+      } else {
+        setSlotStatus(slot, message);
+      }
+    } finally {
+      castLoadInProgress = false;
     }
   }
 
@@ -886,6 +1006,12 @@
   });
 
   els.add.addEventListener('click', () => openPicker());
+  if (els.castAll) els.castAll.addEventListener('click', () => void castMultiView());
+  if (els.castDisconnect) els.castDisconnect.addEventListener('click', () => {
+    if (castContext) castContext.endCurrentSession(true);
+    updateCastControls();
+    setGlobalStatus('Disconnected from the Cast device.');
+  });
   els.closePicker.addEventListener('click', closePicker);
   els.picker.addEventListener('click', (event) => {
     if (event.target === els.picker) closePicker();
@@ -922,7 +1048,8 @@
     }
   });
 
-  initializeCastSdk();
+  window.addEventListener('scores-cast-api', initializeCast);
+  if (window.__scoresCastAvailable && window.cast && window.cast.framework) initializeCast();
   renderGrid();
   if (!games.length) {
     setGlobalStatus('No loaded game list was received. Return to Scores and reopen MultiView after loading schedules.');
