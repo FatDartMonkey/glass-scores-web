@@ -1217,7 +1217,7 @@ function hlsSourcesFrom(streamPayload) {
       ).slice(0, 140);
       const channelName = String(item.channelName || item.channel || '').trim();
       const name = premium && /\bcdn\b/i.test(providerLabel)
-        ? ('Premium CDN' + (channelName ? ' · ' + channelName : ''))
+        ? ('CDN' + (channelName ? ' · ' + channelName : ''))
         : (premium && !/premium/i.test(rawName) ? rawName + ' (Premium)' : rawName);
 
       const requestHeaders = sourceHeaders(item);
