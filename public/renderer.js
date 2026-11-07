@@ -104,7 +104,6 @@
     motorsportsCalendarMeta: document.getElementById('motorsportsCalendarMeta'),
     streamsRefreshBtn: document.getElementById('streamsRefreshBtn'),
     streamCatalogSearch: document.getElementById('streamCatalogSearch'),
-    streamTypeFilters: document.getElementById('streamTypeFilters'),
     streamCatalogStatus: document.getElementById('streamCatalogStatus'),
     streamCatalogGrid: document.getElementById('streamCatalogGrid'),
     streamCatalogMore: document.getElementById('streamCatalogMore'),
@@ -9217,7 +9216,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             ].filter(Boolean).join(' · ');
             details.append(
               el('strong', '', label),
-              el('small', '', stream.premium ? 'PREMIUM SOURCE' : 'AVAILABLE STREAM')
+              el('small', '', (stream.premium === true || /premium/i.test((stream.name || '') + ' ' + (stream.description || ''))) ? 'PREMIUM SOURCE' : 'AVAILABLE STREAM')
             );
             button.append(details, el('span', 'stream-source-play', 'PLAY  ▶'));
             button.addEventListener('click', () => void openAddonStreamPlayer(item, index));
