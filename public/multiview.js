@@ -2,6 +2,8 @@
 
 (() => {
   const SNAPSHOT_KEY = 'scores-and-streams-multiview-games-v1';
+  const CAST_RECEIVER_APP_ID = 'REPLACE_WITH_REGISTERED_CAST_RECEIVER_APP_ID';
+  const CAST_NAMESPACE = 'urn:x-cast:com.scoresandstreams.multiview';
   const embeddedBackLink = document.querySelector('.mv-back');
   if (embeddedBackLink && window.parent !== window) {
     embeddedBackLink.addEventListener('click', (event) => {
@@ -23,7 +25,8 @@
     gameCount: document.getElementById('gameCount'),
     layoutButtons: Array.from(document.querySelectorAll('[data-layout]')),
     fullscreen: document.getElementById('fullscreenBtn'),
-    exitFullscreen: document.getElementById('exitFullscreenBtn')
+    exitFullscreen: document.getElementById('exitFullscreenBtn'),
+    castMultiView: document.getElementById('castMultiViewBtn')
   };
 
   let layout = 2;
@@ -137,9 +140,7 @@
 
   function setCastAvailability(available) {
     castApiAvailable = available === true;
-    slots.forEach((slot) => {
-      if (slot && slot.castButton) slot.castButton.hidden = !castApiAvailable;
-    });
+    if (els.castMultiView) els.castMultiView.disabled = !castApiAvailable;
   }
 
   function initializeCastSdk() {
@@ -151,7 +152,7 @@
       try {
         castContext = window.cast.framework.CastContext.getInstance();
         castContext.setOptions({
-          receiverApplicationId: window.chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845',
+          receiverApplicationId: CAST_RECEIVER_APP_ID,
           autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
         });
         setCastAvailability(true);
@@ -249,6 +250,73 @@
     } catch (error) {
       const message = error && (error.description || error.message) || 'Cast could not start.';
       setSlotStatus(slot, 'Chromecast error: ' + message);
+    }
+  }
+
+  async function castEntireMultiView() {
+    if (CAST_RECEIVER_APP_ID === 'REPLACE_WITH_REGISTERED_CAST_RECEIVER_APP_ID') {
+      setGlobalStatus('The custom MultiView receiver is ready in the code, but Google Cast registration is required. Register /cast-multiview-receiver.html in the Google Cast SDK Developer Console, then replace CAST_RECEIVER_APP_ID in public/multiview.js with its app ID.');
+      return;
+    }
+    if (!castApiAvailable || !castContext) {
+      setGlobalStatus('Google Cast is unavailable in this browser. Open MultiView in Chrome on a Cast-compatible device.');
+      return;
+    }
+    const selected = slots.slice(0, layout).filter(Boolean);
+    if (!selected.length) {
+      setGlobalStatus('Add at least one game before casting MultiView.');
+      return;
+    }
+    const streams = [];
+    for (const slot of selected) {
+      const source = slot.streams[slot.currentSourceIndex];
+      if (!source || !source.url) {
+        setSlotStatus(slot, 'Choose a stream source before casting.');
+        setGlobalStatus('Every screen needs a loaded stream source before casting.');
+        return;
+      }
+      if (sourceHasRemoteHeaders(source)) {
+        setSlotStatus(slot, 'This source needs private request headers and cannot be sent directly to the Cast receiver.');
+        setGlobalStatus('One or more selected streams require private headers. Choose compatible public sources for casting.');
+        return;
+      }
+      let url;
+      try {
+        url = new URL(String(source.url));
+        if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Only public HTTPS streams can be cast.');
+      } catch (error) {
+        setGlobalStatus(error.message || 'One of the selected streams has an unsupported URL.');
+        return;
+      }
+      streams.push({
+        title: matchup(slot.game),
+        url: url.toString(),
+        type: String(source.type || (/\\.m3u8(?:$|[?#])/i.test(url.href) ? 'hls' : /\\.mpd(?:$|[?#])/i.test(url.href) ? 'dash' : '')),
+        mimeType: source.mimeType || ''
+      });
+    }
+
+    try {
+      setGlobalStatus('Connecting to your Cast device…');
+      let session = castContext.getCurrentSession();
+      if (!session) {
+        await castContext.requestSession();
+        session = castContext.getCurrentSession();
+      }
+      if (!session) throw new Error('No Cast device was selected.');
+      await session.sendMessage(CAST_NAMESPACE, {
+        type: 'MULTIVIEW_LOAD',
+        payload: { layout: streams.length > 2 ? 4 : layout, streams }
+      });
+      selected.forEach((slot) => {
+        if (slot.hls) { try { slot.hls.stopLoad(); } catch (_) {} }
+        if (slot.dash && typeof slot.dash.pause === 'function') { try { slot.dash.pause(); } catch (_) {} }
+        slot.video.pause();
+        setSlotStatus(slot, 'Playing on your Cast device.');
+      });
+      setGlobalStatus('Casting ' + streams.length + ' stream(s) in a ' + (streams.length > 2 ? '2×2' : '2-screen') + ' MultiView layout. Use the TV screen controls to switch audio.');
+    } catch (error) {
+      setGlobalStatus('MultiView Cast failed: ' + (error && (error.description || error.message) || 'Could not connect to the receiver.'));
     }
   }
 
@@ -422,7 +490,8 @@
     const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
     airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
     airplayButton.hidden = true;
-    actions.append(playPause, castButton, airplayButton, fullscreen, remove);
+    actions.append(playPause, airplayButton, fullscreen, remove);
+    castButton.hidden = true;
     head.append(titleWrap, actions);
 
     const stage = document.createElement('div');
@@ -894,6 +963,7 @@
   });
 
   els.add.addEventListener('click', () => openPicker());
+  if (els.castMultiView) els.castMultiView.addEventListener('click', () => void castEntireMultiView());
   els.closePicker.addEventListener('click', closePicker);
   els.picker.addEventListener('click', (event) => {
     if (event.target === els.picker) closePicker();
