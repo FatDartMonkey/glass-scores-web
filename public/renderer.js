@@ -10118,7 +10118,10 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       els.motorsportsLatestResults.replaceChildren();
       const openF1Latest = openF1.latestRace;
       const normalizedLatest = data.latestRace || null;
-      if (openF1Latest && Array.isArray(openF1Latest.results) && openF1Latest.results.length) {
+      if (openF1Latest && Array.isArray(openF1Latest.results) && openF1Latest.results.length &&
+          (!normalizedLatest || !normalizedLatest.results || !normalizedLatest.results.length ||
+           !normalizedLatest.meeting || !openF1Latest.meeting ||
+           String(normalizedLatest.meeting.id || normalizedLatest.meeting.round || '') === String(openF1Latest.meeting.meetingKey || ''))) {
         const meetingName = openF1Latest.meeting && openF1Latest.meeting.name || 'Latest Grand Prix';
         const sessionName = openF1Latest.session && openF1Latest.session.name || 'Race';
         els.motorsportsLatestResults.append(el('div', 'motorsports-results-subheading', meetingName + ' · ' + sessionName));
