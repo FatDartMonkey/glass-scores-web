@@ -10141,34 +10141,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
     if (els.motorsportsLatestResults) {
       els.motorsportsLatestResults.replaceChildren();
-      const openF1Latest = openF1.latestRace;
-      const normalizedLatest = data.latestRace || null;
-      if (openF1Latest && Array.isArray(openF1Latest.results) && openF1Latest.results.length &&
-          (!normalizedLatest || !normalizedLatest.results || !normalizedLatest.results.length ||
-           !normalizedLatest.meeting || !openF1Latest.meeting ||
-           String(normalizedLatest.meeting.id || normalizedLatest.meeting.round || '') === String(openF1Latest.meeting.meetingKey || ''))) {
-        const meetingName = openF1Latest.meeting && openF1Latest.meeting.name || 'Latest Grand Prix';
-        const sessionName = openF1Latest.session && openF1Latest.session.name || 'Race';
-        els.motorsportsLatestResults.append(el('div', 'motorsports-results-subheading', meetingName + ' · ' + sessionName));
+      const latest = data.latestRace || (openF1 && openF1.latestRace) || null;
+      if (latest && Array.isArray(latest.results) && latest.results.length) {
+        const meetingName = latest.meeting && latest.meeting.name || 'Latest Grand Prix';
+        const sessionName = latest.session && latest.session.name || 'Race';
+        els.motorsportsLatestResults.append(
+          el('div', 'motorsports-results-subheading', meetingName + ' · ' + sessionName)
+        );
         els.motorsportsLatestResults.append(motorsportsTable(
-          openF1Latest.results,
-          [
-            { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
-            { label: 'DRIVER', value: (row) => row.name },
-            { label: 'TEAM', value: (row) => row.team || '—' },
-            { label: 'GRID', value: (row) => row.grid || '—' },
-            { label: 'TIME / GAP', value: (row) => row.duration || row.gap || row.status || '—' },
-            { label: 'PTS', value: (row) => row.points ?? '—' },
-            { label: 'FASTEST LAP', value: (row) => row.fastestLapTime || (row.fastestLap ? 'YES' : '—') }
-          ],
-          'No OpenF1 race results were returned.',
-          20
-        ));
-      } else if (normalizedLatest && Array.isArray(normalizedLatest.results) && normalizedLatest.results.length) {
-        const meetingName = normalizedLatest.meeting && normalizedLatest.meeting.name || 'Latest Grand Prix';
-        els.motorsportsLatestResults.append(el('div', 'motorsports-results-subheading', meetingName + ' · Race'));
-        els.motorsportsLatestResults.append(motorsportsTable(
-          normalizedLatest.results,
+          latest.results,
           [
             { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
             { label: 'DRIVER', value: (row) => row.name },
@@ -10178,39 +10159,15 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             { label: 'PTS', value: (row) => row.points ?? '—' },
             { label: 'FASTEST LAP', value: (row) => row.fastestLapTime || (row.fastestLap ? 'YES' : '—') }
           ],
-          'No race results are available from Jolpica.',
+          'No race results are available for this event.',
           20
         ));
       } else {
-        const allSessions = events.flatMap((event) =>
-          (event.sessions || []).map((session) => Object.assign({ eventName: event.name }, session))
+        els.motorsportsLatestResults.append(
+          el('div', 'motorsports-empty', data.errors && data.errors.latestRace
+            ? data.errors.latestRace
+            : 'No completed race classification is available yet.')
         );
-        const completedSessions = allSessions.filter((session) =>
-          session.completed && Array.isArray(session.competitors) && session.competitors.length
-        ).sort((a, b) => Date.parse(b.date || '') - Date.parse(a.date || ''));
-        const latestRace = completedSessions.find((session) =>
-          /^race$/i.test(String(session.abbreviation || session.name || '').trim()) ||
-          /(^|[^a-z])race([^a-z]|$)/i.test(String(session.name || ''))
-        ) || completedSessions[0];
-        if (!latestRace) {
-          els.motorsportsLatestResults.append(el('div', 'motorsports-empty', 'No completed race results are available from OpenF1 or ESPN yet.'));
-        } else {
-          els.motorsportsLatestResults.append(
-            el('div', 'motorsports-results-subheading', latestRace.eventName + ' · ' + latestRace.name)
-          );
-          els.motorsportsLatestResults.append(motorsportsTable(
-            latestRace.competitors,
-            [
-              { label: 'POS', value: (row, index) => row.position || index + 1, className: 'motorsports-position' },
-              { label: 'DRIVER', value: (row) => row.name },
-              { label: 'TEAM', value: (row) => row.team || '—' },
-              { label: 'TIME / GAP', value: (row) => row.time || row.gap || row.status || '—' },
-              { label: 'PTS', value: (row) => row.points || '—', className: 'motorsports-points' }
-            ],
-            'No results were returned for this session.',
-            10
-          ));
-        }
       }
     }
 
