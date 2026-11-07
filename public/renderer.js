@@ -12043,7 +12043,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const configuredDelay = Math.max(1000, configuredSeconds * 1000);
     const selectedDate = toEspnDateLocal(state.selectedDate);
     const today = toEspnDateLocal(localTodayDate());
-    const hasLiveGames = allGamesCombined().some((game) =>
+    const hasLiveGames = gamesForTab().some((game) =>
       game && game.state === 'in' && !isGameActuallyFinished(game)
     );
 
