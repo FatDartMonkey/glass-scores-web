@@ -12053,6 +12053,61 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   if (els.closePlayerBtn) els.closePlayerBtn.addEventListener('click', closePlayerModal);
 
   buildSettingsDrawerUI();
+  const multiViewBtn = document.getElementById('multiViewBtn');
+  if (multiViewBtn) {
+    multiViewBtn.addEventListener('click', () => {
+      const compactGames = allGamesCombined()
+        .filter((game) => game && game.id && game.away && game.home &&
+          ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase()) &&
+          !isGameActuallyFinished(game))
+        .map((game) => ({
+          id: String(game.id),
+          league: String(game.league || '').toUpperCase(),
+          date: game.date || game.startTime || game.startDate || null,
+          state: String(game.state || '').toLowerCase(),
+          name: game.name || game.eventName || '',
+          eventName: game.eventName || '',
+          statusName: game.statusName || '',
+          shortDetail: game.shortDetail || '',
+          away: {
+            id: game.away.id || null,
+            abbr: game.away.abbr || game.away.abbreviation || '',
+            name: game.away.name || game.away.shortName || '',
+            fullName: game.away.fullName || game.away.displayName || game.away.name || '',
+            logo: game.away.logo || ''
+          },
+          home: {
+            id: game.home.id || null,
+            abbr: game.home.abbr || game.home.abbreviation || '',
+            name: game.home.name || game.home.shortName || '',
+            fullName: game.home.fullName || game.home.displayName || game.home.name || '',
+            logo: game.home.logo || ''
+          }
+        }))
+        .sort((a, b) => {
+          const liveA = a.state === 'in' ? 0 : 1;
+          const liveB = b.state === 'in' ? 0 : 1;
+          return liveA - liveB || String(a.date || '').localeCompare(String(b.date || ''));
+        })
+        .slice(0, 240);
+
+      try {
+        localStorage.setItem('scores-and-streams-multiview-games-v1', JSON.stringify(compactGames));
+      } catch (error) {
+        console.warn('[multiview] Could not save the current schedule snapshot:', error);
+      }
+
+      const popup = window.open('/multiview.html', 'scores-and-streams-multiview',
+        'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
+      if (popup) {
+        try { popup.location.href = '/multiview.html'; } catch (_) {}
+        try { popup.focus(); } catch (_) {}
+      } else {
+        window.location.assign('/multiview.html');
+      }
+    });
+  }
+
   if (els.settingsBtn) els.settingsBtn.addEventListener('click', openSettingsDrawer);
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', () => {
