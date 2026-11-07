@@ -11,6 +11,7 @@ const { createCastRelay } = require('./cast-relay');
 const {
   ensureStreamConfig,
   resolveStream,
+  resolveGameRecap,
   listAddonCatalogs,
   getAddonCatalogItems,
   resolveAddonCatalogItem,
@@ -453,6 +454,47 @@ async function handleApi(req, res, url) {
         ok: false,
         reason: 'RESOLVE_ERROR',
         message: String(error?.message || 'The stream provider could not be reached.')
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/stream/recap' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-recap', 12)) {
+      json(res, 429, {
+        ok: false,
+        reason: 'RATE_LIMITED',
+        message: 'Too many recap lookups. Please wait before trying again.'
+      });
+      return true;
+    }
+    const body = await readJson(req);
+    const game = body.game && typeof body.game === 'object' ? body.game : null;
+    if (!game) {
+      json(res, 400, { ok: false, reason: 'INVALID_GAME', message: 'A valid completed game is required.' });
+      return true;
+    }
+    try {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
+      const result = await withProviderRequestContext(
+        { clientId: getStreamClientKey(req), priority: 6 },
+        () => resolveGameRecap({ ...game, state: 'post' }, {
+          configPath: CONFIG_PATH,
+          defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
+          clientId: getStreamClientKey(req),
+          fetchImpl: (target, init) => fetch(target, init)
+        })
+      );
+      const registered = castRelay.registerSources(result);
+      const safe = { ...registered };
+      delete safe.configPath;
+      json(res, 200, safe);
+    } catch (error) {
+      json(res, 200, {
+        ok: false,
+        reason: 'RECAP_RESOLVE_ERROR',
+        message: String(error?.message || 'The game recap could not be resolved.')
       });
     }
     return true;
