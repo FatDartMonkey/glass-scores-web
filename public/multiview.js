@@ -16,7 +16,8 @@
     layoutButtons: Array.from(document.querySelectorAll('[data-layout]')),
     fullscreen: document.getElementById('fullscreenBtn'),
     exitFullscreen: document.getElementById('exitFullscreenBtn'),
-    castAll: document.getElementById('castAllBtn')
+    castAll: document.getElementById('castAllBtn'),
+    castDisconnect: document.getElementById('castDisconnectBtn')
   };
 
   let layout = 2;
@@ -153,6 +154,11 @@
         castContext = window.cast.framework.CastContext.getInstance();
         if (!castAppId) { setCastAvailability(true); return; }
         castContext.setOptions({ receiverApplicationId: castAppId, autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+        castContext.addEventListener(window.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
+          const connected = event.sessionState !== window.cast.framework.SessionState.SESSION_ENDED;
+          if (els.castDisconnect) els.castDisconnect.hidden = !connected;
+          if (connected) setGlobalStatus('Connected to a Google Cast device.');
+        });
         setCastAvailability(true);
       } catch (error) { console.warn('[multiview] Google Cast initialization failed:', error); setCastAvailability(false); }
     };
@@ -854,6 +860,11 @@
 
   els.add.addEventListener('click', () => openPicker());
   if (els.castAll) els.castAll.addEventListener('click', () => void castAll());
+  if (els.castDisconnect) els.castDisconnect.addEventListener('click', () => {
+    if (castContext) castContext.endCurrentSession(true);
+    if (els.castDisconnect) els.castDisconnect.hidden = true;
+    setGlobalStatus('Disconnected from the Cast device.');
+  });
   els.closePicker.addEventListener('click', closePicker);
   els.picker.addEventListener('click', (event) => {
     if (event.target === els.picker) closePicker();
