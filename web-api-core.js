@@ -3136,13 +3136,27 @@ async function loadMotorsportsF1(forceRefresh = false, requestedSeason) {
     sessions: meeting.sessions || [], source: 'OpenF1'
   })) : [];
 
+  const normalizeMeetingKey = (value) => String(value || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/formula 1|grand prix|f1|gp/g, '')
+    .replace(/[^a-z0-9]+/g, '');
   const enrichedCalendar = calendar.map((race) => {
+    const raceName = normalizeMeetingKey(race.name);
+    const raceCountry = normalizeMeetingKey(race.country);
+    const raceCircuit = normalizeMeetingKey(race.circuit);
     const open = openF1Calendar.find((meeting) => {
-      const a = String(race.name || '').toLowerCase().replace(/grand prix|formula 1|f1/g, '').replace(/[^a-z0-9]+/g, '');
-      const b = String(meeting.name || '').toLowerCase().replace(/grand prix|formula 1|f1/g, '').replace(/[^a-z0-9]+/g, '');
-      const countryMatch = race.country && meeting.country &&
-        race.country.toLowerCase() === meeting.country.toLowerCase();
-      return (a && b && (a.includes(b) || b.includes(a))) || countryMatch;
+      const meetingName = normalizeMeetingKey(meeting.name);
+      const meetingCountry = normalizeMeetingKey(meeting.country);
+      const meetingCircuit = normalizeMeetingKey(meeting.circuit);
+      const nameMatch = raceName && meetingName &&
+        (raceName.includes(meetingName) || meetingName.includes(raceName));
+      const countryCircuitMatch = raceCountry && meetingCountry &&
+        raceCountry === meetingCountry && raceCircuit && meetingCircuit &&
+        (raceCircuit.includes(meetingCircuit) || meetingCircuit.includes(raceCircuit));
+      const dateMatch = race.startDate && meeting.startDate &&
+        String(race.startDate).slice(0, 10) === String(meeting.startDate).slice(0, 10);
+      return nameMatch || countryCircuitMatch || dateMatch;
     });
     if (!open) return race;
     const sessions = open.sessions && open.sessions.length ? open.sessions : race.sessions;
