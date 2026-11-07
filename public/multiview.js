@@ -245,8 +245,23 @@
     });
 
     playPause.addEventListener('click', () => {
-      if (video.paused) video.play().catch(() => setSlotStatus(slot, 'Tap the video to start playback.'));
-      else video.pause();
+      if (video.paused) {
+        if (slot.hls) {
+          try { slot.hls.startLoad(); } catch (_) {}
+        }
+        if (slot.dash && typeof slot.dash.play === 'function') {
+          try { slot.dash.play(); } catch (_) {}
+        }
+        video.play().catch(() => setSlotStatus(slot, 'Playback could not resume. Choose another source.'));
+      } else {
+        video.pause();
+        if (slot.hls) {
+          try { slot.hls.stopLoad(); } catch (_) {}
+        }
+        if (slot.dash && typeof slot.dash.pause === 'function') {
+          try { slot.dash.pause(); } catch (_) {}
+        }
+      }
     });
 
     fullscreen.addEventListener('click', async () => {
@@ -580,13 +595,20 @@
   els.stopAll.addEventListener('click', () => {
     slots.forEach((slot) => {
       if (!slot) return;
-      destroyPlayback(slot);
+      slot.video.pause();
+      if (slot.hls) {
+        try { slot.hls.stopLoad(); } catch (_) {}
+      }
+      if (slot.dash && typeof slot.dash.pause === 'function') {
+        try { slot.dash.pause(); } catch (_) {}
+      }
       slot.tile.classList.remove('is-loading');
-      setSlotStatus(slot, 'Stopped. Select a source or press Play to resume.');
+      setSlotStatus(slot, 'Paused. Press the play button in this screen to resume.');
       slot.playPause.textContent = '▶';
+      slot.playPause.title = 'Resume this stream';
     });
     setAudioOwner(null);
-    setGlobalStatus('All MultiView streams stopped.');
+    setGlobalStatus('All MultiView streams paused. Resume any screen independently.');
   });
 
   document.addEventListener('keydown', (event) => {
