@@ -9243,23 +9243,89 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (els.streamCatalogMore) els.streamCatalogMore.hidden = !hasMore || state.streamsHub.loading;
   }
 
+  async function resolveF1SkySportsChannelSources(channel) {
+    const hub = state.streamsHub;
+    if (!channel || !channel.key) return [];
+    const cached = hub.f1ChannelSourceCache.get(channel.key);
+    if (Array.isArray(cached)) return cached;
+    try {
+      const result = await window.widget.resolveCatalogStreams(
+        channel.catalogId,
+        channel.catalogType,
+        channel.id
+      );
+      if (!result || !result.ok || !Array.isArray(result.streams) || !result.streams.length) return [];
+      const quality = f1SkySportsChannelQuality(channel);
+      const label = quality.label === 'Sky Sports F1'
+        ? 'Sky Sports F1'
+        : quality.label + ' · Sky Sports F1';
+      const streams = result.streams.map((stream) => ({
+        ...stream,
+        name: (label + ' · ' + (stream.name || 'Stream')).slice(0, 140),
+        resolution: (!stream.resolution || stream.resolution === 'Unknown')
+          ? (quality.resolution || 'Unknown')
+          : stream.resolution,
+        description: [stream.description, 'Live Sky Sports F1 channel source'].filter(Boolean).join(' · '),
+        f1ChannelSource: true
+      }));
+      hub.f1ChannelSourceCache.set(channel.key, streams);
+      return streams;
+    } catch (error) {
+      console.warn('[streams] Could not resolve Sky Sports F1 channel source:', error);
+      return [];
+    }
+  }
+
   async function loadStreamHubItemSources(item) {
     if (!item || item.sourcesLoading || item.sourcesLoaded) return;
     item.sourcesLoading = true;
+    item.channelSourceMessage = '';
     renderStreamHub();
     try {
-      const result = await window.widget.resolveCatalogStreams(
-        item.catalogId,
-        item.catalogType,
-        item.id
-      );
+      try {
+        const result = await window.widget.resolveCatalogStreams(
+          item.catalogId,
+          item.catalogType,
+          item.id
+        );
+        item.streams = result && result.ok && Array.isArray(result.streams)
+          ? result.streams.slice()
+          : [];
+        item.unsupportedCount = Number(result && result.unsupportedCount) || 0;
+        item.sourceMessage = result && result.message ||
+          (result && result.reason === 'RATE_LIMITED'
+            ? 'The addon rate limit was reached. Wait before checking another event.'
+            : 'No compatible direct streams were found.');
+      } catch (error) {
+        item.streams = [];
+        item.sourceMessage = String(error && error.message || error || 'Could not load stream sources.');
+      }
+
+      const isF1EventCard = state.streamsHub.categoryKey === 'motorsports' &&
+        isFormulaOneLiveEvent(item);
+      if (isF1EventCard && Array.isArray(state.streamsHub.f1ChannelItems)) {
+        const seenUrls = new Set(item.streams.map((stream) => String(stream && stream.url || '')).filter(Boolean));
+        let mergedChannelCount = 0;
+        for (const channel of state.streamsHub.f1ChannelItems) {
+          const channelStreams = await resolveF1SkySportsChannelSources(channel);
+          for (const stream of channelStreams) {
+            const url = String(stream && stream.url || '');
+            if (url && seenUrls.has(url)) continue;
+            if (url) seenUrls.add(url);
+            item.streams.push(stream);
+            mergedChannelCount += 1;
+          }
+        }
+        if (mergedChannelCount) {
+          item.channelSourceMessage = 'Added ' + mergedChannelCount +
+            ' Sky Sports F1 channel source(s), including available 4K and FHD feeds, to this Grand Prix event.';
+        } else if (state.streamsHub.f1ChannelItems.length) {
+          item.channelSourceMessage = 'Sky Sports F1 feeds were detected, but the addon did not return playable links for them.';
+        }
+      }
+
       item.sourcesLoaded = true;
-      item.streams = result && result.ok && Array.isArray(result.streams) ? result.streams : [];
-      item.unsupportedCount = Number(result && result.unsupportedCount) || 0;
-      item.sourceMessage = result && result.message ||
-        (result && result.reason === 'RATE_LIMITED'
-          ? 'The addon rate limit was reached. Wait before checking another event.'
-          : 'No compatible stream sources were found.');
+      if (item.streams.length) item.sourceMessage = '';
       sortStreamsByQualityInPlace(item.streams);
     } catch (error) {
       item.sourcesLoaded = true;
