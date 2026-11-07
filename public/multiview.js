@@ -872,7 +872,7 @@
     if ((event.key === 'f' || event.key === 'F') && !event.ctrlKey && !event.metaKey && !event.altKey &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName)) {
       event.preventDefault();
-      if (document.fullscreenElement) void exitBorderlessFullscreen();
+      if (document.fullscreenElement || pseudoFullscreen) void exitBorderlessFullscreen();
       else void enterBorderlessFullscreen();
     }
   });
@@ -904,7 +904,14 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !els.picker.hidden) closePicker();
+    if (event.key !== 'Escape') return;
+    if (!els.picker.hidden) {
+      closePicker();
+      return;
+    }
+    if (pseudoFullscreen && !document.fullscreenElement) {
+      void exitBorderlessFullscreen();
+    }
   });
 
   initializeCastSdk();
