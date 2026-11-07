@@ -204,17 +204,6 @@ async function handleApi(req, res, url) {
     return castRelay.handleRequest(req, res, url);
   }
 
-  if (url.pathname === '/api/cast/config' && req.method === 'GET') {
-    const receiverApplicationId = String(process.env.CAST_RECEIVER_APP_ID || '').trim();
-    const valid = /^[A-F0-9]{8}$/i.test(receiverApplicationId);
-    json(res, 200, {
-      ok: true,
-      configured: valid,
-      receiverApplicationId: valid ? receiverApplicationId : ''
-    });
-    return true;
-  }
-
   if (url.pathname === '/api/analytics/config' && req.method === 'GET') {
     const configuredId = String(process.env.GA_MEASUREMENT_ID || '').trim();
     const measurementId = /^G-[A-Z0-9]+$/i.test(configuredId) ? configuredId : '';
