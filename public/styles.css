@@ -14879,3 +14879,7 @@ html.pwa-installed body {
 .motorsports-driver-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:800; }
 .motorsports-constructor-cell strong { color:var(--text); font-weight:850; }
 .motorsports-data-table tbody tr td:first-child { font-weight:900; }
+
+
+/* Only show the schedule picker for the selected college sport. */
+.cbb-schedule-toolbar[hidden] { display: none !important; }
