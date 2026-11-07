@@ -2788,9 +2788,6 @@ async function loadOpenF1Season(year, forceRefresh = false) {
   meetings.sort((a, b) => Date.parse(a.dateStart || '') - Date.parse(b.dateStart || ''));
 
   const now = Date.now();
-  let upcomingRaces = openF1SortSessions(
-    sessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
-  );
   const upcomingRaces = openF1SortSessions(
     sessions.filter((session) => openF1SessionIsRace(session) && openF1SessionIsActiveOrFuture(session, now))
   );
