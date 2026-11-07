@@ -4417,7 +4417,33 @@ async function openWatchPlayerWindow() {
         gameId: String(game.id || ''),
         league: game.league,
         streams: watchResolvedStreams,
-        selectedIndex
+        selectedIndex,
+        multiViewGame: game && game.id && game.away && game.home && ['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC'].includes(String(game.league || '').toUpperCase())
+          ? {
+              id: String(game.id),
+              league: String(game.league || '').toUpperCase(),
+              date: game.date || game.startTime || game.startDate || null,
+              state: String(game.state || '').toLowerCase(),
+              name: game.name || game.eventName || '',
+              eventName: game.eventName || '',
+              statusName: game.statusName || '',
+              shortDetail: game.shortDetail || '',
+              away: {
+                id: game.away.id || null,
+                abbr: game.away.abbr || game.away.abbreviation || '',
+                name: game.away.name || game.away.shortName || '',
+                fullName: game.away.fullName || game.away.displayName || game.away.name || '',
+                logo: game.away.logo || ''
+              },
+              home: {
+                id: game.home.id || null,
+                abbr: game.home.abbr || game.home.abbreviation || '',
+                name: game.home.name || game.home.shortName || '',
+                fullName: game.home.fullName || game.home.displayName || game.home.name || '',
+                logo: game.home.logo || ''
+              }
+            }
+          : null
       });
 
       if (!result || !result.ok) {
