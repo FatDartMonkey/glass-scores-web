@@ -9373,6 +9373,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (!append) {
       hub.categoryKey = categoryKey;
       hub.items = [];
+      hub.f1ChannelItems = [];
+      hub.f1ChannelSourceCache = new Map();
       hub.error = '';
       hub.expandedKey = '';
       hub.categoryProgress.set(categoryKey, new Map());
@@ -9426,7 +9428,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           }
           const rows = Array.isArray(response.items) ? response.items : [];
           for (const entry of rows) {
-            if (!entry || !entry.id || entry.is24x7 === true || catalog.is24x7 === true) continue;
+            if (!entry || !entry.id) continue;
+            const isMotorsportsCatalog = category.key === 'motorsports' || category.key === 'all-sports';
+            if (isMotorsportsCatalog && isF1SkySportsChannelEntry(entry)) {
+              const channelKey = catalog.id + ':' + entry.id;
+              if (!hub.f1ChannelItems.some((channel) => channel.key === channelKey)) {
+                hub.f1ChannelItems.push(Object.assign({}, entry, {
+                  key: channelKey,
+                  catalogId: catalog.id,
+                  catalogType: catalog.type || 'sport',
+                  catalogName: catalog.name || catalog.id
+                }));
+              }
+              continue;
+            }
+            if (entry.is24x7 === true || catalog.is24x7 === true) continue;
             if (isAlwaysOn) {
               if (!entry.is24x7 && !catalog.is24x7) continue;
             } else {
@@ -9526,6 +9542,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       hub.liveNowKeys = new Set();
       hub.liveNowItems = [];
       hub.liveNowFetchedAt = 0;
+      hub.f1ChannelItems = [];
+      hub.f1ChannelSourceCache = new Map();
       hub.forcedLiveGames = [];
       hub.forcedLiveSyncAt = 0;
       const preferred = preferredMotorsportsStreamCategory(hub.categories, preferredCategoryKey);
