@@ -3,7 +3,16 @@
 // Pure display helpers. Loaded by the page as a plain script (window.GlassFormat)
 // and by Node for tests (module.exports).
 (function (root) {
-  function periodLabel(period) {
+  function periodLabel(period, league) {
+    const sport = String(league || '').toUpperCase();
+
+    // College basketball uses two halves followed by overtime periods.
+    if (sport === 'CBB') {
+      if (period <= 2) return period + 'H';
+      const overtime = period - 2;
+      return overtime === 1 ? 'OT' : overtime + 'OT';
+    }
+
     if (period <= 4) return 'Q' + period;
     const n = period - 4;
     return n === 1 ? 'OT' : n + 'OT';
@@ -75,13 +84,14 @@
       if (name === 'STATUS_HALFTIME') return { text: 'HALFTIME', kind: 'break' };
       if (name === 'STATUS_END_PERIOD') return { text: 'END ' + periodLabel(g.period), kind: 'break' };
       if (/DELAY|SUSPEND/.test(name)) return { text: 'DELAYED', kind: 'break' };
-      if (g.period > 0) return { text: (periodLabel(g.period) + ' ' + (g.clock || '')).trim(), kind: 'live' };
+      if (g.period > 0) return { text: (periodLabel(g.period, g.league) + ' ' + (g.clock || '')).trim(), kind: 'live' };
       return { text: (g.shortDetail || 'LIVE').toUpperCase(), kind: 'live' };
     }
 
     if (g.state === 'post') {
       if (name === 'STATUS_FINAL') {
-        return { text: g.period > 4 ? 'FINAL/' + periodLabel(g.period) : 'FINAL', kind: 'final' };
+        const overtimeThreshold = String(g.league || '').toUpperCase() === 'CBB' ? 2 : 4;
+        return { text: g.period > overtimeThreshold ? 'FINAL/' + periodLabel(g.period, g.league) : 'FINAL', kind: 'final' };
       }
       return { text: (g.description || g.shortDetail || 'ENDED').toUpperCase(), kind: 'final' };
     }
