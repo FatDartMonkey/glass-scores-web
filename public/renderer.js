@@ -9317,8 +9317,8 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           }
         }
         if (mergedChannelCount) {
-          item.channelSourceMessage = 'Added ' + mergedChannelCount +
-            ' Sky Sports F1 channel source(s), including available 4K and FHD feeds, to this Grand Prix event.';
+          item.channelSourceMessage = 'Merged ' + mergedChannelCount +
+            ' Sky Sports F1 source(s) into this Grand Prix event.';
         } else if (state.streamsHub.f1ChannelItems.length) {
           item.channelSourceMessage = 'Sky Sports F1 feeds were detected, but the addon did not return playable links for them.';
         }
