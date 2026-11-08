@@ -864,9 +864,32 @@
 
         const rank = document.createElement('span');
         rank.className = 'team-rank-badge';
-        const rankValue = Number(team && (team.rank || team.ranking));
-        rank.hidden = !Number.isFinite(rankValue) || rankValue <= 0;
-        if (!rank.hidden) rank.textContent = '#' + rankValue;
+        const readPosition = (value) => {
+          if (value === null || value === undefined) return null;
+          const raw = String(value).trim();
+          if (!raw || /^(NR|UNRANKED|N\/A|NONE|—|-)$/i.test(raw)) return null;
+          const match = raw.match(/\d+/);
+          if (!match) return null;
+          const number = Number(match[0]);
+          // ESPN and some provider feeds use 99 as the "not ranked" placeholder.
+          return Number.isInteger(number) && number > 0 && number !== 99 ? number : null;
+        };
+        const rankValue = readPosition(team && (
+          team.rank ?? team.ranking ?? team.nationalRank ?? team.apRank ?? team.pollRank
+        ));
+        const seedValue = readPosition(team && (
+          team.playoffSeed ?? team.postseasonSeed ?? team.tournamentSeed ?? team.seed
+        ));
+        rank.hidden = rankValue === null && seedValue === null;
+        if (rankValue !== null) {
+          rank.textContent = '#' + rankValue;
+          rank.title = 'Team ranking ' + rankValue;
+          rank.setAttribute('aria-label', 'Team ranking ' + rankValue);
+        } else if (seedValue !== null) {
+          rank.textContent = 'SEED ' + seedValue;
+          rank.title = 'Playoff or tournament seed ' + seedValue;
+          rank.setAttribute('aria-label', 'Playoff or tournament seed ' + seedValue);
+        }
 
         const record = document.createElement('span');
         record.className = 'record';
