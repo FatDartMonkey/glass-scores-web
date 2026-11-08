@@ -83,15 +83,19 @@ function createCastRelay(options = {}) {
       target.hash = '';
 
       const sourceId = crypto.randomBytes(18).toString('hex');
+      const relayHeaders = sanitizeHeaders(stream.relayHeaders || stream.castHeaders || stream.headers);
       sources.set(sourceId, {
         url: target.toString(),
         type: String(stream.type || 'auto').toLowerCase(),
         mimeType: String(stream.mimeType || ''),
-        headers: sanitizeHeaders(stream.relayHeaders || stream.castHeaders || stream.headers),
+        headers: relayHeaders,
         expiresAt: Date.now() + SOURCE_TTL_MS
       });
 
-      const safe = { ...stream, castSourceId: sourceId };
+      // Only proxy media through this app when provider headers are required.
+      // Public HLS/MP4 URLs can be fetched directly by the Cast receiver, avoiding
+      // an unnecessary extra network hop through the app host.
+      const safe = { ...stream, castSourceId: sourceId, castRequiresRelay: Object.keys(relayHeaders).length > 0 };
       delete safe.relayHeaders;
       delete safe.castHeaders;
       return safe;
