@@ -722,3 +722,14 @@ body.mv-fullscreen .mv-tile.is-maximized {
   .mv-picker-channel-card { min-height: 78px; padding-top: 8px; padding-bottom: 8px; }
   .mv-picker-channel-title { font-size: 13px; }
 }
+
+
+/* Show that RedZone is still being discovered, rather than presenting an inert card. */
+.mv-picker-channel-card .mv-game-add:disabled {
+  opacity: .68;
+  cursor: progress;
+  border-style: dashed;
+}
+.mv-picker-channel-card .mv-picker-channel-description {
+  min-height: 14px;
+}
