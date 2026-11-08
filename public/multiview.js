@@ -57,11 +57,13 @@
   }
 
   function matchup(game) {
+    if (game && game.isStreamChannel) return String(game.title || game.name || 'Live Channel');
     return teamName(game.away) + ' vs ' + teamName(game.home);
   }
 
   function gameKey(game) {
-    return String(game.league || '') + ':' + String(game.id || '');
+    return (game && game.isStreamChannel ? 'CHANNEL:' : String(game.league || '') + ':') +
+      String(game && game.id || '');
   }
 
   function formatLocalDateTime(date) {
@@ -608,6 +610,27 @@
 
   async function resolveSlot(slot) {
     if (!slot || slot.destroyed || slots[slot.index] !== slot) return;
+
+    // Channel tiles (such as NFL RedZone) arrive with resolved addon stream
+    // sources. They share the same HLS playback, source selector, and audio
+    // controls as matchup tiles, but do not need an ESPN game lookup.
+    if (slot.game && slot.game.isStreamChannel) {
+      const supplied = Array.isArray(slot.game.streams) ? slot.game.streams : [];
+      if (!supplied.length) {
+        setSlotStatus(slot, 'No playable RedZone sources were supplied. Return to Scores and refresh the RedZone stream list.');
+        slot.tile.classList.remove('is-loading');
+        return;
+      }
+      slot.streams = supplied.map((stream) => ({ ...stream }));
+      fillSourceSelector(slot);
+      setGlobalStatus('Loaded ' + slot.streams.length + ' RedZone source(s) into MultiView.');
+      const requestedIndex = Number(slot.game.selectedIndex);
+      const selectedIndex = Number.isInteger(requestedIndex) && requestedIndex >= 0 && requestedIndex < slot.streams.length
+        ? requestedIndex : 0;
+      await playSlotSource(slot, selectedIndex);
+      return;
+    }
+
     if (!window.widget || typeof window.widget.resolveLiveStream !== 'function') {
       setSlotStatus(slot, 'The stream resolver is unavailable. Refresh the app and try again.');
       slot.tile.classList.remove('is-loading');
@@ -914,18 +937,42 @@
   async function addGameToSlot(game, index) {
     if (!game || !Number.isInteger(index) || index < 0 || index >= layout || slots[index]) return;
     if (slots.some((slot) => slot && gameKey(slot.game) === gameKey(game))) {
-      setGlobalStatus('That game is already in MultiView.');
+      setGlobalStatus(matchup(game) + ' is already in MultiView.');
       return;
     }
     closePicker();
     const slot = createSlot(game, index);
     slots[index] = slot;
     renderGrid();
-    setGlobalStatus('Queued stream lookup for ' + matchup(game) + '…');
+    setGlobalStatus((game.isStreamChannel ? 'Loading ' : 'Queued stream lookup for ') + matchup(game) + '…');
     const pending = resolveQueue.then(() => resolveSlot(slot));
     resolveQueue = pending.catch(() => {});
     await pending;
     renderGrid();
+  }
+
+  function addStreamChannelToFirstAvailable(payload) {
+    if (!payload || !payload.id || !Array.isArray(payload.streams) || !payload.streams.length) {
+      setGlobalStatus('The RedZone stream list is empty. Refresh RedZone sources and try again.');
+      return;
+    }
+    const index = firstEmptySlot();
+    if (index < 0) {
+      setGlobalStatus('All MultiView screens are full. Remove a screen or switch to 4 View, then add RedZone.');
+      return;
+    }
+    const channel = {
+      id: String(payload.id),
+      title: String(payload.title || 'Live Channel'),
+      name: String(payload.title || 'Live Channel'),
+      league: String(payload.league || 'NFL').toUpperCase(),
+      state: 'in',
+      isStreamChannel: true,
+      streams: payload.streams.map((stream) => ({ ...stream })),
+      selectedIndex: Number(payload.selectedIndex) || 0,
+      catalogName: String(payload.catalogName || '')
+    };
+    void addGameToSlot(channel, index);
   }
 
   function setLayout(nextLayout) {
@@ -987,6 +1034,13 @@
     setGlobalStatus('TV layout ready. On Android, open Quick Settings and choose Cast / Screen Cast / Smart View, then select your TV. Google Home screen mirroring is another option.');
   });
 
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || !event.data) return;
+    if (event.data.type === 'scores-multiview-add-stream-channel') {
+      addStreamChannelToFirstAvailable(event.data.payload);
+    }
+  });
+
   els.closePicker.addEventListener('click', closePicker);
   els.picker.addEventListener('click', (event) => {
     if (event.target === els.picker) closePicker();
@@ -1024,6 +1078,19 @@
   });
 
   renderGrid();
+
+  // Add-on channels such as NFL RedZone are passed as already-resolved
+  // stream sources and occupy one MultiView tile like any other source.
+  try {
+    const pendingKey = 'scores-and-streams-multiview-pending-stream-v1';
+    const pendingChannel = JSON.parse(localStorage.getItem(pendingKey) || 'null');
+    if (pendingChannel) {
+      localStorage.removeItem(pendingKey);
+      addStreamChannelToFirstAvailable(pendingChannel);
+    }
+  } catch (error) {
+    console.warn('[multiview] Could not restore pending stream channel:', error);
+  }
 
   // If MultiView was launched from an already-playing live player, put that
   // matchup in the first tile automatically. The source player has already
