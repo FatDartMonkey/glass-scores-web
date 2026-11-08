@@ -47,7 +47,8 @@
       if (!Array.isArray(raw)) return [];
       return raw.filter((channel) =>
         channel && channel.id && channel.isStreamChannel === true &&
-        Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length
+        ((Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length) ||
+          channel.discovering === true)
       );
     } catch (_) {
       return [];
@@ -859,9 +860,14 @@
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'game-watch-btn mv-game-add';
-    add.textContent = 'ADD';
-    add.setAttribute('aria-label', 'Add ' + matchup(channel) + ' to MultiView');
-    add.addEventListener('click', () => void addGameToSlot(channel, targetSlot));
+    add.textContent = channel.discovering ? 'SEARCHING…' : 'ADD';
+    add.disabled = channel.discovering === true;
+    add.setAttribute('aria-label', channel.discovering
+      ? 'Searching addon catalogs for NFL RedZone'
+      : 'Add ' + matchup(channel) + ' to MultiView');
+    if (!channel.discovering) {
+      add.addEventListener('click', () => void addGameToSlot(channel, targetSlot));
+    }
     top.append(dot, status, tag, add);
 
     const name = document.createElement('strong');
@@ -1131,7 +1137,8 @@
     } else if (event.data.type === 'scores-multiview-set-channels') {
       channels = Array.isArray(event.data.channels) ? event.data.channels.filter((channel) =>
         channel && channel.id && channel.isStreamChannel === true &&
-        Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length
+        ((Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length) ||
+          channel.discovering === true)
       ) : [];
       try { localStorage.setItem(CHANNELS_KEY, JSON.stringify(channels)); } catch (_) {}
       renderGameList();
