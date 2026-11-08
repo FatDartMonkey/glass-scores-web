@@ -95,13 +95,6 @@
   }
 
 
-    const state = String(game.state || '').toLowerCase();
-    if (state === 'in') {
-      return String(game.shortDetail || game.statusName || 'LIVE').trim() || 'LIVE';
-    }
-    return String(game.shortDetail || game.statusName || game.date || 'UPCOMING').trim();
-  }
-
   function escapeText(value) {
     return String(value == null ? '' : value);
   }
@@ -732,22 +725,90 @@
     }
 
     rows.forEach((game) => {
-      const row = document.createElement('div');
-      row.className = 'mv-game-row';
-      const info = document.createElement('div');
-      info.className = 'mv-game-info';
-      const name = document.createElement('strong');
-      name.textContent = matchup(game);
-      const detail = document.createElement('span');
-      detail.textContent = String(game.league).toUpperCase() + ' · ' + gameStatus(game);
-      info.append(name, detail);
+      const card = document.createElement('article');
+      card.className = 'mv-game-card featured-game';
+      const heading = document.createElement('div');
+      heading.className = 'featured-heading';
+      const liveDot = document.createElement('span');
+      liveDot.className = 'featured-live-dot';
+      const headingLabel = document.createElement('span');
+      const isLive = String(game.state || '').toLowerCase() === 'in';
+      headingLabel.textContent = isLive ? 'LIVE NOW' : 'UPCOMING MATCHUP';
+      const league = document.createElement('span');
+      league.className = 'featured-meta';
+      league.textContent = String(game.league || '').toUpperCase();
+      heading.append(liveDot, headingLabel, league);
+
+      const matchupRow = document.createElement('div');
+      matchupRow.className = 'featured-matchup';
+      const makeSide = (team, fallback) => {
+        const side = document.createElement('div');
+        side.className = 'featured-side';
+        const logoUrl = String(team && (team.logo || team.logoUrl || team.teamLogo) || '').trim();
+        if (logoUrl) {
+          const logo = document.createElement('img');
+          logo.className = 'featured-logo';
+          logo.src = logoUrl;
+          logo.alt = '';
+          logo.loading = 'lazy';
+          logo.referrerPolicy = 'no-referrer';
+          logo.addEventListener('error', () => logo.remove(), { once: true });
+          side.appendChild(logo);
+        }
+        const name = document.createElement('strong');
+        name.className = 'featured-name';
+        name.textContent = teamName(team || { name: fallback });
+        side.appendChild(name);
+        if (team && team.record) {
+          const record = document.createElement('span');
+          record.className = 'featured-record';
+          record.textContent = team.record;
+          side.appendChild(record);
+        }
+        if (isLive && team && team.score != null) {
+          const score = document.createElement('span');
+          score.className = 'featured-score';
+          score.textContent = String(team.score);
+          side.appendChild(score);
+        }
+        return side;
+      };
+
+      if (game.away && game.home) {
+        matchupRow.appendChild(makeSide(game.away, 'Away'));
+        const middle = document.createElement('div');
+        middle.className = 'featured-versus';
+        const versus = document.createElement('span');
+        versus.className = 'featured-vs';
+        versus.textContent = 'VS';
+        const status = document.createElement('span');
+        status.className = 'featured-status';
+        status.textContent = gameStatus(game);
+        middle.append(versus, status);
+        matchupRow.append(middle, makeSide(game.home, 'Home'));
+      } else {
+        const event = document.createElement('div');
+        event.className = 'mv-featured-event';
+        const eventName = document.createElement('strong');
+        eventName.className = 'featured-name';
+        eventName.textContent = String(game.eventName || game.name || game.title || matchup(game));
+        const status = document.createElement('span');
+        status.className = 'featured-status';
+        status.textContent = gameStatus(game);
+        event.append(eventName, status);
+        matchupRow.appendChild(event);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'featured-actions';
       const add = document.createElement('button');
       add.type = 'button';
-      add.className = 'mv-game-add';
-      add.textContent = 'ADD';
+      add.className = 'mv-game-add featured-open';
+      add.textContent = 'ADD TO MULTIVIEW';
       add.addEventListener('click', () => addGameToSlot(game, targetSlot));
-      row.append(info, add);
-      els.list.appendChild(row);
+      actions.appendChild(add);
+      card.append(heading, matchupRow, actions);
+      els.list.appendChild(card);
     });
   }
 
