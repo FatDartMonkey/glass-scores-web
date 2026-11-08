@@ -647,6 +647,7 @@ body.mv-fullscreen .mv-tile.is-maximized {
   text-align: center;
 }
 .mv-home-game-card .team-logo-fallback[hidden] { display:none !important; }
+.mv-home-game-card .logo.broken { visibility:hidden; }
 .mv-home-game-card .abbr {
   min-width: 0;
   overflow: hidden;
