@@ -200,7 +200,7 @@
   function updateHeader() {
     const used = activeSlotCount();
     if (els.summary) {
-      els.summary.textContent = used + ' of ' + layout + ' screens in use · Add live or upcoming games from your loaded schedules.';
+      els.summary.textContent = used + ' of ' + layout + ' screens in use · Add games or live channels to fill the remaining screens.';
     }
     if (els.add) {
       els.add.disabled = used >= layout;
@@ -1102,14 +1102,17 @@
       localStorage.removeItem(startKey);
       const identity = gameKey(startGame);
       if (!slots.some((slot) => slot && gameKey(slot.game) === identity)) {
-        void addGameToSlot(startGame, 0);
+        const index = firstEmptySlot();
+        if (index >= 0) void addGameToSlot(startGame, index);
       }
     }
   } catch (error) {
     console.warn('[multiview] Could not restore the current live matchup:', error);
   }
 
-  if (!games.length) {
+  if (!games.length && activeSlotCount() > 0) {
+    setGlobalStatus('Live stream loaded. Add games or other channels to the remaining MultiView screens.');
+  } else if (!games.length) {
     setGlobalStatus('No loaded game list was received. Return to Scores and reopen MultiView after loading schedules.');
   } else {
     setGlobalStatus(games.length + ' live or upcoming game(s) available from your loaded schedules.');
