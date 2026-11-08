@@ -26,6 +26,7 @@
   const muteButton = document.getElementById('videoMute');
   const videoStage = document.querySelector('.video-stage');
   const playerHeader = document.getElementById('playerHeader');
+  const mobilePlayerLayout = document.documentElement.classList.contains('mobile-player-layout');
   let analyticsPlaybackSent = false;
   let currentPlayerPayload = null;
   const multiViewButtons = [
@@ -1057,6 +1058,17 @@
   }
 
   function hidePlayerControls(force = false) {
+    // Mobile playback controls stay pinned; avoid waiting for a touch/pointer
+    // event to bring the correct layout back after the page opens.
+    if (mobilePlayerLayout) {
+      if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+      controlsHideTimer = null;
+      videoStage?.classList.remove('controls-hidden');
+      videoStage?.classList.add('controls-visible');
+      document.body.classList.remove('player-chrome-hidden');
+      if (playerHeader) playerHeader.style.maxHeight = 'none';
+      return;
+    }
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
     if (!force && (video.paused || video.ended)) return;
@@ -1069,6 +1081,15 @@
   }
 
   function showPlayerControls() {
+    if (mobilePlayerLayout) {
+      if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+      controlsHideTimer = null;
+      videoStage?.classList.remove('controls-hidden');
+      videoStage?.classList.add('controls-visible');
+      document.body.classList.remove('player-chrome-hidden');
+      if (playerHeader) playerHeader.style.maxHeight = 'none';
+      return;
+    }
     videoStage?.classList.remove('controls-hidden');
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
@@ -1088,7 +1109,7 @@
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
       document.body.classList.remove('player-chrome-hidden');
-      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
+      playerHeader.style.maxHeight = mobilePlayerLayout ? 'none' : (playerHeader.scrollHeight + 'px');
     }
   }
 
