@@ -13159,7 +13159,13 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     publishMultiViewChannelSnapshot();
     multiViewOverlay.hidden = false;
     document.body.classList.add('multiview-inapp-open');
-    multiViewFrame.src = '/multiview.html?v=redzone-picker-20261108-1';
+    // Re-send the latest channel snapshot once the iframe has finished loading.
+    // This covers the case where fast catalog discovery completes before the
+    // MultiView page is ready to receive the postMessage.
+    multiViewFrame.addEventListener('load', () => {
+      publishMultiViewChannelSnapshot();
+    }, { once: true });
+    multiViewFrame.src = '/multiview.html?v=redzone-picker-20261108-2';
 
     // RedZone may not have been discovered yet if the user opened MultiView
     // from another sport. Discover it in the background and update the picker
