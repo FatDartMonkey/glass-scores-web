@@ -799,101 +799,89 @@
     }
 
     rows.forEach((game) => {
-      const card = document.createElement('article');
-      card.className = 'mv-game-card featured-game';
-      const heading = document.createElement('div');
-      heading.className = 'featured-heading';
-      const liveDot = document.createElement('span');
-      liveDot.className = 'featured-live-dot';
-      const headingLabel = document.createElement('span');
       const isLive = String(game.state || '').toLowerCase() === 'in';
-      headingLabel.textContent = isLive ? 'LIVE NOW' : 'UPCOMING MATCHUP';
-      const league = document.createElement('span');
-      league.className = 'featured-meta';
-      league.textContent = String(game.league || '').toUpperCase();
-      heading.append(liveDot, headingLabel, league);
+      const card = document.createElement('article');
+      card.className = 'card mv-game-card mv-home-game-card';
 
-      const matchupRow = document.createElement('div');
-      matchupRow.className = 'featured-matchup';
-      const makeSide = (team, fallback) => {
-        const side = document.createElement('div');
-        side.className = 'featured-side';
-        const logoUrl = String(team && (team.logo || team.logoUrl || team.teamLogo) || '').trim();
-        if (logoUrl) {
-          const logo = document.createElement('img');
-          logo.className = 'featured-logo';
-          logo.src = logoUrl;
-          logo.alt = '';
-          logo.loading = 'lazy';
-          logo.referrerPolicy = 'no-referrer';
-          logo.addEventListener('error', () => {
-            const fallback = document.createElement('span');
-            fallback.className = 'featured-logo mv-team-logo-fallback';
-            const fallbackName = String(team && (team.abbr || team.shortName || team.name || team.fullName) || fallback);
-            fallback.textContent = fallbackName.split(/\\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
-            logo.replaceWith(fallback);
-          }, { once: true });
-          side.appendChild(logo);
-        } else {
-          const fallback = document.createElement('span');
-          fallback.className = 'featured-logo mv-team-logo-fallback';
-          const fallbackName = String(team && (team.abbr || team.shortName || team.name || team.fullName) || fallback);
-          fallback.textContent = fallbackName.split(/\\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
-          side.appendChild(fallback);
-        }
-        const name = document.createElement('strong');
-        name.className = 'featured-name';
-        name.textContent = teamName(team || { name: fallback });
-        side.appendChild(name);
-        if (team && team.record) {
-          const record = document.createElement('span');
-          record.className = 'featured-record';
-          record.textContent = team.record;
-          side.appendChild(record);
-        }
-        if (isLive && team && team.score != null) {
-          const score = document.createElement('span');
-          score.className = 'featured-score';
-          score.textContent = String(team.score);
-          side.appendChild(score);
-        }
-        return side;
-      };
+      const top = document.createElement('div');
+      top.className = 'card-top';
+      const dot = document.createElement('span');
+      dot.className = isLive ? 'dot live' : 'dot';
+      const status = document.createElement('span');
+      status.className = 'status';
+      status.textContent = gameStatus(game);
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = String(game.league || '').toUpperCase();
 
-      if (game.away && game.home) {
-        matchupRow.appendChild(makeSide(game.away, 'Away'));
-        const middle = document.createElement('div');
-        middle.className = 'featured-versus';
-        const versus = document.createElement('span');
-        versus.className = 'featured-vs';
-        versus.textContent = 'VS';
-        const status = document.createElement('span');
-        status.className = 'featured-status';
-        status.textContent = gameStatus(game);
-        middle.append(versus, status);
-        matchupRow.append(middle, makeSide(game.home, 'Home'));
-      } else {
-        const event = document.createElement('div');
-        event.className = 'mv-featured-event';
-        const eventName = document.createElement('strong');
-        eventName.className = 'featured-name';
-        eventName.textContent = String(game.eventName || game.name || game.title || matchup(game));
-        const status = document.createElement('span');
-        status.className = 'featured-status';
-        status.textContent = gameStatus(game);
-        event.append(eventName, status);
-        matchupRow.appendChild(event);
-      }
-
-      const actions = document.createElement('div');
-      actions.className = 'featured-actions';
       const add = document.createElement('button');
       add.type = 'button';
-      add.className = 'mv-game-add featured-open';
-      add.textContent = 'ADD TO MULTIVIEW';
+      add.className = 'game-watch-btn mv-game-add';
+      add.textContent = 'ADD';
+      add.setAttribute('aria-label', 'Add ' + matchup(game) + ' to MultiView');
       add.addEventListener('click', () => addGameToSlot(game, targetSlot));
-      actions.appendChild(add);
-      card.append(heading, matchupRow, actions);
+      top.append(dot, status, tag, add);
+
+      const makeTeamRow = (team, side) => {
+        const row = document.createElement('div');
+        row.className = 'team mv-picker-team-row';
+
+        const spacer = document.createElement('span');
+        spacer.className = 'mv-picker-team-spacer';
+        spacer.setAttribute('aria-hidden', 'true');
+
+        const frame = document.createElement('span');
+        frame.className = 'team-logo-frame card-team-logo-frame';
+        const logo = document.createElement('img');
+        logo.className = 'logo';
+        logo.alt = '';
+        logo.loading = 'lazy';
+        logo.decoding = 'async';
+        const fallback = document.createElement('span');
+        fallback.className = 'team-logo-fallback';
+        const abbrForFallback = String(team && (team.abbr || team.shortName || team.name || team.fullName) || side);
+        fallback.textContent = abbrForFallback.slice(0, 3).toUpperCase();
+        fallback.hidden = true;
+        if (team && team.logo) {
+          logo.src = String(team.logo);
+          logo.addEventListener('error', () => {
+            logo.classList.add('broken');
+            fallback.hidden = false;
+          }, { once: true });
+        } else {
+          logo.classList.add('broken');
+          fallback.hidden = false;
+        }
+        frame.append(logo, fallback);
+
+        const name = document.createElement('span');
+        name.className = 'abbr';
+        const league = String(game.league || '').toUpperCase();
+        name.textContent = ['CBB', 'CFB'].includes(league)
+          ? String(team && (team.fullName || team.name || team.abbr) || side)
+          : String(team && (team.abbr || team.name || team.fullName) || side);
+        name.title = String(team && (team.fullName || team.name || team.abbr) || side);
+
+        const rank = document.createElement('span');
+        rank.className = 'team-rank-badge';
+        const rankValue = Number(team && (team.rank || team.ranking));
+        rank.hidden = !Number.isFinite(rankValue) || rankValue <= 0;
+        if (!rank.hidden) rank.textContent = '#' + rankValue;
+
+        const record = document.createElement('span');
+        record.className = 'record';
+        record.textContent = String(team && team.record || '');
+
+        const score = document.createElement('span');
+        score.className = 'score';
+        score.textContent = isLive && team && team.score != null ? String(team.score) : '';
+        if (isLive && team && team.score != null) score.classList.add('score-visible');
+
+        row.append(spacer, frame, name, rank, record, score);
+        return row;
+      };
+
+      card.append(top, makeTeamRow(game.away, 'Away'), makeTeamRow(game.home, 'Home'));
       els.list.appendChild(card);
     });
   }
