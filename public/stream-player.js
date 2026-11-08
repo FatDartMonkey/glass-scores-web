@@ -47,8 +47,23 @@
       showStatus('MultiView could not be loaded inside the player. Please refresh the app.');
       return;
     }
+
+    // Hand the current matchup to MultiView, then fully tear down this player.
+    // Leaving the original HLS/DASH instance alive behind the overlay causes
+    // duplicate audio and can keep a provider session connected twice.
+    try {
+      const game = currentPlayerPayload && currentPlayerPayload.multiViewGame;
+      if (game && game.id && game.league && game.away && game.home) {
+        localStorage.setItem('scores-and-streams-multiview-start-v1', JSON.stringify(game));
+      } else {
+        localStorage.removeItem('scores-and-streams-multiview-start-v1');
+      }
+    } catch (error) {
+      console.warn('[stream-player] Could not hand the current game to MultiView:', error);
+    }
+    stopPlayback();
     overlay.hidden = false;
-    frame.src = '/multiview.html?v=in-app-20261107-1';
+    frame.src = '/multiview.html?v=multiview-audio-pip-20261107-1';
   }
 
   function closeMultiViewFromPlayer() {
@@ -347,6 +362,52 @@
       delete source._airPlaySessionPromise;
     }
   }
+
+  const pipButton = document.getElementById('videoPip');
+
+  function updatePictureInPictureControl() {
+    if (!pipButton) return;
+    const nativePip = !!(document.pictureInPictureEnabled && video && typeof video.requestPictureInPicture === 'function');
+    const webkitPip = !!(video && typeof video.webkitSetPresentationMode === 'function');
+    pipButton.hidden = !nativePip && !webkitPip;
+    pipButton.title = nativePip || webkitPip ? 'Picture in Picture' : 'Picture-in-Picture is not supported by this browser';
+    pipButton.setAttribute('aria-label', pipButton.title);
+  }
+
+  async function togglePictureInPicture() {
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      showStatus('Start the stream before entering Picture-in-Picture.');
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement === video) {
+        await document.exitPictureInPicture();
+        return;
+      }
+      if (typeof video.webkitSetPresentationMode === 'function') {
+        video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+        return;
+      }
+      if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') {
+        await video.requestPictureInPicture();
+        return;
+      }
+      showStatus('Picture-in-Picture is not supported in this browser. Try Chrome on Android or a supported desktop browser.');
+    } catch (error) {
+      showStatus('Picture-in-Picture could not start: ' + (error && error.message || 'the browser blocked the request'));
+    }
+  }
+
+  if (pipButton) pipButton.addEventListener('click', togglePictureInPicture);
+  document.addEventListener('enterpictureinpicture', () => {
+    if (pipButton) pipButton.textContent = '▣';
+  });
+  document.addEventListener('leavepictureinpicture', () => {
+    if (pipButton) pipButton.textContent = '▣';
+  });
+  video.addEventListener('loadedmetadata', updatePictureInPictureControl);
+  video.addEventListener('emptied', updatePictureInPictureControl);
+  updatePictureInPictureControl();
 
   function initializeAirPlay() {
     airPlaySupported = !!(video && typeof video.webkitShowPlaybackTargetPicker === 'function');
