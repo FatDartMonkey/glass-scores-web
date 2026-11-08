@@ -180,6 +180,7 @@
     watchStatus: document.getElementById('watchStatus'),
     watchProvider: document.getElementById('watchProvider'),
     watchSourceSelect: document.getElementById('watchSourceSelect'),
+    watchRefreshSourcesBtn: document.getElementById('watchRefreshSourcesBtn'),
     watchSourceResolution: document.getElementById('watchSourceResolution'),
     watchPlayBtn: document.getElementById('watchPlayBtn'),
 
@@ -4381,7 +4382,7 @@
       panel.appendChild(row);
     });
   }
-  async function loadWatchLive() {
+  async function loadWatchLive(forceRefresh = false) {
     const game = state.activeGame;
     if (!game) return;
 
@@ -4404,11 +4405,13 @@
         : 'Live streams open in a separate window';
     }
     setWatchStatus(
-      isCatalogTest
-        ? 'Scanning the provider live catalog and checking every event…'
-        : isRecap
-          ? 'Searching the Premium Recaps catalog for this completed game…'
-          : 'Checking Sports Streams for this matchup…',
+      forceRefresh
+        ? 'Refreshing the addon catalog and searching for new stream sources…'
+        : isCatalogTest
+          ? 'Scanning the provider live catalog and checking every event…'
+          : isRecap
+            ? 'Searching the Premium Recaps catalog for this completed game…'
+            : 'Checking Sports Streams for this matchup…',
       isCatalogTest
         ? 'Sports Streams · Live Catalog Test'
         : isRecap
@@ -4448,7 +4451,7 @@
           name: game.home?.name,
           fullName: game.home?.fullName
         }
-      });
+      }, { forceRefresh: forceRefresh === true });
     } catch (error) {
       if (requestId !== watchRequestId) return;
       setWatchStatus(`Could not contact Sports Streams: ${error.message || error}`);
@@ -13018,6 +13021,21 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   if (els.watchPlayBtn) {
     els.watchPlayBtn.addEventListener('click', () => openWatchPlayerWindow());
+  }
+  if (els.watchRefreshSourcesBtn) {
+    els.watchRefreshSourcesBtn.addEventListener('click', async () => {
+      const button = els.watchRefreshSourcesBtn;
+      if (!state.activeGame || button.disabled) return;
+      button.disabled = true;
+      const originalLabel = button.textContent;
+      button.textContent = 'REFRESHING…';
+      try {
+        await loadWatchLive(true);
+      } finally {
+        button.disabled = false;
+        button.textContent = originalLabel || '↻ REFRESH LIST';
+      }
+    });
   }
 
   els.closeStatsBtn.addEventListener('click', closeStatsDrawer);
