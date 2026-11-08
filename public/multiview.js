@@ -825,6 +825,24 @@
   });
 
   renderGrid();
+
+  // If MultiView was launched from an already-playing live player, put that
+  // matchup in the first tile automatically. The source player has already
+  // been stopped before this iframe is opened, preventing overlapping audio.
+  try {
+    const startKey = 'scores-and-streams-multiview-start-v1';
+    const startGame = JSON.parse(localStorage.getItem(startKey) || 'null');
+    if (startGame && startGame.id && startGame.league && startGame.away && startGame.home) {
+      localStorage.removeItem(startKey);
+      const identity = gameKey(startGame);
+      if (!slots.some((slot) => slot && gameKey(slot.game) === identity)) {
+        void addGameToSlot(startGame, 0);
+      }
+    }
+  } catch (error) {
+    console.warn('[multiview] Could not restore the current live matchup:', error);
+  }
+
   if (!games.length) {
     setGlobalStatus('No loaded game list was received. Return to Scores and reopen MultiView after loading schedules.');
   } else {
