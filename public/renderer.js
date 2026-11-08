@@ -4405,14 +4405,14 @@ function buildMultiViewGamesSnapshot() {
           id: game.away.id || null, abbr: game.away.abbr || game.away.abbreviation || '',
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
-          logo: game.away.logo || ''
+          logo: game.away.logo || '',
           score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
-          logo: game.home.logo || ''
+          logo: game.home.logo || '',
           score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
         }
       }))
@@ -4466,7 +4466,7 @@ function buildMultiViewGamesSnapshot() {
                 abbr: game.away.abbr || game.away.abbreviation || '',
                 name: game.away.name || game.away.shortName || '',
                 fullName: game.away.fullName || game.away.displayName || game.away.name || '',
-                logo: game.away.logo || ''
+                logo: game.away.logo || '',
           score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
               },
               home: {
@@ -4474,7 +4474,7 @@ function buildMultiViewGamesSnapshot() {
                 abbr: game.home.abbr || game.home.abbreviation || '',
                 name: game.home.name || game.home.shortName || '',
                 fullName: game.home.fullName || game.home.displayName || game.home.name || '',
-                logo: game.home.logo || ''
+                logo: game.home.logo || '',
           score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
               }
             }
@@ -12893,14 +12893,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           id: game.away.id || null, abbr: game.away.abbr || game.away.abbreviation || '',
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
-          logo: game.away.logo || ''
+          logo: game.away.logo || '',
           score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
-          logo: game.home.logo || ''
+          logo: game.home.logo || '',
           score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
         }
       }))
