@@ -64,13 +64,8 @@
     return String(game.league || '') + ':' + String(game.id || '');
   }
 
-  function formatGameLocalDateTime(game) {
-    // Schedule timestamps are stored as ISO/UTC values by the score feeds.
-    // Intl formats them in the viewer's device/browser timezone automatically.
-    const raw = game && game.date;
-    if (!raw) return '';
-    const date = new Date(raw);
-    if (!Number.isFinite(date.getTime())) return '';
+  function formatLocalDateTime(date) {
+    if (!date || !Number.isFinite(date.getTime())) return '';
     try {
       return new Intl.DateTimeFormat(undefined, {
         month: 'numeric',
@@ -82,6 +77,73 @@
     } catch (_) {
       return date.toLocaleString();
     }
+  }
+
+  function parseFeedWallClock(game) {
+    // Some feeds provide a readable schedule string such as
+    // "11/8 - 12:00 PM EST" instead of an ISO timestamp.
+    const raw = String(game && (game.date || game.startTime || game.startDate) || '');
+    const detail = [game && game.shortDetail, game && game.statusName, game && game.description]
+      .filter(Boolean).join(' ');
+    const time = detail.match(/(\\d{1,2}):(\\d{2})\\s*(AM|PM)\\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT|HST|AST|ADT|ET|CT|MT|PT|UTC|GMT)\\b/i);
+    if (!time) return null;
+
+    const rawDate = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    const displayDate = detail.match(/\\b(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2,4}))?\\b/);
+    let year = rawDate ? Number(rawDate[1]) : (displayDate && displayDate[3] ? Number(displayDate[3]) : new Date().getFullYear());
+    if (year < 100) year += 2000;
+    const month = rawDate ? Number(rawDate[2]) : (displayDate ? Number(displayDate[1]) : NaN);
+    const day = rawDate ? Number(rawDate[3]) : (displayDate ? Number(displayDate[2]) : NaN);
+    if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+    let hour = Number(time[1]) % 12;
+    if (time[3].toUpperCase() === 'PM') hour += 12;
+    const minute = Number(time[2]);
+    const zone = time[4].toUpperCase();
+    const offsets = {
+      EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6,
+      PST: -8, PDT: -7, AKST: -9, AKDT: -8, HST: -10,
+      AST: -4, ADT: -3, UTC: 0, GMT: 0
+    };
+    if (Object.prototype.hasOwnProperty.call(offsets, zone)) {
+      return new Date(Date.UTC(year, month - 1, day, hour, minute) - offsets[zone] * 60000);
+    }
+
+    const zoneNames = { ET: 'America/New_York', CT: 'America/Chicago', MT: 'America/Denver', PT: 'America/Los_Angeles' };
+    const timeZone = zoneNames[zone];
+    if (!timeZone) return null;
+    const target = Date.UTC(year, month - 1, day, hour, minute);
+    let guess = target;
+    try {
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone, year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: 'numeric', minute: 'numeric', hourCycle: 'h23'
+      });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((part) => [part.type, Number(part.value)]));
+        const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+        guess += target - represented;
+      }
+      return new Date(guess);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function formatGameLocalDateTime(game) {
+    const raw = String(game && (game.date || game.startTime || game.startDate) || '').trim();
+    if (!raw) return '';
+    const hasExplicitZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw);
+    // When the raw value is a timezone-naive timestamp, prefer the source
+    // timezone embedded in the feed's readable schedule detail.
+    if (!hasExplicitZone) {
+      const fromFeedText = parseFeedWallClock(game);
+      if (fromFeedText) return formatLocalDateTime(fromFeedText);
+    }
+    const timestamp = new Date(raw);
+    if (Number.isFinite(timestamp.getTime())) return formatLocalDateTime(timestamp);
+    const fromFeedText = parseFeedWallClock(game);
+    return fromFeedText ? formatLocalDateTime(fromFeedText) : '';
   }
 
   function gameStatus(game) {
@@ -269,6 +331,10 @@
     }
     pseudoFullscreen = false;
     setFullscreenState(false);
+    if (document.body.classList.contains('mv-tv-casting')) {
+      document.body.classList.remove('mv-tv-casting');
+      try { if (screen.orientation && typeof screen.orientation.unlock === 'function') screen.orientation.unlock(); } catch (_) {}
+    }
   }
 
   function renderGrid() {
@@ -872,11 +938,20 @@
   if (els.closeTvHelp) els.closeTvHelp.addEventListener('click', () => {
     if (els.tvHelp) els.tvHelp.hidden = true;
   });
-  if (els.startTvCast) els.startTvCast.addEventListener('click', () => {
+  if (els.startTvCast) els.startTvCast.addEventListener('click', async () => {
     if (els.tvHelp) els.tvHelp.hidden = true;
     document.body.classList.add('mv-tv-casting');
-    void enterBorderlessFullscreen();
-    setGlobalStatus('TV Casting Mode is ready. Start Cast Tab on Windows/Chrome or Cast my screen in Google Home on Android.');
+    await enterBorderlessFullscreen();
+    // Landscape gives the TV the intended wide 2-up / 4-up canvas.
+    // Orientation locking is optional and only supported in some Android browsers.
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape');
+      }
+    } catch (_) {
+      // The device may require automatic rotation to be enabled.
+    }
+    setGlobalStatus('TV layout ready. On Android, open Quick Settings and choose Cast / Screen Cast / Smart View, then select your TV. Google Home screen mirroring is another option.');
   });
 
   els.closePicker.addEventListener('click', closePicker);
