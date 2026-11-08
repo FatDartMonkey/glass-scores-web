@@ -399,10 +399,10 @@
   }
 
   if (pipButton) pipButton.addEventListener('click', togglePictureInPicture);
-  document.addEventListener('enterpictureinpicture', () => {
+  video.addEventListener('enterpictureinpicture', () => {
     if (pipButton) pipButton.textContent = '▣';
   });
-  document.addEventListener('leavepictureinpicture', () => {
+  video.addEventListener('leavepictureinpicture', () => {
     if (pipButton) pipButton.textContent = '▣';
   });
   video.addEventListener('loadedmetadata', updatePictureInPictureControl);
