@@ -143,11 +143,11 @@
     return payload;
   }
 
-  async function resolveLiveStream(game) {
+  async function resolveLiveStream(game, options = {}) {
     const response = await fetchWithAccess('/api/stream/resolve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ game })
+      body: JSON.stringify({ game, forceRefresh: options.forceRefresh === true })
     });
     let payload;
     try { payload = await response.json(); } catch (_) {
@@ -157,11 +157,11 @@
     return payload;
   }
 
-  async function resolveGameRecap(game) {
+  async function resolveGameRecap(game, options = {}) {
     const response = await fetchWithAccess('/api/stream/recap', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ game })
+      body: JSON.stringify({ game, forceRefresh: options.forceRefresh === true })
     });
     let payload;
     try { payload = await response.json(); } catch (_) {
