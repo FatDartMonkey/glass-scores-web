@@ -3419,6 +3419,58 @@
     }
   }
 
+  function buildNflRedZoneTiles() {
+    const cache = nflRedZoneState;
+    if (cache.loading && !cache.entries.length) {
+      const tile = el('article', 'card nfl-redzone-card');
+      const top = el('div', 'card-top');
+      top.append(el('span', 'dot live'), el('span', 'status', 'LIVE CHANNEL'), el('span', 'tag', 'NFL'));
+      tile.append(top, el('div', 'nfl-redzone-title', 'NFL REDZONE'),
+        el('div', 'nfl-redzone-description', 'Checking your Sports Streams addon…'));
+      return [tile];
+    }
+    return cache.entries.map((entry) => {
+      const tile = el('article', 'card nfl-redzone-card');
+      const top = el('div', 'card-top');
+      top.append(el('span', 'dot live'), el('span', 'status', 'LIVE CHANNEL'), el('span', 'tag', 'NFL'));
+      const title = el('div', 'nfl-redzone-title', 'NFL REDZONE');
+      const detail = el('div', 'nfl-redzone-description',
+        entry.catalogName || 'Sports Streams · American Football');
+      const action = el('button', 'nfl-redzone-btn primary', 'FIND STREAMS');
+      action.type = 'button';
+
+      if (entry.sourcesLoading) {
+        action.textContent = 'LOADING STREAMS…';
+        action.disabled = true;
+      } else if (entry.sourcesLoaded && Array.isArray(entry.streams) && entry.streams.length) {
+        action.textContent = 'PLAY REDZONE ▶';
+        action.addEventListener('click', (event) => {
+          event.stopPropagation();
+          void openAddonStreamPlayer(entry, 0);
+        });
+        if (entry.streams.length > 1) {
+          detail.textContent = entry.streams.length + ' available streams · ' + (entry.catalogName || 'Sports Streams');
+        }
+      } else if (entry.sourcesLoaded) {
+        action.textContent = 'RETRY STREAM SEARCH';
+        detail.textContent = entry.sourceMessage || 'No playable streams returned.';
+        action.addEventListener('click', (event) => {
+          event.stopPropagation();
+          entry.sourcesLoaded = false;
+          void loadNflRedZoneSources(entry);
+        });
+      } else {
+        action.addEventListener('click', (event) => {
+          event.stopPropagation();
+          void loadNflRedZoneSources(entry);
+        });
+      }
+
+      tile.append(top, title, detail, action);
+      return tile;
+    });
+  }
+
   async function loadNflRedZoneSources(entry) {
     if (!entry || entry.sourcesLoading || entry.sourcesLoaded) return;
     entry.sourcesLoading = true;
@@ -3579,15 +3631,12 @@
   }
 
   function renderList() {
-    if (els.nflRedZonePanel) {
-      const showRedZone = state.homeView === 'scores' && state.tab === 'NFL';
-      els.nflRedZonePanel.hidden = !showRedZone;
-      if (showRedZone) {
-        renderNflRedZonePanel();
-        if (!nflRedZoneState.loading &&
-            (!nflRedZoneState.loadedAt || Date.now() - nflRedZoneState.loadedAt >= 5 * 60 * 1000)) {
-          void loadNflRedZoneCatalog(false);
-        }
+    if (els.nflRedZonePanel) els.nflRedZonePanel.hidden = true;
+    const showRedZone = state.homeView === 'scores' && state.tab === 'NFL';
+    if (showRedZone) {
+      if (!nflRedZoneState.loading &&
+          (!nflRedZoneState.loadedAt || Date.now() - nflRedZoneState.loadedAt >= 5 * 60 * 1000)) {
+        void loadNflRedZoneCatalog(false);
       }
     }
     // Formula 1 has its own dashboard panel and data pipeline. Never render
@@ -3743,6 +3792,7 @@
       nodes.push(empty);
     }
 
+    if (showRedZone) nodes.unshift(...buildNflRedZoneTiles());
     els.list.replaceChildren(...nodes);
 
     const combined = allGamesCombined();
