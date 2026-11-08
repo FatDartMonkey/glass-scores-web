@@ -13054,6 +13054,49 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     if (multiViewFrame) multiViewFrame.src = 'about:blank';
     document.body.classList.remove('multiview-inapp-open');
   };
+  function buildMultiViewChannelSnapshot() {
+    return (Array.isArray(nflRedZoneState.entries) ? nflRedZoneState.entries : [])
+      .filter((entry) => entry && entry.id && entry.catalogId)
+      .map((entry) => {
+        const candidates = [entry].concat(
+          Array.isArray(entry.alternateEntries) ? entry.alternateEntries : []
+        ).filter((candidate) => candidate && candidate.id && candidate.catalogId)
+          .map((candidate) => ({
+            id: String(candidate.id),
+            catalogId: String(candidate.catalogId),
+            catalogType: String(candidate.catalogType || 'sport'),
+            catalogName: String(candidate.catalogName || 'Sports Streams')
+          }));
+        return {
+          id: 'channel:nfl-redzone',
+          title: 'NFL RedZone',
+          name: 'NFL RedZone',
+          league: 'NFL',
+          state: 'in',
+          isStreamChannel: true,
+          description: 'Live whip-around coverage',
+          catalogCandidates: candidates
+        };
+      })
+      .slice(0, 1);
+  }
+
+  function publishMultiViewChannelSnapshot() {
+    const channels = buildMultiViewChannelSnapshot();
+    try {
+      localStorage.setItem('scores-and-streams-multiview-channels-v1', JSON.stringify(channels));
+    } catch (error) {
+      console.warn('[multiview] Could not save live channel list:', error);
+    }
+    if (multiViewFrame && multiViewFrame.contentWindow) {
+      multiViewFrame.contentWindow.postMessage({
+        type: 'scores-multiview-set-channels',
+        channels
+      }, location.origin);
+    }
+    return channels;
+  }
+
   const openMultiViewOverlay = () => {
     if (!multiViewOverlay || !multiViewFrame) return;
     const compactGames = allGamesCombined()
@@ -13094,9 +13137,19 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       .slice(0, 240);
     try { localStorage.setItem('scores-and-streams-multiview-games-v1', JSON.stringify(compactGames)); }
     catch (error) { console.warn('[multiview] Could not save schedule snapshot:', error); }
+    publishMultiViewChannelSnapshot();
     multiViewOverlay.hidden = false;
     document.body.classList.add('multiview-inapp-open');
-    multiViewFrame.src = '/multiview.html?v=in-app-20261107-1';
+    multiViewFrame.src = '/multiview.html?v=redzone-picker-20261108-1';
+
+    // RedZone may not have been discovered yet if the user opened MultiView
+    // from another sport. Discover it in the background and update the picker
+    // once the addon catalog lookup completes.
+    void loadNflRedZoneCatalog(false).then(() => {
+      publishMultiViewChannelSnapshot();
+    }).catch((error) => {
+      console.warn('[multiview] Could not discover NFL RedZone:', error);
+    });
   };
   if (multiViewBtn) multiViewBtn.addEventListener('click', openMultiViewOverlay);
   const closeMultiViewButton = document.getElementById('closeMultiViewInApp');
