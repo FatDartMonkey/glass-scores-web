@@ -733,3 +733,41 @@ body.mv-fullscreen .mv-tile.is-maximized {
 .mv-picker-channel-card .mv-picker-channel-description {
   min-height: 14px;
 }
+
+
+/* Keep the global Exit Fullscreen control clear of each tile's own header buttons.
+   The exit control occupies the upper-right corner; reserve that same area in
+   the fullscreen tile header so play/pause, AirPlay, expand and remove never sit
+   underneath it. */
+body.mv-fullscreen .mv-tile-head {
+  box-sizing: border-box !important;
+  padding-right: 148px !important;
+}
+body.mv-fullscreen .mv-tile-title {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+body.mv-fullscreen .mv-tile-actions {
+  position: relative !important;
+  z-index: 2 !important;
+  flex: 0 0 auto !important;
+  margin-left: auto !important;
+}
+body.mv-fullscreen .mv-exit-fullscreen {
+  z-index: 1000 !important;
+  top: max(10px, env(safe-area-inset-top)) !important;
+  right: max(10px, env(safe-area-inset-right)) !important;
+  max-width: 132px !important;
+  white-space: nowrap !important;
+}
+@media (max-width: 760px) {
+  body.mv-fullscreen .mv-tile-head {
+    padding-right: 118px !important;
+  }
+  body.mv-fullscreen .mv-exit-fullscreen {
+    max-width: 108px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    font-size: 8px !important;
+  }
+}
