@@ -3475,6 +3475,7 @@
     if (!entry || entry.sourcesLoading || entry.sourcesLoaded) return;
     entry.sourcesLoading = true;
     renderNflRedZonePanel();
+    renderList();
     try {
       const result = await window.widget.resolveCatalogStreams(
         entry.catalogId,
@@ -3495,6 +3496,7 @@
     } finally {
       entry.sourcesLoading = false;
       renderNflRedZonePanel();
+      renderList();
     }
   }
 
@@ -3624,6 +3626,7 @@
         cache.loading = false;
         cache.promise = null;
         renderNflRedZonePanel();
+        renderList();
       }
       return cache.entries;
     })();
