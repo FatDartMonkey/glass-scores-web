@@ -740,9 +740,13 @@
         const config = {
           enableWorker: true,
           lowLatencyMode: false,
-          maxBufferLength: 15,
-          maxMaxBufferLength: 30,
-          backBufferLength: 20,
+          // Each tile is much smaller than a full-screen player. Cap adaptive
+          // quality to the rendered tile size so screen mirroring does not
+          // decode unnecessarily high-resolution video for every tile.
+          capLevelToPlayerSize: true,
+          maxBufferLength: 10,
+          maxMaxBufferLength: 20,
+          backBufferLength: 10,
           manifestLoadingTimeOut: 15000,
           manifestLoadingMaxRetry: 2,
           levelLoadingTimeOut: 15000,
