@@ -3341,6 +3341,50 @@
     return /red\s*zone|redzone/.test(values);
   }
 
+  function addNflRedZoneToMultiView(entry, selectedIndex = 0) {
+    if (!entry || !Array.isArray(entry.streams) || !entry.streams.length) {
+      setWatchStatus('Find RedZone streams first, then add them to MultiView.');
+      return;
+    }
+    if (typeof sortStreamsByQualityInPlace === 'function') {
+      sortStreamsByQualityInPlace(entry.streams);
+    }
+    const payload = {
+      id: 'channel:nfl-redzone',
+      title: 'NFL RedZone',
+      league: 'NFL',
+      state: 'in',
+      isStreamChannel: true,
+      catalogName: entry.resolvedCatalogName || entry.catalogName || 'Sports Streams',
+      streams: entry.streams.map((stream) => ({ ...stream })),
+      selectedIndex: Math.max(0, Math.min(entry.streams.length - 1, Number(selectedIndex) || 0))
+    };
+
+    const overlay = document.getElementById('multiViewInApp');
+    const frame = document.getElementById('multiViewInAppFrame');
+    if (overlay && !overlay.hidden && frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({
+        type: 'scores-multiview-add-stream-channel',
+        payload
+      }, location.origin);
+      return;
+    }
+
+    try {
+      localStorage.setItem('scores-and-streams-multiview-pending-stream-v1', JSON.stringify(payload));
+    } catch (error) {
+      console.warn('[MultiView] Could not queue RedZone:', error);
+      setWatchStatus('Could not add RedZone to MultiView. Storage may be unavailable.');
+      return;
+    }
+    const button = document.getElementById('multiViewBtn');
+    if (button) {
+      button.click();
+    } else {
+      setWatchStatus('MultiView is not available on this page.');
+    }
+  }
+
   function renderNflRedZonePanel() {
     if (!els.nflRedZonePanel) return;
     const visible = state.homeView === 'scores' && state.tab === 'NFL';
@@ -3414,6 +3458,11 @@
           sourceList.append(button);
         });
         row.append(sourceList);
+        const multiView = el('button', 'nfl-redzone-multiview-btn', 'ADD TO MULTIVIEW');
+        multiView.type = 'button';
+        multiView.title = 'Add NFL RedZone as one screen in MultiView';
+        multiView.addEventListener('click', () => addNflRedZoneToMultiView(entry, 0));
+        row.append(multiView);
       }
       els.nflRedZoneSources.append(row);
     }
@@ -3448,9 +3497,17 @@
           event.stopPropagation();
           void openAddonStreamPlayer(entry, 0);
         });
+        const multiViewAction = el('button', 'nfl-redzone-btn nfl-redzone-multiview-btn', 'ADD TO MULTIVIEW');
+        multiViewAction.type = 'button';
+        multiViewAction.addEventListener('click', (event) => {
+          event.stopPropagation();
+          addNflRedZoneToMultiView(entry, 0);
+        });
         if (entry.streams.length > 1) {
           detail.textContent = entry.streams.length + ' available streams · ' + (entry.catalogName || 'Sports Streams');
         }
+        tile.append(top, title, detail, action, multiViewAction);
+        return tile;
       } else if (entry.sourcesLoaded) {
         action.textContent = 'RETRY STREAM SEARCH';
         detail.textContent = entry.sourceMessage || 'No playable streams returned.';
