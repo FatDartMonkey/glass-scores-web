@@ -14960,3 +14960,34 @@ html[data-active-sport="CFB"] #cbbScheduleToolbar {
   min-height: 30px;
   padding: 7px 11px;
 }
+
+
+/* Explicit refresh control for the Watch Live source list. */
+.watch-source-refresh {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(101,157,232,.48);
+  border-radius: 8px;
+  background: rgba(45,91,145,.28);
+  color: #dceaff;
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: .045em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.watch-source-refresh:hover:not(:disabled) {
+  background: rgba(55,111,176,.42);
+  border-color: rgba(130,180,245,.72);
+}
+.watch-source-refresh:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+@media (max-width: 760px) {
+  .watch-source-row { flex-wrap: wrap; }
+  .watch-source-row .watch-source-select { flex: 1 1 calc(100% - 100px); }
+  .watch-source-refresh { min-height: 32px; }
+}
