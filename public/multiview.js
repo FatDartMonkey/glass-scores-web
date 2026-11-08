@@ -85,11 +85,12 @@
     const raw = String(game && (game.date || game.startTime || game.startDate) || '');
     const detail = [game && game.shortDetail, game && game.statusName, game && game.description]
       .filter(Boolean).join(' ');
-    const time = detail.match(/(\d{1,2}):(\d{2})\s*(AM|PM)\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT|HST|AST|ADT|ET|CT|MT|PT|UTC|GMT)\b/i);
+    const scheduleText = [raw, detail].filter(Boolean).join(' ');
+    const time = scheduleText.match(/(\d{1,2}):(\d{2})\s*(AM|PM)\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT|HST|AST|ADT|ET|CT|MT|PT|UTC|GMT)\b/i);
     if (!time) return null;
 
     const rawDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    const displayDate = detail.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    const displayDate = scheduleText.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
     let year = rawDate ? Number(rawDate[1]) : (displayDate && displayDate[3] ? Number(displayDate[3]) : new Date().getFullYear());
     if (year < 100) year += 2000;
     const month = rawDate ? Number(rawDate[2]) : (displayDate ? Number(displayDate[1]) : NaN);
@@ -132,7 +133,10 @@
 
   function formatGameLocalDateTime(game) {
     const raw = String(game && (game.date || game.startTime || game.startDate) || '').trim();
-    if (!raw) return '';
+    if (!raw) {
+      const fromFeedText = parseFeedWallClock(game);
+      return fromFeedText ? formatLocalDateTime(fromFeedText) : '';
+    }
     const hasExplicitZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
     // When the raw value is timezone-naive, prefer any timezone in the
     // feed's readable schedule text so the event is not mistaken for local time.
