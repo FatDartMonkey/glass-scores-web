@@ -14932,3 +14932,31 @@ html[data-active-sport="CFB"] #cbbScheduleToolbar {
   font-size: 26px;
   line-height: 1;
 }
+
+
+/* NFL RedZone now uses the same compact footprint as regular game cards. */
+.nfl-redzone-card {
+  min-height: 0;
+  height: auto;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 13px;
+  border-color: rgba(235, 74, 74, .34);
+  background: var(--card-bg, rgba(255,255,255,.035));
+  box-sizing: border-box;
+}
+.nfl-redzone-card .nfl-redzone-title {
+  font-size: 13px;
+  line-height: 1.25;
+  letter-spacing: .045em;
+}
+.nfl-redzone-card .nfl-redzone-description {
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.nfl-redzone-card .nfl-redzone-btn {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 7px 11px;
+}
