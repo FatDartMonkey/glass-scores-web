@@ -874,12 +874,14 @@
           // ESPN and some provider feeds use 99 as the "not ranked" placeholder.
           return Number.isInteger(number) && number > 0 && number !== 99 ? number : null;
         };
-        const rankValue = readPosition(team && (
-          team.rank ?? team.ranking ?? team.nationalRank ?? team.apRank ?? team.pollRank
-        ));
-        const seedValue = readPosition(team && (
-          team.playoffSeed ?? team.postseasonSeed ?? team.tournamentSeed ?? team.seed
-        ));
+        const rankValue = [
+          team && team.rank, team && team.ranking, team && team.nationalRank,
+          team && team.apRank, team && team.pollRank
+        ].map(readPosition).find((value) => value !== null) ?? null;
+        const seedValue = [
+          team && team.playoffSeed, team && team.postseasonSeed,
+          team && team.tournamentSeed, team && team.seed
+        ].map(readPosition).find((value) => value !== null) ?? null;
         rank.hidden = rankValue === null && seedValue === null;
         if (rankValue !== null) {
           rank.textContent = '#' + rankValue;
