@@ -104,6 +104,7 @@
   let controlsHideTimer = null;
   let seekingFromControl = false;
   let streams = [];
+  let sourceSelectionWasManual = false;
   let hls = null;
   let dash = null;
   let castContext = null;
@@ -495,8 +496,27 @@
     }
     if (castLoadInProgress) return;
 
-    const selectedIndex = Number(sourceSelect.value || 0);
-    const source = streams[selectedIndex];
+    let selectedIndex = Number(sourceSelect.value || 0);
+    // Android/Google TV devices can struggle with the highest-bitrate feed.
+    // Unless the user explicitly chose a source, prefer the best listed stream
+    // at or below 720p when casting; leave the phone's normal quality ordering alone.
+    let source = streams[selectedIndex];
+    if (!sourceSelectionWasManual && source && streamQualityRank(source) > 720) {
+      const tvFriendlyIndex = streams.reduce((bestIndex, candidate, index) => {
+        const quality = streamQualityRank(candidate);
+        if (quality > 0 && quality <= 720 &&
+            (bestIndex < 0 || quality > streamQualityRank(streams[bestIndex]))) {
+          return index;
+        }
+        return bestIndex;
+      }, -1);
+      if (tvFriendlyIndex >= 0) {
+        selectedIndex = tvFriendlyIndex;
+        sourceSelect.value = String(tvFriendlyIndex);
+        source = streams[tvFriendlyIndex];
+        showStatus('Using a TV-friendly stream (720p or lower) for smoother casting…');
+      }
+    }
     if (!source || !source.url) {
       showStatus('Select a valid stream before casting.');
       return;
@@ -959,6 +979,7 @@
       ? payload.streams[requestedIndex]
       : null;
     const requestedUrl = String(requestedSource && requestedSource.url || '').trim();
+    sourceSelectionWasManual = Boolean(requestedUrl);
 
     streams = sortStreamsByQuality(payload.streams);
     const uniqueStreams = [];
@@ -1004,6 +1025,7 @@
 
 
   sourceSelect.addEventListener('change', () => {
+    sourceSelectionWasManual = true;
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
     attemptedSourceIndexes.clear();
