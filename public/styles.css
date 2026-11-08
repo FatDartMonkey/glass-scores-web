@@ -14991,3 +14991,18 @@ html[data-active-sport="CFB"] #cbbScheduleToolbar {
   .watch-source-row .watch-source-select { flex: 1 1 calc(100% - 100px); }
   .watch-source-refresh { min-height: 32px; }
 }
+
+
+.nfl-redzone-multiview-btn {
+  border: 1px solid rgba(91,160,255,.48);
+  background: rgba(42,103,174,.24);
+  color: #dceaff;
+}
+.nfl-redzone-multiview-btn:hover {
+  border-color: rgba(135,188,255,.8);
+  background: rgba(42,103,174,.42);
+}
+.nfl-redzone-entry .nfl-redzone-multiview-btn {
+  align-self: flex-start;
+  margin-top: 7px;
+}
