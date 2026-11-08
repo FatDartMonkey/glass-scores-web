@@ -3535,34 +3535,38 @@
     renderNflRedZonePanel();
     renderList();
     try {
-      // Try the preferred American Football listing first, then the alternate
-      // catalog matches behind the same single RedZone tile.
+      // Resolve a small set of likely catalog matches in parallel instead of
+      // waiting for each stale/empty catalog before trying the next one.
       const candidates = [entry].concat(
         Array.isArray(entry.alternateEntries) ? entry.alternateEntries : []
-      );
-      let lastMessage = 'No compatible NFL RedZone streams were returned.';
-      entry.streams = [];
-      for (const candidate of candidates) {
-        try {
-          const result = await window.widget.resolveCatalogStreams(
-            candidate.catalogId,
-            candidate.catalogType,
-            candidate.id
-          );
-          const streams = result && result.ok && Array.isArray(result.streams)
-            ? result.streams.slice()
-            : [];
-          if (streams.length) {
-            entry.streams = streams;
-            entry.resolvedCatalogName = candidate.catalogName || entry.catalogName;
-            lastMessage = '';
-            break;
-          }
-          lastMessage = result && result.message || lastMessage;
-        } catch (error) {
-          lastMessage = String(error && error.message || error || lastMessage);
+      ).slice(0, 4);
+      const attempts = candidates.map((candidate) => (async () => {
+        const result = await window.widget.resolveCatalogStreams(
+          candidate.catalogId,
+          candidate.catalogType,
+          candidate.id
+        );
+        const streams = result && result.ok && Array.isArray(result.streams)
+          ? result.streams.slice()
+          : [];
+        if (!streams.length) {
+          throw new Error(result && result.message || 'No streams in ' + (candidate.catalogName || 'this catalog'));
         }
+        return { candidate, streams };
+      })());
+
+      let lastMessage = 'No compatible NFL RedZone streams were returned.';
+      try {
+        const winner = await Promise.any(attempts);
+        entry.streams = winner.streams;
+        entry.resolvedCatalogName = winner.candidate.catalogName || entry.catalogName;
+        lastMessage = '';
+      } catch (aggregate) {
+        entry.streams = [];
+        const errors = aggregate && Array.isArray(aggregate.errors) ? aggregate.errors : [];
+        if (errors.length) lastMessage = String(errors[0] && errors[0].message || errors[0]);
       }
+
       entry.sourceMessage = lastMessage;
       entry.sourcesLoaded = true;
       sortStreamsByQualityInPlace(entry.streams);
@@ -3638,58 +3642,60 @@
 
         candidates.sort((a, b) => a.priority - b.priority);
         const matches = new Map();
-        const scanCatalogs = candidates.slice(0, 10);
+        const scanCatalogs = candidates.slice(0, 8);
 
-        for (const catalog of scanCatalogs) {
-          // Prefer provider-side search so we do not page through entire sports
-          // catalogs just to find one channel listing.
-          let rows = [];
-          try {
-            const response = await window.widget.fetchStreamCatalog(
-              catalog.id, catalog.type, 0, 'RedZone'
-            );
-            if (response && response.ok && Array.isArray(response.items)) rows = response.items;
-          } catch (error) {
-            console.warn('[NFL RedZone] Search failed for ' + catalog.name, error);
+        const addMatches = (catalog, items) => {
+          for (const item of items || []) {
+            if (!isNflRedZoneEntry(item)) continue;
+            const key = catalog.id + ':' + String(item.id || '');
+            if (!item.id || matches.has(key)) continue;
+            matches.set(key, {
+              ...item,
+              key,
+              catalogId: catalog.id,
+              catalogType: catalog.type,
+              catalogName: catalog.name,
+              catalogPriority: catalog.priority,
+              sourcesLoaded: false,
+              sourcesLoading: false,
+              streams: []
+            });
           }
+        };
 
-          const addMatches = (items) => {
-            for (const item of items || []) {
-              if (!isNflRedZoneEntry(item)) continue;
-              const key = catalog.id + ':' + String(item.id || '');
-              if (!item.id || matches.has(key)) continue;
-              matches.set(key, {
-                ...item,
-                key,
-                catalogId: catalog.id,
-                catalogType: catalog.type,
-                catalogName: catalog.name,
-                catalogPriority: catalog.priority,
-                sourcesLoaded: false,
-                sourcesLoading: false,
-                streams: []
-              });
-            }
-          };
-          addMatches(rows);
+        // Query the likely catalogs concurrently; serial requests made a
+        // RedZone lookup take as long as the sum of every provider response.
+        const searchResults = await Promise.allSettled(scanCatalogs.map(async (catalog) => {
+          const response = await window.widget.fetchStreamCatalog(
+            catalog.id, catalog.type, 0, 'RedZone'
+          );
+          const rows = response && response.ok && Array.isArray(response.items) ? response.items : [];
+          addMatches(catalog, rows);
+          return rows;
+        }));
 
-          // If search is unsupported, scan only the first two pages of the
-          // highest-priority football/channel feeds, sequentially.
-          if (!rows.some(isNflRedZoneEntry) && catalog.priority <= 1) {
+        // Only if provider-side search returns no RedZone item anywhere do a
+        // small fallback scan of the two highest-priority catalogs. These are
+        // scanned concurrently, with at most two pages each.
+        if (!matches.size) {
+          const fallbackCatalogs = scanCatalogs.filter((catalog) => catalog.priority <= 1).slice(0, 2);
+          await Promise.allSettled(fallbackCatalogs.map(async (catalog) => {
             for (const offset of [0, 20]) {
-              try {
-                const page = await window.widget.fetchStreamCatalog(
-                  catalog.id, catalog.type, offset, ''
-                );
-                const pageRows = page && page.ok && Array.isArray(page.items) ? page.items : [];
-                addMatches(pageRows);
-                if (pageRows.length < 20) break;
-              } catch (_) {
-                break;
-              }
+              const page = await window.widget.fetchStreamCatalog(
+                catalog.id, catalog.type, offset, ''
+              );
+              const pageRows = page && page.ok && Array.isArray(page.items) ? page.items : [];
+              addMatches(catalog, pageRows);
+              if (pageRows.some(isNflRedZoneEntry) || pageRows.length < 20) break;
             }
-          }
+          }));
         }
+
+        searchResults.forEach((result, index) => {
+          if (result.status === 'rejected') {
+            console.warn('[NFL RedZone] Search failed for ' + scanCatalogs[index].name, result.reason);
+          }
+        });
 
         // RedZone can be listed by several addon catalogs (American Football,
         // 24/7 channels, and Live Now). Keep one visible tile and retain the
@@ -13055,9 +13061,22 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     document.body.classList.remove('multiview-inapp-open');
   };
   function buildMultiViewChannelSnapshot() {
-    return (Array.isArray(nflRedZoneState.entries) ? nflRedZoneState.entries : [])
-      .filter((entry) => entry && entry.id && entry.catalogId)
-      .map((entry) => {
+    const redZoneEntries = (Array.isArray(nflRedZoneState.entries) ? nflRedZoneState.entries : [])
+      .filter((entry) => entry && entry.id && entry.catalogId);
+    if (!redZoneEntries.length && (nflRedZoneState.loading || !nflRedZoneState.loadedAt)) {
+      return [{
+        id: 'channel:nfl-redzone',
+        title: 'NFL RedZone',
+        name: 'NFL RedZone',
+        league: 'NFL',
+        state: 'in',
+        isStreamChannel: true,
+        discovering: true,
+        description: 'Searching your addon catalogs…',
+        catalogCandidates: []
+      }];
+    }
+    return redZoneEntries.map((entry) => {
         const candidates = [entry].concat(
           Array.isArray(entry.alternateEntries) ? entry.alternateEntries : []
         ).filter((candidate) => candidate && candidate.id && candidate.catalogId)
