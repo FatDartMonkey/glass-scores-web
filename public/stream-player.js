@@ -1,6 +1,18 @@
 'use strict';
 
 (() => {
+  // Prevent page-level pinch/double-tap zoom from changing the player viewport.
+  // This is scoped to the standalone stream player; sliders and buttons remain usable.
+  const preventPlayerZoom = (event) => {
+    if (event.cancelable) event.preventDefault();
+  };
+  document.addEventListener('gesturestart', preventPlayerZoom, { passive: false });
+  document.addEventListener('gesturechange', preventPlayerZoom, { passive: false });
+  document.addEventListener('gestureend', preventPlayerZoom, { passive: false });
+  document.addEventListener('touchmove', (event) => {
+    if (event.touches && event.touches.length > 1) preventPlayerZoom(event);
+  }, { passive: false });
+
   const video = document.getElementById('playerVideo');
   const status = document.getElementById('playerStatus');
   const title = document.getElementById('gameTitle');
