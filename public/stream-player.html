@@ -705,6 +705,37 @@
       }
     }
 
+
+    /* Avoid a delayed mobile reveal: keep mobile header and playback controls
+       visible immediately, without max-height/opacity transitions. */
+    html.mobile-player-layout .player-header {
+      max-height: none !important;
+      min-height: 0 !important;
+      opacity: 1 !important;
+      transform: none !important;
+      visibility: visible !important;
+      transition: none !important;
+    }
+    html.mobile-player-layout body.player-chrome-hidden .player-header {
+      max-height: none !important;
+      min-height: 0 !important;
+      padding-top: max(8px,env(safe-area-inset-top)) !important;
+      padding-bottom: 8px !important;
+      border-bottom-width: 1px !important;
+      opacity: 1 !important;
+      transform: none !important;
+      visibility: visible !important;
+      pointer-events: auto !important;
+    }
+    html.mobile-player-layout .video-controls-bar,
+    html.mobile-player-layout .video-stage.controls-hidden .video-controls-bar {
+      opacity: 1 !important;
+      transform: none !important;
+      visibility: visible !important;
+      pointer-events: auto !important;
+      transition: none !important;
+    }
+
 </style>
 </head>
 <body>
@@ -753,6 +784,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=device-detected-mobile-layout-20261108-3"></script>
+  <script src="/stream-player.js?v=instant-mobile-ui-20261108-4"></script>
 </body>
 </html>
