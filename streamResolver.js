@@ -435,20 +435,26 @@ async function fetchCachedJson(url, fetchImpl, ttlMs) {
   const now = Date.now();
   const context = providerRequestContext.getStore() || {};
   const isStreamUrl = new URL(url).pathname.includes('/stream/');
+  if (context.forceRefresh === true) {
+    cache.delete(url + '|client:' + String(context.clientId || 'anonymous'));
+    cache.delete(url);
+    transientFetchFailures.delete(url + '|client:' + String(context.clientId || 'anonymous'));
+    transientFetchFailures.delete(url);
+  }
   const sharePlayableUrls = process.env.STREAM_SHARE_PLAYABLE_URLS === 'true';
   const cacheKey = isStreamUrl && !sharePlayableUrls
     ? url + '|client:' + String(context.clientId || 'anonymous')
     : url;
 
   const existing = cache.get(cacheKey);
-  if (existing && (existing.pending === true || existing.expiresAt > now)) {
+  if (context.forceRefresh !== true && existing && (existing.pending === true || existing.expiresAt > now)) {
     cache.delete(cacheKey);
     cache.set(cacheKey, existing);
     return existing.promise;
   }
 
   const failed = transientFetchFailures.get(cacheKey);
-  if (failed && failed.expiresAt > now) throw failed.error;
+  if (context.forceRefresh !== true && failed && failed.expiresAt > now) throw failed.error;
   if (failed) transientFetchFailures.delete(cacheKey);
 
   const promise = fetchJson(url, fetchImpl);
@@ -2124,6 +2130,24 @@ async function resolveStreamInternal(gameInput, options = {}) {
   const key = sharePlayableUrls ? baseKey : baseKey + '|client:' + clientId;
   const storageKey = sharedCacheStorageKey(key);
 
+  if (options.forceRefresh === true) {
+    gameResolutionCache.delete(key);
+    await sharedCacheCommand(options, ['DEL', storageKey]);
+    const freshResult = await resolveStreamUncached(gameInput, options);
+    if (isCacheableGameResolution(freshResult)) {
+      const ttl = freshResult.ok ? GAME_RESOLUTION_SUCCESS_TTL_MS : GAME_RESOLUTION_NEGATIVE_TTL_MS;
+      const expiresAt = Date.now() + ttl;
+      const safeResult = copyResolutionResult(freshResult);
+      gameResolutionCache.set(key, { result: safeResult, expiresAt });
+      if (!freshResult.ok || sharePlayableUrls) {
+        await sharedCacheCommand(options, [
+          'SET', storageKey, JSON.stringify({ result: safeResult, expiresAt }), 'PX', String(ttl)
+        ]);
+      }
+    }
+    return freshResult;
+  }
+
   const cached = gameResolutionCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return copyResolutionResult(cached.result);
   if (cached) gameResolutionCache.delete(key);
@@ -2225,7 +2249,7 @@ async function resolveStreamInternal(gameInput, options = {}) {
 function resolveStream(gameInput, options = {}) {
   const priority = String(gameInput && gameInput.state || '').toLowerCase() === 'in' ? 10 : 0;
   const clientId = String(options.clientId || 'anonymous');
-  return providerRequestContext.run({ clientId, priority }, async () => {
+  return providerRequestContext.run({ clientId, priority, forceRefresh: options.forceRefresh === true }, async () => {
     if (
       gameInput &&
       typeof gameInput === 'object' &&
@@ -2238,6 +2262,10 @@ function resolveStream(gameInput, options = {}) {
     const sharePlayableUrls = process.env.STREAM_SHARE_PLAYABLE_URLS === 'true' || options.sharePlayableUrls === true;
     const baseKey = gameResolutionKey(normalized, options);
     const key = sharePlayableUrls ? baseKey : baseKey + '|client:' + clientId;
+    if (options.forceRefresh === true) {
+      return resolveStreamInternal(gameInput, options);
+    }
+
     const existing = gameResolutionInFlight.get(key);
     if (existing) return copyResolutionResult(await existing);
 
