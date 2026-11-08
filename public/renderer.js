@@ -4406,12 +4406,14 @@ function buildMultiViewGamesSnapshot() {
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
           logo: game.away.logo || ''
+          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
           logo: game.home.logo || ''
+          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
         }
       }))
       .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
@@ -4465,6 +4467,7 @@ function buildMultiViewGamesSnapshot() {
                 name: game.away.name || game.away.shortName || '',
                 fullName: game.away.fullName || game.away.displayName || game.away.name || '',
                 logo: game.away.logo || ''
+          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
               },
               home: {
                 id: game.home.id || null,
@@ -4472,6 +4475,7 @@ function buildMultiViewGamesSnapshot() {
                 name: game.home.name || game.home.shortName || '',
                 fullName: game.home.fullName || game.home.displayName || game.home.name || '',
                 logo: game.home.logo || ''
+          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
               }
             }
           : null
@@ -12890,12 +12894,14 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
           logo: game.away.logo || ''
+          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
           logo: game.home.logo || ''
+          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
         }
       }))
       .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
