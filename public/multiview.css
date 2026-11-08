@@ -521,3 +521,174 @@ body.mv-fullscreen .mv-tile.is-maximized {
   .mv-tv-casting .mv-grid[data-layout="4"] { grid-template-columns:repeat(2,minmax(0,1fr))!important; grid-template-rows:repeat(2,minmax(0,1fr))!important; }
   .mv-tv-casting .mv-grid[data-layout="2"] { grid-template-columns:repeat(2,minmax(0,1fr))!important; grid-template-rows:minmax(0,1fr)!important; }
 }
+
+
+/* MultiView picker: use the same compact status + two-team rows as home .card. */
+.mv-home-game-card {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 7px 0;
+  padding: 9px 12px 8px;
+  border-radius: 16px;
+  background: rgba(48,50,54,.46);
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07);
+  color: #f4f6fb;
+}
+.mv-home-game-card .card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 27px;
+  margin-bottom: 4px;
+  color: #aeb7c7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.mv-home-game-card .dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+}
+.mv-home-game-card .dot.live {
+  display: block;
+  background: #30d158;
+  box-shadow: 0 0 8px rgba(48,209,88,.4);
+}
+.mv-home-game-card .status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
+  color: #b7c0d0;
+  font-size: 10px;
+}
+.mv-home-game-card .tag {
+  flex: 0 0 auto;
+  color: #aab4c5;
+  font-size: 10px;
+}
+.mv-home-game-card .mv-game-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 54px;
+  height: 25px;
+  min-height: 25px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 7px;
+  background: rgba(255,255,255,.06);
+  color: #e7edf7;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .06em;
+}
+.mv-home-game-card .mv-game-add:hover {
+  background: rgba(255,255,255,.13);
+  border-color: rgba(115,164,232,.55);
+}
+.mv-home-game-card .team {
+  display: grid;
+  grid-template-columns: 20px 24px minmax(0,auto) minmax(0,1fr) auto auto;
+  align-items: center;
+  column-gap: 7px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 4px;
+  margin: 0 -4px;
+  border-radius: 8px;
+}
+.mv-home-game-card .mv-picker-team-spacer { width:20px; height:20px; }
+.mv-home-game-card .team-logo-frame {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  overflow: hidden;
+}
+.mv-home-game-card .team-logo-frame > img {
+  display: block;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.25));
+}
+.mv-home-game-card .team-logo-fallback {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 50%;
+  background: linear-gradient(145deg,rgba(91,121,170,.9),rgba(39,52,78,.95));
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 900;
+  text-align: center;
+}
+.mv-home-game-card .team-logo-fallback[hidden] { display:none !important; }
+.mv-home-game-card .abbr {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f4f6fb;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+.mv-home-game-card .team-rank-badge {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(65,139,236,.18);
+  border: 1px solid rgba(95,160,255,.25);
+  color: #a9ccff;
+  font-size: 9px;
+  font-weight: 850;
+}
+.mv-home-game-card .team-rank-badge[hidden] { display:none !important; }
+.mv-home-game-card .record {
+  color: rgba(229,234,245,.62);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.mv-home-game-card .score {
+  min-width: 30px;
+  color: #f5f7fb;
+  text-align: right;
+  font-size: 19px;
+  line-height: 1;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+}
+.mv-home-game-card .score.score-visible { opacity:1; font-weight:800; }
+@media (max-width:520px) {
+  .mv-home-game-card { padding:8px 10px 7px; }
+  .mv-home-game-card .team { grid-template-columns:18px 22px minmax(0,auto) minmax(0,1fr) auto auto; column-gap:5px; height:29px; }
+  .mv-home-game-card .mv-picker-team-spacer { width:18px; }
+  .mv-home-game-card .team-logo-frame { width:22px; height:22px; }
+  .mv-home-game-card .abbr { font-size:11px; }
+  .mv-home-game-card .record { font-size:9px; }
+  .mv-home-game-card .score { min-width:24px; font-size:17px; }
+}
