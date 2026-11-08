@@ -107,6 +107,46 @@ button { color: inherit; cursor: pointer; }
 .mv-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font-size: 12px; }
 .mv-picker-meta { display: flex; justify-content: space-between; color: var(--mv-muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; }
 .mv-game-list { flex: 1; min-height: 0; overflow: auto; margin: 10px -4px; padding: 0 4px 12px; }
+/* MultiView picker cards reuse the home-screen featured matchup design. */
+.mv-game-card.featured-game {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  margin: 9px 0;
+  padding: 13px 14px;
+  border: 1px solid rgba(177,160,255,.2);
+  border-radius: 15px;
+  background: radial-gradient(ellipse at 50% 5%, rgba(113,89,219,.22), transparent 58%), linear-gradient(130deg, rgba(24,34,61,.95), rgba(10,17,33,.92));
+  box-shadow: inset 0 1px rgba(255,255,255,.07), 0 8px 22px rgba(0,0,0,.16);
+}
+.mv-game-card .featured-heading { display:flex; align-items:center; gap:7px; color:rgba(244,245,255,.9); font-size:10px; font-weight:800; letter-spacing:.12em; }
+.mv-game-card .featured-live-dot { width:7px; height:7px; flex:0 0 7px; border-radius:50%; background:#ff5d67; box-shadow:0 0 0 4px rgba(255,93,103,.12); }
+.mv-game-card .featured-meta { margin-left:auto; color:#c2b3ff; font-size:10px; letter-spacing:.04em; }
+.mv-game-card .featured-matchup { display:grid; grid-template-columns:minmax(0,1fr) 76px minmax(0,1fr); align-items:center; gap:6px; min-height:66px; }
+.mv-game-card .featured-side { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; min-width:0; }
+.mv-game-card .featured-side:last-child { flex-direction:row-reverse; }
+.mv-game-card .featured-logo { width:38px; height:38px; flex:0 0 38px; object-fit:contain; filter:drop-shadow(0 5px 9px rgba(0,0,0,.25)); }
+.mv-game-card .featured-name { min-width:0; color:#fff; font-size:clamp(10px,2.8vw,13px); line-height:1.25; text-align:center; overflow-wrap:anywhere; }
+.mv-game-card .featured-record { color:rgba(229,232,255,.62); font-size:9px; }
+.mv-game-card .featured-score { color:#fff; font-size:21px; font-weight:850; font-variant-numeric:tabular-nums; }
+.mv-game-card .featured-versus { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; }
+.mv-game-card .featured-vs { color:rgba(235,236,255,.55); font-size:10px; font-weight:800; }
+.mv-game-card .featured-status { max-width:100%; padding:4px 6px; border-radius:99px; background:rgba(44,207,111,.15); color:#74e7a0; font-size:8px; font-weight:800; text-align:center; white-space:normal; }
+.mv-game-card .featured-actions { display:flex; justify-content:center; }
+.mv-game-card .mv-game-add { min-width:118px; min-height:31px; padding:0 13px; border:1px solid rgba(78,146,231,.48); border-radius:8px; background:#24446a; color:#fff; font-size:9px; font-weight:850; letter-spacing:.04em; }
+.mv-game-card .mv-game-add:active { transform:scale(.98); }
+.mv-featured-event { grid-column:1/-1; display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; }
+.mv-featured-event .featured-name { font-size:14px; }
+@media (max-width:520px) {
+  .mv-game-card.featured-game { gap:10px; padding:12px 10px; }
+  .mv-game-card .featured-matchup { grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr); gap:3px; }
+  .mv-game-card .featured-logo { width:34px; height:34px; flex-basis:34px; }
+  .mv-game-card .featured-side { gap:4px; }
+  .mv-game-card .featured-name { font-size:10px; }
+  .mv-game-card .featured-status { padding:4px 5px; font-size:7px; }
+}
+
 .mv-game-row { display: flex; align-items: center; gap: 10px; margin: 7px 0; padding: 10px; border: 1px solid var(--mv-border); border-radius: 11px; background: #1d2531; }
 .mv-game-info { min-width: 0; flex: 1; display: grid; gap: 4px; }
 .mv-game-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
