@@ -286,6 +286,10 @@
       document.body.classList.remove('mv-idle');
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = null;
+      if (document.body.classList.contains('mv-tv-casting')) {
+        document.body.classList.remove('mv-tv-casting');
+        try { if (screen.orientation && typeof screen.orientation.unlock === 'function') screen.orientation.unlock(); } catch (_) {}
+      }
     } else {
       revealFullscreenControls();
     }
