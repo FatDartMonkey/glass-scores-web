@@ -4406,14 +4406,20 @@ function buildMultiViewGamesSnapshot() {
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
           logo: game.away.logo || '',
-          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
+          score: game.away.score ?? null, record: game.away.record || '',
+          rank: game.away.rank ?? game.away.ranking ?? game.away.nationalRank ?? game.away.apRank ?? game.away.pollRank ?? null,
+          playoffSeed: game.away.playoffSeed ?? null, postseasonSeed: game.away.postseasonSeed ?? null,
+          tournamentSeed: game.away.tournamentSeed ?? null, seed: game.away.seed ?? null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
           logo: game.home.logo || '',
-          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
+          score: game.home.score ?? null, record: game.home.record || '',
+          rank: game.home.rank ?? game.home.ranking ?? game.home.nationalRank ?? game.home.apRank ?? game.home.pollRank ?? null,
+          playoffSeed: game.home.playoffSeed ?? null, postseasonSeed: game.home.postseasonSeed ?? null,
+          tournamentSeed: game.home.tournamentSeed ?? null, seed: game.home.seed ?? null,
         }
       }))
       .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
@@ -4467,7 +4473,10 @@ function buildMultiViewGamesSnapshot() {
                 name: game.away.name || game.away.shortName || '',
                 fullName: game.away.fullName || game.away.displayName || game.away.name || '',
                 logo: game.away.logo || '',
-          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
+          score: game.away.score ?? null, record: game.away.record || '',
+          rank: game.away.rank ?? game.away.ranking ?? game.away.nationalRank ?? game.away.apRank ?? game.away.pollRank ?? null,
+          playoffSeed: game.away.playoffSeed ?? null, postseasonSeed: game.away.postseasonSeed ?? null,
+          tournamentSeed: game.away.tournamentSeed ?? null, seed: game.away.seed ?? null,
               },
               home: {
                 id: game.home.id || null,
@@ -4475,7 +4484,10 @@ function buildMultiViewGamesSnapshot() {
                 name: game.home.name || game.home.shortName || '',
                 fullName: game.home.fullName || game.home.displayName || game.home.name || '',
                 logo: game.home.logo || '',
-          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
+          score: game.home.score ?? null, record: game.home.record || '',
+          rank: game.home.rank ?? game.home.ranking ?? game.home.nationalRank ?? game.home.apRank ?? game.home.pollRank ?? null,
+          playoffSeed: game.home.playoffSeed ?? null, postseasonSeed: game.home.postseasonSeed ?? null,
+          tournamentSeed: game.home.tournamentSeed ?? null, seed: game.home.seed ?? null,
               }
             }
           : null
@@ -12894,14 +12906,20 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           name: game.away.name || game.away.shortName || '',
           fullName: game.away.fullName || game.away.displayName || game.away.name || '',
           logo: game.away.logo || '',
-          score: game.away.score ?? null, record: game.away.record || '', rank: game.away.rank || game.away.ranking || null,
+          score: game.away.score ?? null, record: game.away.record || '',
+          rank: game.away.rank ?? game.away.ranking ?? game.away.nationalRank ?? game.away.apRank ?? game.away.pollRank ?? null,
+          playoffSeed: game.away.playoffSeed ?? null, postseasonSeed: game.away.postseasonSeed ?? null,
+          tournamentSeed: game.away.tournamentSeed ?? null, seed: game.away.seed ?? null,
         },
         home: {
           id: game.home.id || null, abbr: game.home.abbr || game.home.abbreviation || '',
           name: game.home.name || game.home.shortName || '',
           fullName: game.home.fullName || game.home.displayName || game.home.name || '',
           logo: game.home.logo || '',
-          score: game.home.score ?? null, record: game.home.record || '', rank: game.home.rank || game.home.ranking || null,
+          score: game.home.score ?? null, record: game.home.record || '',
+          rank: game.home.rank ?? game.home.ranking ?? game.home.nationalRank ?? game.home.apRank ?? game.home.pollRank ?? null,
+          playoffSeed: game.home.playoffSeed ?? null, postseasonSeed: game.home.postseasonSeed ?? null,
+          tournamentSeed: game.home.tournamentSeed ?? null, seed: game.home.seed ?? null,
         }
       }))
       .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) ||
