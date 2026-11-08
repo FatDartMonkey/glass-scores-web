@@ -137,6 +137,146 @@
       .controls button { font-size: 11px; }
     }
 
+
+    /* Portrait-phone layout: use the available width without cropping broadcasts. */
+    @media screen and (max-width: 760px) and (orientation: portrait) {
+      html, body {
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+      }
+      body { display: flex; flex-direction: column; }
+      .player-header {
+        flex: 0 0 auto;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: stretch;
+        gap: 9px;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+        max-height: none;
+        padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+        overflow: visible;
+      }
+      .brand { min-width: 0; width: 100%; }
+      .brand strong { font-size: 16px; line-height: 1.2; }
+      .brand span { font-size: 12px; }
+      .controls {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: stretch;
+        gap: 7px;
+        width: 100%;
+        min-width: 0;
+      }
+      .controls select {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 42px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .controls button {
+        width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        padding: 0 8px;
+        white-space: nowrap;
+        font-size: 12px;
+      }
+      .video-stage {
+        flex: 1 1 0;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+      }
+      .video-stage > video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        object-position: center center;
+      }
+      .video-controls-bar {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: grid;
+        grid-template-columns: 38px 38px minmax(28px, 1fr) 38px 38px 38px;
+        grid-template-rows: 38px 38px;
+        grid-template-areas:
+          "play current seek seek seek duration"
+          "mute volume volume multiview pip fullscreen";
+        align-items: center;
+        justify-items: center;
+        gap: 6px;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+        padding: 10px max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+        background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.94) 34%);
+      }
+      #videoPlayPause { grid-area: play; }
+      #videoCurrentTime { grid-area: current; }
+      #videoSeek { grid-area: seek; width: 100%; min-width: 0; }
+      #videoDuration { grid-area: duration; min-width: 0; font-size: 10px; }
+      #videoMute { grid-area: mute; }
+      #videoVolume { grid-area: volume; width: 100%; min-width: 0; max-width: none; }
+      #multiViewOverlayBtn { grid-area: multiview; }
+      #videoPip { grid-area: pip; }
+      #videoFullscreen { grid-area: fullscreen; }
+      .video-control-button {
+        width: 38px;
+        height: 38px;
+        min-height: 38px;
+        flex: none;
+        touch-action: manipulation;
+      }
+      .video-time { min-width: 0; font-size: 10px; white-space: nowrap; }
+      .status {
+        left: 10px;
+        right: 10px;
+        bottom: calc(108px + env(safe-area-inset-bottom));
+        max-width: none;
+        padding: 9px 11px;
+        font-size: 11px;
+      }
+      body.fullscreen .player-header { display: none; }
+      body.fullscreen .video-controls-bar {
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+      }
+      body.fullscreen .status {
+        bottom: calc(108px + env(safe-area-inset-bottom));
+      }
+      .cast-overlay {
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+      }
+    }
+    @media screen and (max-width: 380px) and (orientation: portrait) {
+      .player-header { padding-left: 9px; padding-right: 9px; }
+      .video-controls-bar {
+        grid-template-columns: 34px 34px minmax(22px, 1fr) 34px 34px 34px;
+        column-gap: 3px;
+        padding-left: max(6px, env(safe-area-inset-left));
+        padding-right: max(6px, env(safe-area-inset-right));
+      }
+      .video-control-button { width: 34px; height: 34px; min-height: 34px; }
+      .controls button { font-size: 11px; }
+    }
+
 </style>
 </head>
 <body>
