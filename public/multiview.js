@@ -818,8 +818,20 @@
           logo.alt = '';
           logo.loading = 'lazy';
           logo.referrerPolicy = 'no-referrer';
-          logo.addEventListener('error', () => logo.remove(), { once: true });
+          logo.addEventListener('error', () => {
+            const fallback = document.createElement('span');
+            fallback.className = 'featured-logo mv-team-logo-fallback';
+            const fallbackName = String(team && (team.abbr || team.shortName || team.name || team.fullName) || fallback);
+            fallback.textContent = fallbackName.split(/\\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
+            logo.replaceWith(fallback);
+          }, { once: true });
           side.appendChild(logo);
+        } else {
+          const fallback = document.createElement('span');
+          fallback.className = 'featured-logo mv-team-logo-fallback';
+          const fallbackName = String(team && (team.abbr || team.shortName || team.name || team.fullName) || fallback);
+          fallback.textContent = fallbackName.split(/\\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
+          side.appendChild(fallback);
         }
         const name = document.createElement('strong');
         name.className = 'featured-name';
