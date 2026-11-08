@@ -438,6 +438,7 @@ async function handleApi(req, res, url) {
         defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
         allowAnyLiveFallback: false,
         clientId: getStreamClientKey(req),
+        forceRefresh: body.forceRefresh === true,
         fetchImpl: (target, init) => fetch(target, init)
       });
       const registered = castRelay.registerSources(result);
@@ -478,11 +479,12 @@ async function handleApi(req, res, url) {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
       await ensureStreamConfig(CONFIG_PATH, process.env.SPORTS_ADDON_MANIFEST_URL || '');
       const result = await withProviderRequestContext(
-        { clientId: getStreamClientKey(req), priority: 6 },
+        { clientId: getStreamClientKey(req), priority: 6, forceRefresh: body.forceRefresh === true },
         () => resolveGameRecap({ ...game, state: 'post' }, {
           configPath: CONFIG_PATH,
           defaultManifestUrl: process.env.SPORTS_ADDON_MANIFEST_URL || '',
           clientId: getStreamClientKey(req),
+          forceRefresh: body.forceRefresh === true,
           fetchImpl: (target, init) => fetch(target, init)
         })
       );
