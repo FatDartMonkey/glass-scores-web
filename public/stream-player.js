@@ -533,7 +533,7 @@
       await new Promise(resolve => window.setTimeout(resolve, 1200));
 
       let mediaUrl = source.url;
-      if (source.castSourceId) {
+      if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
         const response = await fetch('/api/cast/session', {
           method: 'POST',
