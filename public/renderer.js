@@ -3477,18 +3477,37 @@
     renderNflRedZonePanel();
     renderList();
     try {
-      const result = await window.widget.resolveCatalogStreams(
-        entry.catalogId,
-        entry.catalogType,
-        entry.id
+      // Try the preferred American Football listing first, then the alternate
+      // catalog matches behind the same single RedZone tile.
+      const candidates = [entry].concat(
+        Array.isArray(entry.alternateEntries) ? entry.alternateEntries : []
       );
-      entry.streams = result && result.ok && Array.isArray(result.streams)
-        ? result.streams.slice()
-        : [];
-      entry.sourceMessage = result && result.message || 'No compatible NFL RedZone streams were returned.';
+      let lastMessage = 'No compatible NFL RedZone streams were returned.';
+      entry.streams = [];
+      for (const candidate of candidates) {
+        try {
+          const result = await window.widget.resolveCatalogStreams(
+            candidate.catalogId,
+            candidate.catalogType,
+            candidate.id
+          );
+          const streams = result && result.ok && Array.isArray(result.streams)
+            ? result.streams.slice()
+            : [];
+          if (streams.length) {
+            entry.streams = streams;
+            entry.resolvedCatalogName = candidate.catalogName || entry.catalogName;
+            lastMessage = '';
+            break;
+          }
+          lastMessage = result && result.message || lastMessage;
+        } catch (error) {
+          lastMessage = String(error && error.message || error || lastMessage);
+        }
+      }
+      entry.sourceMessage = lastMessage;
       entry.sourcesLoaded = true;
       sortStreamsByQualityInPlace(entry.streams);
-      if (entry.streams.length) entry.sourceMessage = '';
     } catch (error) {
       entry.streams = [];
       entry.sourcesLoaded = true;
@@ -3587,6 +3606,7 @@
                 catalogId: catalog.id,
                 catalogType: catalog.type,
                 catalogName: catalog.name,
+                catalogPriority: catalog.priority,
                 sourcesLoaded: false,
                 sourcesLoading: false,
                 streams: []
@@ -3613,7 +3633,20 @@
           }
         }
 
-        cache.entries = [...matches.values()].slice(0, 4);
+        // RedZone can be listed by several addon catalogs (American Football,
+        // 24/7 channels, and Live Now). Keep one visible tile and retain the
+        // other catalog matches as fallbacks if the preferred source has no
+        // playable streams.
+        const redZoneMatches = [...matches.values()].sort((a, b) =>
+          (Number(a.catalogPriority) || 0) - (Number(b.catalogPriority) || 0)
+        );
+        if (redZoneMatches.length) {
+          const [primary, ...alternates] = redZoneMatches;
+          primary.alternateEntries = alternates;
+          cache.entries = [primary];
+        } else {
+          cache.entries = [];
+        }
         cache.loadedAt = Date.now();
         cache.message = cache.entries.length
           ? 'NFL RedZone found in your addon. Find streams to load the available feeds.'
