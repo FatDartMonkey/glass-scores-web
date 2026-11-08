@@ -2,6 +2,7 @@
 
 (() => {
   const SNAPSHOT_KEY = 'scores-and-streams-multiview-games-v1';
+  const CHANNELS_KEY = 'scores-and-streams-multiview-channels-v1';
   const embeddedBackLink = document.querySelector('.mv-back');
   if (embeddedBackLink && window.parent !== window) {
     embeddedBackLink.addEventListener('click', (event) => {
@@ -37,7 +38,21 @@
   let pseudoFullscreen = false;
   let idleTimer = null;
   let games = readGames();
+  let channels = readChannels();
   const slots = [null, null, null, null];
+
+  function readChannels() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CHANNELS_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((channel) =>
+        channel && channel.id && channel.isStreamChannel === true &&
+        Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length
+      );
+    } catch (_) {
+      return [];
+    }
+  }
 
   function readGames() {
     try {
@@ -615,15 +630,40 @@
     // sources. They share the same HLS playback, source selector, and audio
     // controls as matchup tiles, but do not need an ESPN game lookup.
     if (slot.game && slot.game.isStreamChannel) {
-      const supplied = Array.isArray(slot.game.streams) ? slot.game.streams : [];
+      let supplied = Array.isArray(slot.game.streams) ? slot.game.streams.slice() : [];
       if (!supplied.length) {
-        setSlotStatus(slot, 'No playable RedZone sources were supplied. Return to Scores and refresh the RedZone stream list.');
-        slot.tile.classList.remove('is-loading');
-        return;
+        if (!window.widget || typeof window.widget.resolveCatalogStreams !== 'function') {
+          setSlotStatus(slot, 'The addon channel resolver is unavailable. Refresh Scores and try again.');
+          slot.tile.classList.remove('is-loading');
+          return;
+        }
+        const candidates = Array.isArray(slot.game.catalogCandidates) ? slot.game.catalogCandidates : [];
+        let lastMessage = 'No playable NFL RedZone sources were returned by the addon.';
+        for (const candidate of candidates) {
+          try {
+            const result = await window.widget.resolveCatalogStreams(
+              candidate.catalogId, candidate.catalogType || 'sport', candidate.id
+            );
+            const streams = result && result.ok && Array.isArray(result.streams) ? result.streams.slice() : [];
+            if (streams.length) {
+              supplied = streams;
+              lastMessage = '';
+              break;
+            }
+            lastMessage = result && result.message || lastMessage;
+          } catch (error) {
+            lastMessage = String(error && error.message || error || lastMessage);
+          }
+        }
+        if (!supplied.length) {
+          setSlotStatus(slot, lastMessage);
+          slot.tile.classList.remove('is-loading');
+          return;
+        }
       }
-      slot.streams = supplied.map((stream) => ({ ...stream }));
+      slot.streams = supplied;
       fillSourceSelector(slot);
-      setGlobalStatus('Loaded ' + slot.streams.length + ' RedZone source(s) into MultiView.');
+      setGlobalStatus('Loaded ' + slot.streams.length + ' ' + matchup(slot.game) + ' source(s) into MultiView.');
       const requestedIndex = Number(slot.game.selectedIndex);
       const selectedIndex = Number.isInteger(requestedIndex) && requestedIndex >= 0 && requestedIndex < slot.streams.length
         ? requestedIndex : 0;
@@ -801,25 +841,76 @@
     targetSlot = null;
   }
 
+  function renderChannelCard(channel) {
+    const card = document.createElement('article');
+    card.className = 'card mv-game-card mv-home-game-card mv-picker-channel-card';
+
+    const top = document.createElement('div');
+    top.className = 'card-top';
+    const dot = document.createElement('span');
+    dot.className = 'dot live';
+    const status = document.createElement('span');
+    status.className = 'status';
+    status.textContent = 'LIVE CHANNEL';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = 'NFL';
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'game-watch-btn mv-game-add';
+    add.textContent = 'ADD';
+    add.setAttribute('aria-label', 'Add ' + matchup(channel) + ' to MultiView');
+    add.addEventListener('click', () => void addGameToSlot(channel, targetSlot));
+    top.append(dot, status, tag, add);
+
+    const name = document.createElement('strong');
+    name.className = 'mv-picker-channel-title';
+    name.textContent = String(channel.title || channel.name || 'NFL RedZone');
+    const description = document.createElement('span');
+    description.className = 'mv-picker-channel-description';
+    description.textContent = channel.description || 'Live whip-around coverage · Add as one screen';
+
+    card.append(top, name, description);
+    return card;
+  }
+
   function renderGameList() {
     const query = String(els.search.value || '').trim().toLowerCase();
     const activeKeys = new Set(slots.filter(Boolean).map((slot) => gameKey(slot.game)));
+    const channelRows = channels.filter((channel) => {
+      if (activeKeys.has(gameKey(channel))) return false;
+      if (!query) return true;
+      return (matchup(channel) + ' NFL live channel redzone').toLowerCase().includes(query);
+    });
     const rows = sortGames(games).filter((game) => {
       if (activeKeys.has(gameKey(game))) return false;
       if (!query) return true;
       return (matchup(game) + ' ' + game.league + ' ' + gameStatus(game)).toLowerCase().includes(query);
     });
+
     els.list.replaceChildren();
-    els.gameCount.textContent = rows.length + ' game' + (rows.length === 1 ? '' : 's') + ' available';
-    if (!rows.length) {
+    const total = rows.length + channelRows.length;
+    els.gameCount.textContent =
+      rows.length + ' game' + (rows.length === 1 ? '' : 's') +
+      (channelRows.length ? ' · ' + channelRows.length + ' live channel' + (channelRows.length === 1 ? '' : 's') : '') +
+      ' available';
+
+    if (!total) {
       const empty = document.createElement('div');
       empty.className = 'mv-picker-empty';
-      empty.textContent = games.length
-        ? 'No matching games. Try a different search or remove an existing screen.'
-        : 'No upcoming or live games were passed from the main Scores screen. Return to Scores, load a league schedule, then reopen MultiView.';
+      empty.textContent = games.length || channels.length
+        ? 'No matching games or live channels. Try a different search or remove an existing screen.'
+        : 'No upcoming/live games or channels were passed from Scores. Return to Scores, load schedules, then reopen MultiView.';
       els.list.appendChild(empty);
       return;
     }
+
+    // Show available live channels first so they are easy to find, including
+    // when the user searches for "RedZone".
+    channelRows.forEach((channel) => {
+      els.list.appendChild(renderChannelCard(channel));
+    });
 
     rows.forEach((game) => {
       const isLive = String(game.state || '').toLowerCase() === 'in';
@@ -894,7 +985,6 @@
           const match = raw.match(/\d+/);
           if (!match) return null;
           const number = Number(match[0]);
-          // ESPN and some provider feeds use 99 as the "not ranked" placeholder.
           return Number.isInteger(number) && number > 0 && number !== 99 ? number : null;
         };
         const rankValue = [
@@ -1038,6 +1128,13 @@
     if (event.origin !== location.origin || !event.data) return;
     if (event.data.type === 'scores-multiview-add-stream-channel') {
       addStreamChannelToFirstAvailable(event.data.payload);
+    } else if (event.data.type === 'scores-multiview-set-channels') {
+      channels = Array.isArray(event.data.channels) ? event.data.channels.filter((channel) =>
+        channel && channel.id && channel.isStreamChannel === true &&
+        Array.isArray(channel.catalogCandidates) && channel.catalogCandidates.length
+      ) : [];
+      try { localStorage.setItem(CHANNELS_KEY, JSON.stringify(channels)); } catch (_) {}
+      renderGameList();
     }
   });
 
