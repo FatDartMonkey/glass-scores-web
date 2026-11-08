@@ -64,7 +64,37 @@
     return String(game.league || '') + ':' + String(game.id || '');
   }
 
+  function formatGameLocalDateTime(game) {
+    // Schedule timestamps are stored as ISO/UTC values by the score feeds.
+    // Intl formats them in the viewer's device/browser timezone automatically.
+    const raw = game && game.date;
+    if (!raw) return '';
+    const date = new Date(raw);
+    if (!Number.isFinite(date.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short'
+      }).format(date);
+    } catch (_) {
+      return date.toLocaleString();
+    }
+  }
+
   function gameStatus(game) {
+    const state = String(game.state || '').toLowerCase();
+    if (state === 'in') {
+      return String(game.shortDetail || game.statusName || 'LIVE').trim() || 'LIVE';
+    }
+    const localDateTime = formatGameLocalDateTime(game);
+    if (localDateTime) return localDateTime;
+    return String(game.shortDetail || game.statusName || 'UPCOMING').trim();
+  }
+
+
     const state = String(game.state || '').toLowerCase();
     if (state === 'in') {
       return String(game.shortDetail || game.statusName || 'LIVE').trim() || 'LIVE';
