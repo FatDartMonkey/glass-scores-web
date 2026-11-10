@@ -288,6 +288,7 @@
     fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
     resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
     openStreamWindow,
+    openStreamWindowPrepared,
     onStreamPlayerClosed: (callback) => {
       if (typeof callback !== 'function') return;
       window.addEventListener('message', (event) => {
