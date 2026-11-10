@@ -171,10 +171,16 @@ async function cachedJson(context, request, cacheName, keyValue, ttlSeconds, loa
   const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
   try {
     const hit = await cache.match(cacheKey);
-    if (hit) return hit;
+    if (hit) {
+      const hitHeaders = new Headers(hit.headers);
+      hitHeaders.set("X-Scores-Cache", "HIT");
+      return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers: hitHeaders });
+    }
   } catch (_) {}
   const response = await loader();
   if (response.status < 200 || response.status >= 300) return response;
+  const payload = await response.clone().json().catch(() => null);
+  if (payload && (payload.ok === false || payload.error)) return response;
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "public, max-age=" + ttlSeconds);
   headers.set("X-Scores-Cache", "MISS");
