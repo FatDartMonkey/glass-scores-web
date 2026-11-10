@@ -13220,7 +13220,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           name: ('4K · Sky Sports F1 · ' + (stream.name || 'Live feed')).slice(0, 150),
           resolution: stream.resolution && stream.resolution !== 'Unknown'
             ? stream.resolution
-            : (Number(stream.height || stream.videoHeight) >= 2160 ? '2160p' : '2160p'),
+            : '2160p',
           quality: stream.quality || '4K UHD',
           description: [stream.description, '4K Formula 1 test source from your configured addon'].filter(Boolean).join(' · '),
           f1ChannelSource: true
@@ -13258,7 +13258,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
           }
           const streams = PUBLIC_LIVE_TEST_STREAMS.map((stream) => ({ ...stream })).concat(f1Streams);
           return {
-            title: f1Streams.length ? 'LIVE STREAM TESTS · 4K F1' : 'LIVE STREAM TESTS',
+            title: f1Streams.length
+              ? 'LIVE STREAM TESTS · 4K F1'
+              : (f1SearchError ? 'LIVE STREAM TESTS · F1 SEARCH FAILED' : 'LIVE STREAM TESTS · NO 4K F1 FOUND'),
             name: 'Public HLS feeds' + (f1Streams.length ? ' + configured F1 4K' : ''),
             description: f1Streams.length
               ? 'Akamai HLS test feeds and your configured 4K Formula 1 channel.'
