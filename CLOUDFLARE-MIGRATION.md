@@ -39,6 +39,7 @@ Optional tuning variables (defaults are safe to start with):
 - `STREAM_PROVIDER_CONCURRENCY`
 - `STREAM_PROVIDER_QUEUE_MAX`
 - `STREAM_SHARE_PLAYABLE_URLS` — keep `false`; do not share provider URLs across users unless the provider confirms they are not session-, IP-, or device-bound.
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` — optional existing shared provider cooldown/lock coordination. These are not required for Cloudflare hosting; carry them over only if you want to retain that existing distributed coordination.
 
 Do not commit secrets to this repository.
 
@@ -64,3 +65,8 @@ Check these from the deployed Pages hostname:
 6. In browser DevTools → Network, confirm all app/API requests use the Pages hostname and there are no requests to `scores-and-streams.onrender.com`.
 
 Keep Render running until the tests above pass. The old Render URL remains a separate public origin; this code change does not delete or redirect it.
+
+
+## Caching and capacity notes
+
+The Workers Cache API used by the Pages Function is a per-data-center cache; entries do not automatically replicate between Cloudflare data centers. The current move removes Render as the app/API/casting origin, but does not itself prove a 300–500 concurrent-user capacity target. Provider queue/circuit state and the resolver's in-memory caches are isolate-local unless the optional shared Upstash Redis bindings are configured. A later Cloudflare-native global coordination layer (for example Durable Objects) should be load-tested before advertising that capacity. Cloudflare's Durable Object classes are deployed as a separate Worker and then bound to a Pages project, rather than defined directly inside the Pages Function deployment.
