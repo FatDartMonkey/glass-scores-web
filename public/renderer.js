@@ -13075,28 +13075,211 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       url: 'https://moctobpltc-i.akamaihd.net/hls/live/571329/eight/playlist.m3u8'
     }
   ];
+  async function findF1FourKTestStreams() {
+    if (!window.widget ||
+        typeof window.widget.fetchStreamCatalogs !== 'function' ||
+        typeof window.widget.fetchStreamCatalog !== 'function' ||
+        typeof window.widget.resolveCatalogStreams !== 'function') return [];
+
+    const matches = new Map();
+    const addMatch = (channel) => {
+      if (!channel || !channel.id || !channel.catalogId) return;
+      const quality = f1SkySportsChannelQuality(channel);
+      if (quality.label !== '4K') return;
+      const key = String(channel.catalogType || 'sport') + ':' +
+        String(channel.catalogId) + ':' + String(channel.id);
+      if (!matches.has(key)) matches.set(key, { ...channel, key, quality });
+    };
+
+    // Reuse channels already discovered by the Motorsports stream hub.
+    (state.streamsHub.f1ChannelItems || []).forEach(addMatch);
+
+    if (!matches.size) {
+      const catalogResult = await window.widget.fetchStreamCatalogs(false);
+      if (!catalogResult || !catalogResult.ok) {
+        throw new Error(catalogResult && catalogResult.message || 'Could not read the configured Sports Streams catalogs.');
+      }
+
+      const candidates = [];
+      const seen = new Set();
+      const addCatalog = (catalog, priority) => {
+        if (!catalog || !catalog.id) return;
+        const type = String(catalog.type || 'sport');
+        const key = type + ':' + String(catalog.id);
+        if (seen.has(key)) return;
+        seen.add(key);
+        candidates.push({
+          id: String(catalog.id),
+          type,
+          name: String(catalog.name || catalog.title || catalog.id),
+          priority: Number(priority) || 0
+        });
+      };
+
+      const categories = Array.isArray(catalogResult.categories) ? catalogResult.categories : [];
+      categories.filter(isMotorsportsStreamCategory).forEach((category) =>
+        (category.catalogs || []).forEach((catalog) => addCatalog(catalog, 0))
+      );
+      const allSports = categories.find((category) => category && category.key === 'all-sports');
+      (allSports && Array.isArray(allSports.catalogs) ? allSports.catalogs : [])
+        .forEach((catalog) => addCatalog(catalog, 1));
+      const alwaysOn = categories.find((category) =>
+        category && (category.key === 'always-on' || category.kind === 'always-on')
+      );
+      (alwaysOn && Array.isArray(alwaysOn.catalogs) ? alwaysOn.catalogs : [])
+        .filter((catalog) => /f1|formula|motor|racing|channel|tv|sports/i.test(
+          String(catalog && (catalog.name || catalog.id || catalog.description) || '')
+        ))
+        .forEach((catalog) => addCatalog(catalog, 2));
+      if (catalogResult.liveCatalog) addCatalog(catalogResult.liveCatalog, 3);
+
+      candidates.sort((a, b) => a.priority - b.priority);
+      const scan = candidates.slice(0, 10);
+      const searchResults = await Promise.allSettled(scan.map(async (catalog) => {
+        const response = await window.widget.fetchStreamCatalog(
+          catalog.id, catalog.type, 0, 'Sky Sports F1'
+        );
+        if (!response || !response.ok) return;
+        for (const item of Array.isArray(response.items) ? response.items : []) {
+          const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : {};
+          const text = [
+            item && item.title, item && item.description,
+            raw.name, raw.title, raw.description, raw.quality
+          ].filter(Boolean).join(' ');
+          if (!/sky\s*sports?\s*f1|skyf1/i.test(text) ||
+              /grand prix|qualifying|practice|sprint|race weekend/i.test(text)) continue;
+          addMatch({
+            ...item,
+            catalogId: catalog.id,
+            catalogType: catalog.type,
+            catalogName: catalog.name
+          });
+        }
+      }));
+      searchResults.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          console.warn('[test-streams] F1 catalog search failed:', scan[index] && scan[index].name, result.reason);
+        }
+      });
+
+      // Some providers index the channel under a shorter "F1 4K" title.
+      if (!matches.size) {
+        await Promise.allSettled(scan.slice(0, 6).map(async (catalog) => {
+          const response = await window.widget.fetchStreamCatalog(
+            catalog.id, catalog.type, 0, 'F1 4K'
+          );
+          if (!response || !response.ok) return;
+          for (const item of Array.isArray(response.items) ? response.items : []) {
+            const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : {};
+            const text = [
+              item && item.title, item && item.description,
+              raw.name, raw.title, raw.description, raw.quality
+            ].filter(Boolean).join(' ');
+            if (!/\b(?:f1|formula\s*1)\b/i.test(text) ||
+                /grand prix|qualifying|practice|sprint|race weekend/i.test(text)) continue;
+            addMatch({
+              ...item,
+              catalogId: catalog.id,
+              catalogType: catalog.type,
+              catalogName: catalog.name
+            });
+          }
+        }));
+      }
+    }
+
+    const channels = [...matches.values()].sort((a, b) =>
+      (a.quality && a.quality.resolution === '2160p' ? 0 : 1) -
+      (b.quality && b.quality.resolution === '2160p' ? 0 : 1)
+    );
+
+    // Resolve only a small number of explicit 4K channel matches. The
+    // configured addon's actual playable URLs, headers and cast tokens are
+    // returned by the Cloudflare API; no stream URL is hardcoded here.
+    for (const channel of channels.slice(0, 3)) {
+      try {
+        const result = await window.widget.resolveCatalogStreams(
+          channel.catalogId, channel.catalogType || 'sport', channel.id
+        );
+        if (!result || !result.ok || !Array.isArray(result.streams) || !result.streams.length) continue;
+
+        const streams = result.streams.filter((stream) => {
+          const width = Number(stream && stream.width) || 0;
+          const height = Number(stream && (stream.height || stream.videoHeight)) || 0;
+          const text = [
+            stream && stream.resolution, stream && stream.quality,
+            stream && stream.name, stream && stream.description
+          ].filter(Boolean).join(' ');
+          const hasKnownResolution = width > 0 || height > 0 ||
+            /\b(?:2160p?|1440p?|1080p?|720p?|4k|uhd)\b|3840\s*[x×]/i.test(text);
+          if (!hasKnownResolution) return true;
+          return width >= 3840 || height >= 2160 ||
+            /\b(?:2160p?|4k|uhd)\b|3840\s*[x×]/i.test(text);
+        }).map((stream) => ({
+          ...stream,
+          name: ('4K · Sky Sports F1 · ' + (stream.name || 'Live feed')).slice(0, 150),
+          resolution: stream.resolution && stream.resolution !== 'Unknown'
+            ? stream.resolution
+            : (Number(stream.height || stream.videoHeight) >= 2160 ? '2160p' : '2160p'),
+          quality: stream.quality || '4K UHD',
+          description: [stream.description, '4K Formula 1 test source from your configured addon'].filter(Boolean).join(' · '),
+          f1ChannelSource: true
+        }));
+        if (streams.length) return streams;
+      } catch (error) {
+        console.warn('[test-streams] Could not resolve an F1 4K source:', error);
+      }
+    }
+
+    return [];
+  }
+
   if (testStreamsBtn) {
-    testStreamsBtn.addEventListener('click', () => {
-      if (!window.widget || typeof window.widget.openStreamWindow !== 'function') {
-        console.warn('[test-streams] The web stream player is unavailable.');
+    testStreamsBtn.addEventListener('click', async () => {
+      if (!window.widget || typeof window.widget.openStreamWindowPrepared !== 'function') {
+        console.warn('[test-streams] The prepared stream player is unavailable. Refresh the app after the latest deployment.');
         return;
       }
+      if (testStreamsBtn.disabled) return;
+      const originalLabel = testStreamsBtn.innerHTML;
+      testStreamsBtn.disabled = true;
+      testStreamsBtn.setAttribute('aria-busy', 'true');
+      testStreamsBtn.title = 'Searching your addon for the 4K Formula 1 feed…';
+      testStreamsBtn.querySelector('span').textContent = 'LOADING…';
       try {
-        const result = window.widget.openStreamWindow({
-          title: 'LIVE STREAM TESTS',
-          name: 'Public live test feeds',
-          league: 'TEST',
-          state: 'in',
-          isStreamChannel: true,
-          catalogName: 'Public HLS Test Streams',
-          selectedIndex: 0,
-          streams: PUBLIC_LIVE_TEST_STREAMS.map((stream) => ({ ...stream }))
+        const result = await window.widget.openStreamWindowPrepared(async () => {
+          let f1Streams = [];
+          let f1SearchError = '';
+          try {
+            f1Streams = await findF1FourKTestStreams();
+          } catch (error) {
+            f1SearchError = String(error && error.message || error || '');
+            console.warn('[test-streams] F1 4K discovery failed:', error);
+          }
+          const streams = PUBLIC_LIVE_TEST_STREAMS.map((stream) => ({ ...stream })).concat(f1Streams);
+          return {
+            title: f1Streams.length ? 'LIVE STREAM TESTS · 4K F1' : 'LIVE STREAM TESTS',
+            name: 'Public HLS feeds' + (f1Streams.length ? ' + configured F1 4K' : ''),
+            description: f1Streams.length
+              ? 'Akamai HLS test feeds and your configured 4K Formula 1 channel.'
+              : (f1SearchError || 'No 4K Sky Sports F1 channel was found in the configured addon.'),
+            league: 'TEST',
+            state: 'in',
+            isStreamChannel: true,
+            catalogName: 'Public HLS Test Streams',
+            selectedIndex: f1Streams.length ? PUBLIC_LIVE_TEST_STREAMS.length : 0,
+            streams
+          };
         });
-        if (result && typeof result.catch === 'function') {
-          result.catch((error) => console.warn('[test-streams] Could not open the test player:', error));
-        }
+        if (!result || !result.ok) throw new Error(result && result.message || 'Could not open the test player.');
       } catch (error) {
         console.warn('[test-streams] Could not open the test player:', error);
+        window.alert('Could not open Test Streams: ' + String(error && error.message || error));
+      } finally {
+        testStreamsBtn.disabled = false;
+        testStreamsBtn.removeAttribute('aria-busy');
+        testStreamsBtn.innerHTML = originalLabel;
+        testStreamsBtn.title = 'Open public live test streams and search for your 4K F1 feed';
       }
     });
   }
