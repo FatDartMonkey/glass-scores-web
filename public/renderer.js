@@ -8216,50 +8216,60 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   /* ---------------------------------------------------------------- */
   /* Player Career & Season Stats Modal (Back to Draft Year)           */
   /* ---------------------------------------------------------------- */
+  let playerModalLoadSequence = 0;
+
   async function openPlayerModal(league, athleteId, fallbackName, seedProfile = null) {
     const safeLeague = String(league || '').toUpperCase();
     if (!athleteId && !seedProfile) return;
+    const requestSequence = ++playerModalLoadSequence;
 
     els.playerModal.hidden = false;
     syncSearchBarVisibility();
     els.playerModal.setAttribute('aria-hidden', 'false');
     els.playerModalTitle.textContent = fallbackName || 'Player Career Stats';
-    els.playerModalBody.replaceChildren(
-      el('div', 'empty', safeLeague === 'UFC'
+    els.playerModalBody.replaceChildren(el('div', 'empty',
+      safeLeague === 'UFC'
         ? 'Building fighter profile from available ESPN and rankings data…'
-        : 'Loading player profile and available career statistics…')
-    );
+        : 'Loading player profile and available career statistics…'));
 
     const key = safeLeague + ':' + (athleteId || ('ranked:' + String(fallbackName || 'fighter')));
     let profile = athleteId ? state.playerCache.get(key) : null;
+    let loadError = '';
+
+    if (profile && (!profile.meta || profile.meta.name === 'Player') &&
+        !(profile.seasonSplits && profile.seasonSplits.length) &&
+        !(profile.seasonGames && profile.seasonGames.length) &&
+        !(profile.careerTables && profile.careerTables.length) &&
+        !(profile.rankedCategories && profile.rankedCategories.length)) {
+      state.playerCache.delete(key);
+      profile = null;
+    }
+
     if (athleteId && !profile) {
       try {
         const res = await window.widget.fetchPlayer(safeLeague, athleteId);
         if (res && res.ok && res.profile) {
           profile = res.profile;
+          profile.meta = profile.meta || {};
+          if (!profile.meta.name || profile.meta.name === 'Player') profile.meta.name = fallbackName || 'Player';
+          if (!profile.meta.league) profile.meta.league = safeLeague;
           state.playerCache.set(key, profile);
+        } else {
+          loadError = String(res && (res.error || res.message) || 'The data provider returned an empty player profile.');
         }
-      } catch (_) {}
+      } catch (error) {
+        loadError = String(error && error.message || error || 'Player profile request failed.');
+      }
     }
 
-    // UFC rankings contain useful division and rank information even when the
-    // ESPN athlete search or biography endpoint has no matching record.
-    if (seedProfile) {
-      profile = profile || {
-        meta: {},
-        fighter: {},
-        seasonGames: [],
-        recentGames: [],
-        labels: [],
-        seasonSplits: []
-      };
+    if (requestSequence !== playerModalLoadSequence || els.playerModal.hidden) return;
 
+    if (seedProfile) {
+      profile = profile || { meta: {}, fighter: {}, seasonGames: [], recentGames: [], labels: [], seasonSplits: [] };
       const seedMeta = seedProfile.meta || {};
       const loadedMeta = profile.meta || {};
       profile.meta = { ...seedMeta, ...loadedMeta };
-      if (!profile.meta.name || profile.meta.name === 'Player') {
-        profile.meta.name = seedMeta.name || fallbackName || 'UFC Fighter';
-      }
+      if (!profile.meta.name || profile.meta.name === 'Player') profile.meta.name = seedMeta.name || fallbackName || 'UFC Fighter';
       if (!profile.meta.league) profile.meta.league = 'UFC';
       if (!profile.meta.headshot) profile.meta.headshot = seedMeta.headshot || '';
 
@@ -8268,21 +8278,33 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
       profile.fighter = { ...seedFighter, ...loadedFighter };
       for (const [field, value] of Object.entries(seedFighter)) {
         if (profile.fighter[field] === null || profile.fighter[field] === undefined ||
-            String(profile.fighter[field]).trim() === '') {
-          profile.fighter[field] = value;
-        }
+            String(profile.fighter[field]).trim() === '') profile.fighter[field] = value;
       }
     }
 
     if (!profile) {
-      els.playerModalBody.replaceChildren(el('div', 'empty', 'Could not load player career profile.'));
+      els.playerModalTitle.textContent = fallbackName || 'Player Profile';
+      const message = el('div', 'empty', loadError
+        ? `Could not load ${fallbackName || 'this player'}'s profile: ${loadError}`
+        : 'Could not load player career profile.');
+      const retry = el('button', 'player-subtab-btn', 'Retry');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        if (athleteId) state.playerCache.delete(key);
+        void openPlayerModal(safeLeague, athleteId, fallbackName, seedProfile);
+      });
+      els.playerModalBody.replaceChildren(message, retry);
       return;
     }
 
+    profile.meta = profile.meta || {};
+    if (!profile.meta.name || profile.meta.name === 'Player') profile.meta.name = fallbackName || (safeLeague === 'UFC' ? 'UFC Fighter' : 'Player');
+    if (!profile.meta.league) profile.meta.league = safeLeague;
     renderPlayerModalBody(profile);
   }
 
   function closePlayerModal() {
+    playerModalLoadSequence += 1;
     if (els.playerModal) {
       els.playerModal.hidden = true;
       syncSearchBarVisibility();
