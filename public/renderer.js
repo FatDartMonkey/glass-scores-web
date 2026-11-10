@@ -13203,6 +13203,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
         );
         if (!result || !result.ok || !Array.isArray(result.streams) || !result.streams.length) continue;
 
+        const channelLabel = isF1SkySportsChannelEntry(channel)
+          ? 'Sky Sports F1'
+          : String(channel.title || channel.name || 'Formula 1');
         const streams = result.streams.filter((stream) => {
           const width = Number(stream && stream.width) || 0;
           const height = Number(stream && (stream.height || stream.videoHeight)) || 0;
@@ -13217,7 +13220,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
             /\b(?:2160p?|4k|uhd)\b|3840\s*[x×]/i.test(text);
         }).map((stream) => ({
           ...stream,
-          name: ('4K · Sky Sports F1 · ' + (stream.name || 'Live feed')).slice(0, 150),
+          name: ('4K · ' + channelLabel + ' · ' + (stream.name || 'Live feed')).slice(0, 150),
           resolution: stream.resolution && stream.resolution !== 'Unknown'
             ? stream.resolution
             : '2160p',
