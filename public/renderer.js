@@ -744,7 +744,7 @@
     els.searchResults.append(loading);
 
     try {
-      const response = await window.widget.searchTeamSchedule(team.league, team.id, query);
+      const response = await window.widget.searchTeamSchedule(team.league, team.id, query, team.competitionId);
       if (requestId !== searchRequestSequence || els.playerSearchInput.value.trim() !== query) return;
       loading.remove();
       if (!response || !response.ok) {
@@ -979,7 +979,7 @@
           const cacheKey = [t.league, t.competitionId || '', t.id].join(':');
           let cached = teamScheduleSearchCache.get(cacheKey);
           if (!cached || cached.expiresAt <= Date.now()) {
-            const promise = window.widget.searchTeamSchedule(t.league, t.id, '')
+            const promise = window.widget.searchTeamSchedule(t.league, t.id, '', t.competitionId)
               .then((response) => {
                 if (!response || !response.ok) {
                   throw new Error(response && response.error || 'Could not load this team schedule.');
@@ -1445,8 +1445,8 @@
     nextGameDateSearchInFlight = true;
 
     const buttons = [els.prevDay, els.nextDay];
-    const maxDays = searchTab === 'UFC'
-      ? 180
+    const maxDays = searchTab === 'UFC' || searchTab === 'SOCCER'
+      ? 240
       : searchTab === 'LIVE'
         ? 90
         : 120;
@@ -5108,7 +5108,7 @@ function buildMultiViewGamesSnapshot() {
       body.append(identitySection);
     }
 
-    const scheduleSection = section('SCHEDULE');
+    const scheduleSection = section(team.league === 'SOCCER' ? 'GAMES' : 'SCHEDULE');
     if (!schedule.length) {
       scheduleSection.append(el('div', 'empty', 'No schedule available from ESPN.'));
     } else {
@@ -12797,7 +12797,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   });
 
   els.prevDay.addEventListener('click', () => {
-    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports') {
+    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports' || state.tab === 'SOCCER') {
       findNearestEventDate(-1);
     } else {
       void shiftDate(-1);
@@ -12805,7 +12805,7 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   });
 
   els.nextDay.addEventListener('click', () => {
-    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports') {
+    if (document.body.classList.contains('boxing-active') || state.homeView === 'motorsports' || state.tab === 'SOCCER') {
       findNearestEventDate(1);
     } else {
       void shiftDate(1);
