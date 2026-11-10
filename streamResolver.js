@@ -494,6 +494,12 @@ async function fetchCachedJson(url, fetchImpl, ttlMs) {
 
 async function ensureStreamConfig(configPath, defaultManifestUrl) {
   if (!configPath) throw new TypeError('The Sports Streams config path is required.');
+
+  // Cloudflare Pages Functions have no persistent local filesystem. In the
+  // Cloudflare deployment, the manifest URL is supplied as an encrypted
+  // environment secret and must never be written to a local file.
+  if (String(configPath).startsWith('cloudflare:')) return configPath;
+
   const initial = {
     manifestUrl: String(defaultManifestUrl || '').trim(),
     note: 'Keep this file private. The manifest URL contains your personal addon configuration.'
@@ -510,6 +516,13 @@ async function ensureStreamConfig(configPath, defaultManifestUrl) {
 
 async function loadManifestUrl(configPath, defaultManifestUrl) {
   await ensureStreamConfig(configPath, defaultManifestUrl);
+  if (String(configPath).startsWith('cloudflare:')) {
+    const cloudflareManifestUrl = String(defaultManifestUrl || '').trim();
+    if (!cloudflareManifestUrl) {
+      throw new Error('The Sports Streams addon manifest URL is not configured. Add SPORTS_ADDON_MANIFEST_URL to Cloudflare Pages secrets.');
+    }
+    return cloudflareManifestUrl;
+  }
   let config;
   try {
     config = JSON.parse(await fs.readFile(configPath, 'utf8'));
