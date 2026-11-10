@@ -13052,6 +13052,54 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
 
   buildSettingsDrawerUI();
   const multiViewBtn = document.getElementById('multiViewBtn');
+  const testStreamsBtn = document.getElementById('testStreamsBtn');
+  const PUBLIC_LIVE_TEST_STREAMS = [
+    {
+      name: 'Akamai Live Test Channel',
+      resolution: '1920x1080',
+      type: 'hls',
+      mimeType: 'application/vnd.apple.mpegurl',
+      streamType: 'LIVE',
+      isLive: true,
+      live: true,
+      url: 'https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8'
+    },
+    {
+      name: 'Akamai Eight Live',
+      resolution: '1920x1080',
+      type: 'hls',
+      mimeType: 'application/vnd.apple.mpegurl',
+      streamType: 'LIVE',
+      isLive: true,
+      live: true,
+      url: 'https://moctobpltc-i.akamaihd.net/hls/live/571329/eight/playlist.m3u8'
+    }
+  ];
+  if (testStreamsBtn) {
+    testStreamsBtn.addEventListener('click', () => {
+      if (!window.widget || typeof window.widget.openStreamWindow !== 'function') {
+        console.warn('[test-streams] The web stream player is unavailable.');
+        return;
+      }
+      try {
+        const result = window.widget.openStreamWindow({
+          title: 'LIVE STREAM TESTS',
+          name: 'Public live test feeds',
+          league: 'TEST',
+          state: 'in',
+          isStreamChannel: true,
+          catalogName: 'Public HLS Test Streams',
+          selectedIndex: 0,
+          streams: PUBLIC_LIVE_TEST_STREAMS.map((stream) => ({ ...stream }))
+        });
+        if (result && typeof result.catch === 'function') {
+          result.catch((error) => console.warn('[test-streams] Could not open the test player:', error));
+        }
+      } catch (error) {
+        console.warn('[test-streams] Could not open the test player:', error);
+      }
+    });
+  }
   const multiViewOverlay = document.getElementById('multiViewInApp');
   const multiViewFrame = document.getElementById('multiViewInAppFrame');
   const closeMultiViewOverlay = () => {
