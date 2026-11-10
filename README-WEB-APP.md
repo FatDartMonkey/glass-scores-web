@@ -14,28 +14,27 @@ The app shell can be tested on localhost. A deployed installable app must be ser
 
 ## Hosting configuration
 
-Deploy this folder as a Node.js web service with the start command `npm start`.
+The production web app is deployed on Cloudflare Pages from the GitHub `main` branch. The `public/` directory contains the static app shell. Pages Functions run the API and stream/casting backend; the deployed app does not need the Render Node service.
 
-Set these environment variables in the hosting provider's private environment settings:
+Keep these Cloudflare Pages settings aligned with `wrangler.jsonc`:
 
-- `PORT` — normally provided automatically by the host.
-- `GLASS_SCORES_DATA_DIR` — a writable persistent directory, if the host provides one.
-- `SPORTS_ADDON_MANIFEST_URL` — optional private Sports Streams manifest URL. Store it as a secret; never commit it or place it in the public folder.
-- `UFCAL_API_KEY` — server-only key for current UFC rankings. Create a free key at https://www.ufcalendar.com/account/api. The free tier documents 1,000 requests/month with no card. The server caches both boards for 12 hours; never commit the real key.
+- Framework preset: None
+- Build command: blank
+- Build output directory: `public`
+- Root directory: blank
+- Production branch: `main`
 
-The public directory contains only browser assets. The Electron main process, preload bridge, and web API core are not served as static files.
+Configure production secrets and variables as documented in [CLOUDFLARE-MIGRATION.md](CLOUDFLARE-MIGRATION.md). Never commit `.env`, stream-addon manifest URLs, passwords, or API keys.
 
 ## Current conversion boundary
 
-The original renderer is retained and receives a browser implementation of its `window.widget` API. ESPN data operations are dispatched to the server-side API core. The stream resolver runs server-side so its provider configuration is not sent to the browser.
+The browser renderer uses the same `window.widget` API wrapper, but all web API operations now execute inside Cloudflare Pages Functions. ESPN, boxing, soccer, UFC rankings, stream catalog and game-stream resolution run server-side so provider credentials and the addon manifest remain private.
 
-The browser player opens as a separate page on desktop and a full-page player on smaller mobile devices. Actual playback still depends on the provider's HLS source, CORS policy, and any required request headers. Test the specific provider streams on both iOS Safari and Android Chrome before treating mobile Watch as production-ready.
+The cast relay uses encrypted stateless tokens. HLS playlists are rewritten by Cloudflare and relay requests no longer depend on in-memory Render sessions or sticky routing. Streams that do not require provider headers continue to cast directly to their provider URL.
 
-## Important
+The HLS.js browser library is served through a Cloudflare Function and cached at the edge. The PWA service worker continues to cache the app shell; API data and live streams remain outside its offline cache.
 
-- Do not upload `.env`, `server-data/`, or any personalized stream configuration.
-- Do not publish the private Electron `main.js` or `preload.js` from the desktop app as public web assets.
-- The service worker caches the app shell only. `/api/` data and live streams are deliberately not cached.
+Render can remain running for local fallback or rollback while the Cloudflare deployment is verified. It is no longer an upstream dependency of the Pages API.
 
 ## Developer checks
 
