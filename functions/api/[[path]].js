@@ -205,7 +205,7 @@ function apiCallTtl(method) {
     "summary:fetch": 15,
     "standings:fetch": 300,
     "roster:fetch": 600,
-    "player:fetch": 600,
+    "player:fetch": 0,
     "teams:directory": 900,
     "team:schedule": 180,
     "team:center:fetch": 60,
