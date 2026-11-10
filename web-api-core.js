@@ -2429,7 +2429,7 @@ async function loadStandings(league, force = false, competitionId) {
 
     if (!apiKey) {
       throw new Error(
-        'Current UFC rankings are not configured. Add your free UFCalendar API key as UFCAL_API_KEY in Render Environment, then Save and deploy.'
+        'Current UFC rankings are not configured. Add your UFCalendar API key as the UFCAL_API_KEY secret in Cloudflare Pages settings, then redeploy.'
       );
     }
 
