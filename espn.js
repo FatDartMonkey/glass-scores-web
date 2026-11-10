@@ -1132,41 +1132,70 @@ function normalizeRosterSeasonStats(overviewJson) {
   };
 }
 
-function normalizeCareerHistory(statsJson) {
-  const categories = (statsJson && statsJson.categories) || [];
+function normalizeCareerHistory(statsJson, coreStatsJson) {
   const tables = [];
+  const categories = Array.isArray(statsJson && statsJson.categories) ? statsJson.categories : [];
+  const seasonFilter = Array.isArray(statsJson && statsJson.filters)
+    ? statsJson.filters.find((filter) => /season/i.test(String(filter && (filter.name || filter.displayName) || '')))
+    : null;
+  const requestedSeason = (statsJson && statsJson.season && (statsJson.season.year || statsJson.season.displayName))
+    || (seasonFilter && (seasonFilter.displayValue || seasonFilter.value))
+    || (statsJson && statsJson.requestedYear) || '';
 
   for (const cat of categories) {
-    const labels = cat.labels || cat.names || [];
-    const rawStats = cat.statistics || [];
-    if (!labels.length || !rawStats.length) continue;
-
+    if (!cat) continue;
+    const labels = Array.isArray(cat.labels) ? cat.labels : (Array.isArray(cat.names) ? cat.names : []);
     const rows = [];
-    for (const s of rawStats) {
-      const yr = (s.season && (s.season.displayName || s.season.year)) || '';
-      const tm = s.teamAbbreviation || (s.team && s.team.abbreviation) || '';
-      const vals = s.stats || [];
-      if (yr && vals.length) {
-        rows.push({
-          season: String(yr),
-          team: String(tm || '-'),
-          stats: vals
-        });
-      }
+    for (const entry of (Array.isArray(cat.statistics) ? cat.statistics : [])) {
+      if (!entry) continue;
+      const season = (entry.season && (entry.season.displayName || entry.season.year))
+        || entry.seasonDisplayName || entry.seasonYear || entry.year || '';
+      const team = entry.teamAbbreviation || (entry.team && entry.team.abbreviation) || '';
+      const values = Array.isArray(entry.stats) ? entry.stats : (Array.isArray(entry.values) ? entry.values : []);
+      if (season && values.length) rows.push({
+        season: String(season), team: String(team || '-'),
+        stats: values.map((value) => value && typeof value === 'object'
+          ? String(value.displayValue || value.value || '—') : String(value ?? '—'))
+      });
     }
 
-    const totals = cat.totals || [];
-    if (rows.length) {
+    // Current ESPN Web API totals appear directly on categories[].totals.
+    if (!rows.length && labels.length && Array.isArray(cat.totals) && cat.totals.length) {
+      const team = Array.isArray(statsJson.teams) && statsJson.teams[0]
+        ? (statsJson.teams[0].abbreviation || statsJson.teams[0].displayName || '') : '';
+      rows.push({
+        season: String(requestedSeason || 'Current Season'), team: String(team || '-'),
+        stats: cat.totals.map((value) => value && typeof value === 'object'
+          ? String(value.displayValue || value.value || '—') : String(value ?? '—'))
+      });
+    }
+    if (rows.length) tables.push({
+      title: cat.displayName || cat.name || 'Season Statistics',
+      labels: labels.map((label) => String(label)),
+      rows: rows.slice().reverse(), draftSeason: rows[0] ? rows[0].season : ''
+    });
+  }
+
+  // Core API v2 fallback.
+  if (!tables.length) {
+    const split = coreStatsJson && coreStatsJson.splits;
+    const coreCategories = split && Array.isArray(split.categories) ? split.categories : [];
+    for (const cat of coreCategories) {
+      const entries = (Array.isArray(cat && cat.stats) ? cat.stats : []).filter((stat) => stat &&
+        (stat.abbreviation || stat.shortDisplayName || stat.displayName || stat.name));
+      if (!entries.length) continue;
       tables.push({
-        title: cat.displayName || cat.name || 'Career Year-by-Year Stats',
-        labels,
-        rows: rows.slice().reverse(),
-        draftSeason: rows[0] ? rows[0].season : '',
-        totals
+        title: cat.displayName || cat.name || 'Career Statistics',
+        labels: entries.map((stat) => String(stat.abbreviation || stat.shortDisplayName || stat.displayName || stat.name)),
+        rows: [{
+          season: String(split.displayName || split.name || split.type || 'Career'),
+          team: '-',
+          stats: entries.map((stat) => String(stat.displayValue ?? stat.perGameDisplayValue ?? stat.value ?? '—'))
+        }],
+        draftSeason: ''
       });
     }
   }
-
   return tables;
 }
 
@@ -1250,91 +1279,136 @@ function extractStatRanks(coreStatsJson, bioAthleteJson, ovJson) {
 
 // Parses every game of the season from ESPN's full /gamelog endpoint (with fallback to overview.gamelog)
 function extractFullSeasonGameLog(gamelogJson, ovJson) {
-  const source = (gamelogJson && (gamelogJson.seasonTypes || gamelogJson.events))
-    ? gamelogJson
-    : ((ovJson && ovJson.gamelog) || {});
-
-  const glLabels = source.labels || source.names || [];
-  const eventsMap = source.events || {};
-  const seasonTypes = source.seasonTypes || [];
-
+  const overviewGameLog = ovJson && (ovJson.gameLog || ovJson.gamelog);
+  const candidates = [gamelogJson, overviewGameLog].filter((value) => value && typeof value === 'object');
+  const source = candidates.find((value) => Array.isArray(value.events) && value.events.length)
+    || candidates.find((value) => Array.isArray(value.seasonTypes) && value.seasonTypes.length)
+    || candidates[0] || {};
   const allGames = [];
-  const seenEventIds = new Set();
+  const rawLabels = Array.isArray(source.displayNames) && source.displayNames.length
+    ? source.displayNames
+    : (Array.isArray(source.labels) ? source.labels : (Array.isArray(source.names) ? source.names : []));
 
-  for (const st of seasonTypes) {
-    const phaseName = st.displayName || st.name || 'Season';
-    for (const cat of st.categories || []) {
-      if (cat.type === 'total') continue;
-      for (const ev of cat.events || []) {
-        const evId = String(ev.eventId || '');
-        if (!evId || seenEventIds.has(evId)) continue;
-        seenEventIds.add(evId);
+  // Current ESPN Web API can return the game log as a flat events[] array.
+  if (Array.isArray(source.events)) {
+    const glLabels = rawLabels.map((label) => String(label || ''));
+    const dateFor = (value) => {
+      if (!value) return { timestamp: 0, date: '' };
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime())
+        ? { timestamp: 0, date: String(value) }
+        : { timestamp: parsed.getTime(), date: parsed.toLocaleDateString([], { month: 'short', day: 'numeric' }) };
+    };
+    for (const event of source.events) {
+      if (!event || typeof event !== 'object') continue;
+      const date = dateFor(event.date || event.gameDate || (event.competitions && event.competitions[0] && event.competitions[0].date));
+      const opponent = event.opponent || event.team || {};
+      const opponentName = opponent.abbreviation || opponent.shortDisplayName || opponent.displayName || opponent.name || '';
+      const atVs = event.atVs || event.homeAwayLabel || (event.homeAway === 'away' ? 'at' : 'vs');
+      const result = String(event.gameResult || event.result || event.resultText || '').trim();
+      const stats = (Array.isArray(event.stats) ? event.stats : []).map((value) => value && typeof value === 'object'
+        ? String(value.displayValue || value.value || '—') : String(value ?? '—'));
+      allGames.push({
+        eventId: String(event.id || event.eventId || ''),
+        timestamp: date.timestamp,
+        phase: String(event.phase || (source.season && (source.season.displayName || source.season.year)) || 'Season'),
+        date: date.date,
+        matchup: event.matchup || (opponentName ? `${atVs} ${opponentName}` : 'Game'),
+        oppLogo: opponent.logo || '',
+        winLoss: /^W\b/i.test(result) ? 'W' : (/^L\b/i.test(result) ? 'L' : ''),
+        score: String(event.score || event.opponentScore || ''),
+        result,
+        stats
+      });
+    }
+    allGames.sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0));
+    return { glLabels, seasonGames: allGames };
+  }
 
-        const meta = eventsMap[evId] || {};
-        const opp = (meta.opponent && meta.opponent.abbreviation) || '';
-        const oppLogo = (meta.opponent && meta.opponent.logo) || '';
-        const atVs = meta.atVs || 'vs';
-        const res = meta.gameResult || ''; // 'W' or 'L'
-        const score = meta.score || '';
-        const rawDate = meta.gameDate ? new Date(meta.gameDate) : null;
-        const ts = rawDate && !Number.isNaN(rawDate.getTime()) ? rawDate.getTime() : 0;
-        const dateStr = rawDate && !Number.isNaN(rawDate.getTime())
-          ? rawDate.toLocaleDateString([], { month: 'short', day: 'numeric' })
-          : '';
-
+  // Legacy response: seasonTypes[] plus an event-ID keyed metadata object.
+  const glLabels = rawLabels;
+  const eventsMap = source.events && typeof source.events === 'object' ? source.events : {};
+  const seasonTypes = Array.isArray(source.seasonTypes) ? source.seasonTypes : [];
+  const seen = new Set();
+  for (const seasonType of seasonTypes) {
+    const phaseName = seasonType.displayName || seasonType.name || 'Season';
+    for (const category of seasonType.categories || []) {
+      if (category.type === 'total') continue;
+      for (const event of category.events || []) {
+        const eventId = String(event.eventId || event.id || '');
+        if (!eventId || seen.has(eventId)) continue;
+        seen.add(eventId);
+        const meta = eventsMap[eventId] || {};
+        const opponent = meta.opponent || {};
+        const opponentName = opponent.abbreviation || opponent.shortDisplayName || opponent.displayName || '';
+        const result = String(meta.gameResult || '');
+        const date = meta.gameDate || meta.date;
+        const dateObj = date ? new Date(date) : null;
+        const validDate = dateObj && !Number.isNaN(dateObj.getTime());
         allGames.push({
-          eventId: evId,
-          timestamp: ts,
+          eventId,
+          timestamp: validDate ? dateObj.getTime() : 0,
           phase: phaseName,
-          date: dateStr,
-          matchup: opp ? `${atVs} ${opp}` : 'Game',
-          oppLogo,
-          winLoss: res,
-          score,
-          result: `${res} ${score}`.trim(),
-          stats: ev.stats || []
+          date: validDate ? dateObj.toLocaleDateString([], { month: 'short', day: 'numeric' }) : '',
+          matchup: opponentName ? `${meta.atVs || 'vs'} ${opponentName}` : 'Game',
+          oppLogo: opponent.logo || '',
+          winLoss: result === 'W' || result === 'L' ? result : '',
+          score: String(meta.score || ''),
+          result: String(meta.result || `${result} ${meta.score || ''}`).trim(),
+          stats: (event.stats || []).map((value) => value && typeof value === 'object'
+            ? String(value.displayValue || value.value || '—') : String(value ?? '—'))
         });
       }
     }
   }
-
-  // Sort newest games first
-  allGames.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-
-  return {
-    glLabels,
-    seasonGames: allGames
-  };
+  allGames.sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0));
+  return { glLabels, seasonGames: allGames };
 }
 
 function normalizePlayerOverview(ovJson, statsJson, coreStatsJson, gamelogJson, athleteBio, athleteMeta) {
   const statsBlock = (ovJson && ovJson.statistics) || {};
-  const labels = statsBlock.labels || statsBlock.names || [];
-  const splits = statsBlock.splits || [];
-  const seasonSplits = splits.map((s) => ({
-    label: s.displayName || s.abbreviation || 'Season',
-    stats: s.stats || []
-  }));
+  let labels = Array.isArray(statsBlock.labels) ? statsBlock.labels
+    : (Array.isArray(statsBlock.names) ? statsBlock.names : []);
+  const rawSplits = Array.isArray(statsBlock.splits) ? statsBlock.splits : [];
+  let seasonSplits = rawSplits.map((split) => ({
+    label: split.displayName || split.abbreviation || split.name || 'Season',
+    stats: Array.isArray(split.stats) ? split.stats.map((value) => value && typeof value === 'object'
+      ? String(value.displayValue || value.value || '—') : String(value ?? '—')) : []
+  })).filter((split) => split.stats.length);
 
-  const careerTables = normalizeCareerHistory(statsJson);
+  // Some ESPN overview responses expose direct values rather than split rows.
+  const overviewValues = Array.isArray(statsBlock.displayValues) && statsBlock.displayValues.length
+    ? statsBlock.displayValues : (Array.isArray(statsBlock.values) ? statsBlock.values : []);
+  if (!seasonSplits.length && overviewValues.length) {
+    seasonSplits = [{
+      label: (ovJson && ovJson.season && (ovJson.season.displayName || ovJson.season.year)) || 'Current Season',
+      stats: overviewValues.map((value) => value && typeof value === 'object'
+        ? String(value.displayValue || value.value || '—') : String(value ?? '—'))
+    }];
+  }
+  if (!seasonSplits.length && statsJson && Array.isArray(statsJson.categories)) {
+    const category = statsJson.categories.find((entry) => entry && Array.isArray(entry.labels)
+      && Array.isArray(entry.totals) && entry.totals.length);
+    if (category) {
+      if (!labels.length) labels = category.labels;
+      seasonSplits = [{
+        label: (statsJson.season && (statsJson.season.displayName || statsJson.season.year)) || 'Current Season',
+        stats: category.totals.map((value) => value && typeof value === 'object'
+          ? String(value.displayValue || value.value || '—') : String(value ?? '—'))
+      }];
+    }
+  }
+
+  const careerTables = normalizeCareerHistory(statsJson, coreStatsJson);
   const { rankMap, rankedList } = extractStatRanks(coreStatsJson, athleteBio, ovJson);
   const { glLabels, seasonGames } = extractFullSeasonGameLog(gamelogJson, ovJson);
-
-  const rotowire = (ovJson && ovJson.rotowire && ovJson.rotowire.headline)
-    ? { headline: ovJson.rotowire.headline, story: ovJson.rotowire.story || '' }
-    : null;
+  const rotowire = (ovJson && ovJson.rotowire && (ovJson.rotowire.headline || ovJson.rotowire.news))
+    ? { headline: ovJson.rotowire.headline || ovJson.rotowire.news || '', story: ovJson.rotowire.story || '' } : null;
 
   return {
-    meta: athleteMeta || {},
-    labels,
-    seasonSplits,
-    statRanks: rankMap,
-    rankedCategories: rankedList,
-    careerTables,
-    glLabels,
-    seasonGames,
-    recentGames: seasonGames.slice(0, 5),
-    news: rotowire
+    meta: athleteMeta || {}, labels, seasonSplits, statRanks: rankMap,
+    rankedCategories: rankedList, careerTables, glLabels, seasonGames,
+    recentGames: seasonGames.slice(0, 5), news: rotowire
   };
 }
 
