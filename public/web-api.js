@@ -207,53 +207,6 @@
     return Promise.resolve({ ok: true, mode: 'window' });
   }
 
-  function openStreamWindowPrepared(preparePayload) {
-    if (typeof preparePayload !== 'function') {
-      return Promise.reject(new TypeError('A stream-player payload preparation function is required.'));
-    }
-
-    const mobile = matchMedia('(max-width: 760px)').matches ||
-      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-    let popup = null;
-
-    // Reserve the popup synchronously inside the click gesture so the browser
-    // does not block it while addon catalog discovery runs asynchronously.
-    if (!mobile) {
-      popup = window.open('about:blank', 'glass-scores-stream', 'popup,width=1100,height=720,resizable=yes');
-      if (popup) {
-        try {
-          popup.document.open();
-          popup.document.write('<!doctype html><title>Loading stream…</title><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#080b11;color:#e7edf7;font:15px Segoe UI,Arial,sans-serif;display:grid;place-items:center;min-height:100vh"><main style="text-align:center"><strong>Preparing test streams…</strong><p style="color:#9ba8ba">Searching your configured addon for the 4K Formula 1 feed.</p></main></body>');
-          popup.document.close();
-        } catch (_) {}
-      }
-    }
-
-    return Promise.resolve()
-      .then(() => preparePayload())
-      .then((payload) => {
-        if (!payload || !Array.isArray(payload.streams) || !payload.streams.length) {
-          throw new Error('No test streams were prepared.');
-        }
-        const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
-        localStorage.setItem(STREAM_KEY_PREFIX + id, JSON.stringify(payload));
-        const url = `/stream-player.html?session=${encodeURIComponent(id)}`;
-
-        if (mobile || !popup || popup.closed) {
-          window.location.assign(url);
-          return { ok: true, mode: 'same-tab' };
-        }
-
-        try { popup.opener = null; } catch (_) {}
-        popup.location.replace(url);
-        return { ok: true, mode: 'window' };
-      })
-      .catch((error) => {
-        try { if (popup && !popup.closed) popup.close(); } catch (_) {}
-        throw error;
-      });
-  }
-
   const widget = {
     fetchScores: (dateStr, soccerCompetitionId) => callApi('scores:fetch', [dateStr, soccerCompetitionId]),
     fetchCalendarMonth: (year, month, leagues, soccerCompetitionId) => callApi('calendar:fetch-month', [year, month, leagues, soccerCompetitionId]),
@@ -288,7 +241,6 @@
     fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
     resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
     openStreamWindow,
-    openStreamWindowPrepared,
     onStreamPlayerClosed: (callback) => {
       if (typeof callback !== 'function') return;
       window.addEventListener('message', (event) => {
