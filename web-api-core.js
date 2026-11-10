@@ -3493,9 +3493,32 @@ async function getEspnTeamDirectory(league, competitionId) {
 }
 
 async function getAllEspnTeams() {
-  const leagues = TEAM_LEAGUES;
-  const results = await Promise.allSettled(leagues.map((league) => getEspnTeamDirectory(league)));
-  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+  const leagues = TEAM_LEAGUES.filter((league) => league !== 'SOCCER');
+  const soccerCompetitions = Object.keys(SOCCER_COMPETITIONS);
+  const requests = [
+    ...leagues.map((league) => getEspnTeamDirectory(league)),
+    ...soccerCompetitions.map(async (competitionId) => {
+      const teams = await getEspnTeamDirectory('SOCCER', competitionId);
+      const competition = SOCCER_COMPETITIONS[competitionId];
+      return teams.map((team) => ({
+        ...team,
+        league: 'SOCCER',
+        competitionId,
+        competitionName: competition ? competition.name : 'Soccer'
+      }));
+    })
+  ];
+  const results = await Promise.allSettled(requests);
+  const unique = new Map();
+  for (const result of results) {
+    if (result.status !== 'fulfilled' || !Array.isArray(result.value)) continue;
+    for (const team of result.value) {
+      if (!team || !team.id) continue;
+      const key = `${team.league}:${team.id}`;
+      if (!unique.has(key)) unique.set(key, team);
+    }
+  }
+  return [...unique.values()];
 }
 
 function currentSeasonForLeague(league) {
@@ -3762,7 +3785,7 @@ ipcMain.handle('teams:directory', async (_event, league, competitionId) => {
   }
 });
 
-ipcMain.handle('team:schedule', async (_event, league, teamId, query) => {
+ipcMain.handle('team:schedule', async (_event, league, teamId, query, competitionId) => {
   try {
     const safeLeague = String(league || '').toUpperCase();
     const safeTeamId = String(teamId || '');
@@ -3772,9 +3795,10 @@ ipcMain.handle('team:schedule', async (_event, league, teamId, query) => {
     const safeCompetitionId = safeLeague === 'SOCCER' && Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, competitionId)
       ? competitionId : undefined;
     const teams = await getEspnTeamDirectory(safeLeague, safeCompetitionId);
-    const team = teams.find((candidate) => candidate.id === safeTeamId) || {
-      id: safeTeamId, league: safeLeague, name: 'Selected team', abbr: '', logo: ''
-    };
+    const directoryTeam = teams.find((candidate) => candidate.id === safeTeamId);
+    const team = directoryTeam
+      ? { ...directoryTeam, competitionId: safeCompetitionId || directoryTeam.competitionId }
+      : { id: safeTeamId, league: safeLeague, name: 'Selected team', abbr: '', logo: '', competitionId: safeCompetitionId };
     const results = await getTeamScheduleGames(team, String(query || ''));
     return { ok: true, team, results };
   } catch (err) {
