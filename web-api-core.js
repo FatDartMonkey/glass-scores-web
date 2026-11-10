@@ -2271,7 +2271,7 @@ async function fetchUfcRankingsBoard(apiKey, board) {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('The UFC rankings API key was rejected. Check UFCAL_API_KEY in Render Environment.');
+      throw new Error('The UFC rankings API key was rejected. Check UFCAL_API_KEY in Cloudflare Pages environment variables.');
     }
     if (response.status === 429) {
       throw new Error('The UFC rankings API quota was reached. Check the UFCalendar account usage or wait for its quota reset.');
