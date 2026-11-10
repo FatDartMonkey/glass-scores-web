@@ -1509,7 +1509,7 @@ async function loadPlayerOverview(league, athleteId) {
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/stats`) : Promise.reject(),
     ep.coreStats ? fetchJson(`${ep.coreStats}/${id}/statistics`) : Promise.reject(),
     ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/gamelog`) : Promise.reject(),
-    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}`) : Promise.reject(),
+    ep.athleteOverview ? fetchJson(`${ep.athleteOverview}/${id}/bio`) : Promise.reject(),
     ep.coreStats ? fetchJson(`${ep.coreStats}/${id}`) : Promise.reject(),
     safeLeague === 'UFC' && ep.coreStats
       ? fetchCoreAthleteCollection(`${ep.coreStats}/${id}/records?limit=40`, 40)
@@ -1527,7 +1527,14 @@ async function loadPlayerOverview(league, athleteId) {
   const coreBio = coreAthleteJson.status === 'fulfilled' ? coreAthleteJson.value : {};
   const recordsJson = recordsResult.status === 'fulfilled' ? recordsResult.value : {};
   let eventLogJson = eventLogResult.status === 'fulfilled' ? eventLogResult.value : {};
-  const bio = (rawBio && rawBio.athlete) || (ov && ov.athlete) || coreBio || rawBio || {};
+  const rawBioAthlete = (rawBio && (rawBio.athlete || rawBio.player)) || rawBio || {};
+  const overviewAthlete = (ov && (ov.athlete || ov.player)) || {};
+  const bio = {
+    ...(coreBio && typeof coreBio === 'object' ? coreBio : {}),
+    ...(rawBio && typeof rawBio === 'object' ? rawBio : {}),
+    ...(rawBioAthlete && typeof rawBioAthlete === 'object' ? rawBioAthlete : {}),
+    ...(overviewAthlete && typeof overviewAthlete === 'object' ? overviewAthlete : {})
+  };
 
   // Some ESPN MMA athlete IDs expose statisticslog more consistently than eventlog.
   // Try it only when eventlog did not return event entries.
@@ -1589,7 +1596,7 @@ async function loadPlayerOverview(league, athleteId) {
   const meta = {
     id: String(athleteId),
     league: safeLeague,
-    name: bio.displayName || bio.fullName || coreBio.displayName || dbEntry.name || 'Player',
+    name: bio.displayName || bio.fullName || bio.shortName || coreBio.displayName || coreBio.fullName || coreBio.shortName || dbEntry.name || 'Player',
     jersey: bio.jersey || coreBio.jersey || dbEntry.jersey || '',
     position: (bio.position && (bio.position.displayName || bio.position.abbreviation))
       || (coreBio.position && (coreBio.position.displayName || coreBio.position.abbreviation))
@@ -1669,6 +1676,12 @@ async function loadPlayerOverview(league, athleteId) {
     }
   }
 
+  const hasIdentity = Boolean(meta.name && meta.name !== 'Player');
+  profile.dataAvailable = hasIdentity
+    || (Array.isArray(profile.seasonSplits) && profile.seasonSplits.length > 0)
+    || (Array.isArray(profile.seasonGames) && profile.seasonGames.length > 0)
+    || (Array.isArray(profile.careerTables) && profile.careerTables.length > 0)
+    || (Array.isArray(profile.rankedCategories) && profile.rankedCategories.length > 0);
   return profile;
 }
 
@@ -3368,9 +3381,12 @@ ipcMain.handle('roster:fetch', async (_event, league, teamId) => {
 ipcMain.handle('player:fetch', async (_event, league, athleteId) => {
   try {
     const profile = await loadPlayerOverview(league, athleteId);
+    if (!profile || profile.dataAvailable === false) {
+      return { ok: false, retryable: true, error: 'ESPN did not return usable player data. Try again in a moment.' };
+    }
     return { ok: true, profile };
   } catch (err) {
-    return { ok: false, error: String((err && err.message) || err || 'Player fetch error') };
+    return { ok: false, retryable: true, error: String((err && err.message) || err || 'Player fetch error') };
   }
 });
 
