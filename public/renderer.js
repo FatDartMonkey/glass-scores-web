@@ -320,16 +320,77 @@
   const SCOREBOARD_CLIENT_CACHE_TTL_MS = 5 * 1000;
   const SCOREBOARD_CLIENT_CACHE_MAX = 240;
 
+  const SCOREBOARD_PERSISTENT_CACHE_KEY = 'scores-and-streams-scoreboards-v1';
+  const SCOREBOARD_PERSISTENT_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+  let scoreboardPersistentCacheHydrated = false;
+
   function scoreboardClientCacheTtl(dateParam) {
     const value = String(dateParam || '');
-    if (!/^\d{8}$/.test(value)) return SCOREBOARD_CLIENT_CACHE_TTL_MS;
+    if (!/^\d{8}$/.test(value)) return 20 * 1000;
     const now = new Date();
     const today = toEspnDateLocal(now);
     const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0, 0);
     const yesterday = toEspnDateLocal(yesterdayDate);
-    if (value > today) return 10 * 60 * 1000;
+    if (value > today) return 15 * 60 * 1000;
     if (value < yesterday) return 24 * 60 * 60 * 1000;
-    return SCOREBOARD_CLIENT_CACHE_TTL_MS;
+    return 20 * 1000;
+  }
+
+  function hydratePersistentScoreboardCache() {
+    if (scoreboardPersistentCacheHydrated) return;
+    scoreboardPersistentCacheHydrated = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCOREBOARD_PERSISTENT_CACHE_KEY) || '{}');
+      const entries = saved && saved.entries && typeof saved.entries === 'object' ? saved.entries : {};
+      const now = Date.now();
+      for (const [key, item] of Object.entries(entries)) {
+        if (!item || !item.value || item.value.ok !== true || !Array.isArray(item.value.games)) continue;
+        const savedAt = Number(item.savedAt) || 0;
+        if (!savedAt || now - savedAt > SCOREBOARD_PERSISTENT_STALE_MS) continue;
+        scoreboardClientCache.set(key, {
+          value: item.value,
+          expiresAt: savedAt + Math.max(0, Number(item.ttlMs) || 0),
+          staleUntil: savedAt + SCOREBOARD_PERSISTENT_STALE_MS,
+          savedAt
+        });
+      }
+    } catch (_) {}
+  }
+
+  function persistScoreboardCacheEntry(key, value, ttlMs) {
+    if (!value || value.ok !== true || !Array.isArray(value.games)) return;
+    try {
+      hydratePersistentScoreboardCache();
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(SCOREBOARD_PERSISTENT_CACHE_KEY) || '{}'); } catch (_) {}
+      const entries = saved && saved.entries && typeof saved.entries === 'object' ? saved.entries : {};
+      entries[key] = { value, savedAt: Date.now(), ttlMs };
+      const ordered = Object.entries(entries)
+        .sort((a, b) => Number(b[1] && b[1].savedAt || 0) - Number(a[1] && a[1].savedAt || 0))
+        .slice(0, 36);
+      localStorage.setItem(SCOREBOARD_PERSISTENT_CACHE_KEY, JSON.stringify({
+        version: 1,
+        entries: Object.fromEntries(ordered)
+      }));
+    } catch (_) {
+      // Storage may be disabled or full; the in-memory and Cloudflare edge
+      // caches still work normally.
+    }
+  }
+
+  function updateVisibleScoreboardFromBackground(league, dateParam, result) {
+    if (!result || result.ok !== true || dateParam !== toEspnDateLocal(state.selectedDate)) return;
+    const visible = state.tab === 'LIVE'
+      ? getHomeFavoriteLeagues().includes(league)
+      : state.tab === 'FAV'
+        ? (state.settings.favorites || []).some((item) => String(item).split(':')[0].toUpperCase() === league)
+        : state.tab === league;
+    if (!visible) return;
+    state.data[league] = { games: result.games, loaded: true, error: null };
+    state.fetchedAt = Date.now();
+    renderHeader();
+    renderList();
+    renderFeaturedGame();
   }
   let scoreboardRequestSequence = 0;
   let customCalendarRequestSequence = 0;
@@ -12482,16 +12543,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
   }
 
   function fetchLeagueScoresCached(league, dateParam) {
+    hydratePersistentScoreboardCache();
     const key = scoreboardClientCacheKey(league, dateParam);
     const cached = scoreboardClientCache.get(key);
-    if (cached && cached.promise) return cached.promise;
-    if (cached && cached.expiresAt > Date.now()) {
+    const now = Date.now();
+    if (cached && cached.promise) {
+      return cached.value && cached.value.ok
+        ? Promise.resolve({ ...cached.value, stale: cached.expiresAt <= now })
+        : cached.promise;
+    }
+    if (cached && cached.value && cached.expiresAt > now) {
       return Promise.resolve(cached.value);
     }
 
     const knownGames = cached && cached.value && cached.value.ok &&
       Array.isArray(cached.value.games) ? cached.value.games : [];
     const knownGameIds = knownGames.map((game) => String(game.id)).filter(Boolean);
+    const ttlMs = scoreboardClientCacheTtl(dateParam);
     const request = Promise.resolve().then(() => window.widget.fetchLeagueScores(
       league,
       dateParam,
@@ -12505,27 +12573,37 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const promise = Promise.race([request, timeout]).then((response) => {
       let result = response;
       if (result && result.ok && result.scoreUpdatesOnly && knownGames.length) {
-        result = {
-          ...result,
-          games: mergeScoreboardScoreUpdates(knownGames, result)
-        };
+        result = { ...result, games: mergeScoreboardScoreUpdates(knownGames, result) };
       } else if (result && !result.ok && cached && cached.value && cached.value.ok) {
-        // Keep the last good matchup/scores visible through a brief upstream
-        // outage instead of flashing an ESPN connection warning.
         result = { ...cached.value, stale: true };
       }
-      scoreboardClientCache.set(key, {
-        value: result,
-        expiresAt: Date.now() + (result && result.ok ? scoreboardClientCacheTtl(dateParam) : 2000)
-      });
+      if (result && result.ok) {
+        const entry = {
+          value: result,
+          expiresAt: Date.now() + ttlMs,
+          staleUntil: Date.now() + SCOREBOARD_PERSISTENT_STALE_MS,
+          savedAt: Date.now()
+        };
+        scoreboardClientCache.set(key, entry);
+        persistScoreboardCacheEntry(key, result, ttlMs);
+        updateVisibleScoreboardFromBackground(league, dateParam, result);
+      } else {
+        scoreboardClientCache.set(key, {
+          value: result,
+          expiresAt: Date.now() + 2000,
+          staleUntil: cached && cached.staleUntil || 0
+        });
+      }
       return result;
     }).catch((error) => {
       if (cached && cached.value && cached.value.ok) {
         const stale = { ...cached.value, stale: true };
         scoreboardClientCache.set(key, {
           value: stale,
-          expiresAt: Date.now() + scoreboardClientCacheTtl(dateParam)
+          expiresAt: Date.now() + ttlMs,
+          staleUntil: cached.staleUntil || Date.now() + SCOREBOARD_PERSISTENT_STALE_MS
         });
+        updateVisibleScoreboardFromBackground(league, dateParam, stale);
         return stale;
       }
       scoreboardClientCache.delete(key);
@@ -12533,14 +12611,23 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     });
 
     scoreboardClientCache.set(key, {
+      value: cached && cached.value || null,
       promise,
-      expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS
+      expiresAt: Date.now() + SCOREBOARD_CLIENT_CACHE_TTL_MS,
+      staleUntil: cached && cached.staleUntil || 0
     });
 
     if (scoreboardClientCache.size > SCOREBOARD_CLIENT_CACHE_MAX) {
       for (const [cacheKey, entry] of scoreboardClientCache) {
         if (entry.expiresAt <= Date.now() && !entry.promise) scoreboardClientCache.delete(cacheKey);
       }
+    }
+
+    // If a previously saved schedule exists, paint it immediately and let the
+    // network refresh update the visible scoreboard when it finishes.
+    if (cached && cached.value && cached.value.ok &&
+        cached.staleUntil > now) {
+      return Promise.resolve({ ...cached.value, stale: true });
     }
     return promise;
   }
