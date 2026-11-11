@@ -15006,3 +15006,18 @@ html[data-active-sport="CFB"] #cbbScheduleToolbar {
   align-self: flex-start;
   margin-top: 7px;
 }
+
+
+/* Formula 1 permanent channel feeds, surfaced separately from race-weekend events. */
+.motorsports-24x7-section { display:flex; flex-direction:column; gap:10px; }
+.motorsports-24x7-status { color:var(--muted); font-size:10px; line-height:1.5; }
+.motorsports-24x7-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:9px; }
+.motorsports-24x7-card { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:12px; border:1px solid var(--border); border-radius:13px; background:rgba(255,255,255,.035); }
+.motorsports-24x7-copy { display:flex; flex:1; flex-direction:column; gap:6px; min-width:0; }
+.motorsports-24x7-badges { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.motorsports-24x7-quality { display:inline-flex; align-items:center; padding:3px 7px; border-radius:999px; background:rgba(255,255,255,.09); color:var(--text); font-size:8px; font-weight:900; letter-spacing:.06em; }
+.motorsports-24x7-title { color:var(--text); font-size:12px; font-weight:900; overflow-wrap:anywhere; }
+.motorsports-24x7-description { color:var(--muted); font-size:9px; line-height:1.4; }
+.motorsports-24x7-watch { flex:0 0 auto; min-height:34px; padding:0 11px; border:1px solid rgba(231,66,66,.45); border-radius:9px; background:rgba(231,66,66,.12); color:var(--text); font-size:9px; font-weight:950; letter-spacing:.04em; }
+.motorsports-24x7-watch:disabled { opacity:.55; cursor:wait; }
+@media(max-width:560px) { .motorsports-24x7-card { align-items:flex-start; flex-direction:column; } .motorsports-24x7-watch { width:100%; } }
