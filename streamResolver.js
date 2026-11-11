@@ -2136,7 +2136,7 @@ const gameResolutionInFlight = new Map();
 const GAME_RESOLUTION_SUCCESS_TTL_MS = 3 * 60 * 1000;
 const GAME_RESOLUTION_NEGATIVE_TTL_MS = 60 * 1000;
 const GAME_RESOLUTION_CACHE_MAX = 500;
-const SHARED_CACHE_PREFIX = 'scores-streams:game-resolution:v1:';
+const SHARED_CACHE_PREFIX = 'scores-streams:game-resolution:v2:';
 
 function gameResolutionKey(game, options = {}) {
   const manifestIdentity = String(options.defaultManifestUrl || options.configPath || 'configured-addon');
