@@ -91,6 +91,9 @@
     standingsPanel: document.getElementById('standingsPanel'),
     playoffPanel: document.getElementById('playoffPanel'),
     motorsportsPanel: document.getElementById('motorsportsPanel'),
+    motorsports24x7Section: document.getElementById('motorsports24x7Section'),
+    motorsports24x7Grid: document.getElementById('motorsports24x7Grid'),
+    motorsports24x7Status: document.getElementById('motorsports24x7Status'),
     motorsportsRefreshBtn: document.getElementById('motorsportsRefreshBtn'),
     motorsportsSeasonSelect: document.getElementById('motorsportsSeasonSelect'),
     motorsportsStandingsMode: document.getElementById('motorsportsStandingsMode'),
@@ -3158,7 +3161,10 @@
         return ['Unable to load your scores', failed.map(league => league + ': ' + state.data[league].error).join(' · ') || 'Check your connection and try again.'];
       }
       const loaded = homeLeagues.some(league => state.data[league].loaded);
-      if (!loaded) return ['Loading your favorites…', 'If this takes too long, the app will report the provider timeout and let you retry.'];
+      if (!loaded) return ['Loading your favorites…', 'Your scores will appear as each league responds.'];
+      if (state.loading && homeLeagues.some(league => !state.data[league].loaded)) {
+        return ['Loading remaining favorites…', 'Showing games as each league finishes loading.'];
+      }
       return ['No favorite games today', 'No games from your selected leagues or favorite teams are scheduled for this date. Update your favorites in Settings or choose another date.'];
     }
     if (state.tab === 'UFC') {
@@ -9876,7 +9882,72 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     return /formula\s*1|\bf1\b|grand prix|qualifying|practice|sprint/.test(text);
   }
 
+  function renderF1AlwaysOnChannels() {
+    const section = els.motorsports24x7Section;
+    const grid = els.motorsports24x7Grid;
+    if (!section || !grid) return;
+    const hub = state.streamsHub;
+    const visible = state.homeView === 'motorsports';
+    section.hidden = !visible;
+    if (!visible) return;
+
+    const channels = Array.isArray(hub.f1ChannelItems) ? hub.f1ChannelItems : [];
+    if (els.motorsports24x7Status) {
+      els.motorsports24x7Status.textContent = channels.length
+        ? channels.length + ' permanent F1 channel feed(s) discovered from your configured addon.'
+        : (hub.loading || hub.categoriesLoading
+          ? 'Searching the Motorsports catalog for permanent F1 channel feeds…'
+          : 'No permanent Sky Sports F1 channel feeds were returned by the configured addon.');
+    }
+    grid.replaceChildren();
+    channels.forEach((channel) => {
+      const quality = f1SkySportsChannelQuality(channel);
+      const card = el('article', 'motorsports-24x7-card');
+      const details = el('div', 'motorsports-24x7-copy');
+      const badges = el('div', 'motorsports-24x7-badges');
+      badges.append(
+        el('span', 'stream-catalog-badge always-on', '24/7'),
+        el('span', 'motorsports-24x7-quality', quality.label)
+      );
+      details.append(
+        badges,
+        el('strong', 'motorsports-24x7-title', channel.title || channel.name || 'Sky Sports F1'),
+        el('span', 'motorsports-24x7-description', channel.description || channel.catalogName || 'Always-on Formula 1 channel feed')
+      );
+      const watch = el('button', 'motorsports-24x7-watch', 'WATCH CHANNEL');
+      watch.type = 'button';
+      watch.addEventListener('click', async () => {
+        watch.disabled = true;
+        watch.textContent = 'CHECKING…';
+        if (els.motorsports24x7Status) els.motorsports24x7Status.textContent = 'Resolving ' + (channel.title || 'Sky Sports F1') + ' from your addon…';
+        try {
+          const streams = await resolveF1SkySportsChannelSources(channel);
+          if (!streams.length) throw new Error('The addon did not return a playable source for this F1 channel.');
+          sortStreamsByQualityInPlace(streams);
+          const opened = await window.widget.openStreamWindow({
+            title: channel.title || ('Sky Sports F1 ' + quality.label),
+            gameId: 'f1-24x7:' + String(channel.id || channel.key),
+            league: 'F1',
+            streams,
+            selectedIndex: 0,
+            multiViewGames: buildMultiViewGamesSnapshot()
+          });
+          if (!opened || !opened.ok) throw new Error(opened && opened.message || 'The F1 channel player could not be opened.');
+          if (els.motorsports24x7Status) els.motorsports24x7Status.textContent = 'Opened ' + (channel.title || 'Sky Sports F1') + ' · ' + streams.length + ' source(s).';
+        } catch (error) {
+          if (els.motorsports24x7Status) els.motorsports24x7Status.textContent = String(error && error.message || error || 'Could not open this F1 channel.');
+        } finally {
+          watch.disabled = false;
+          watch.textContent = 'WATCH CHANNEL';
+        }
+      });
+      card.append(details, watch);
+      grid.append(card);
+    });
+  }
+
   function renderStreamHub() {
+    renderF1AlwaysOnChannels();
     if (!els.streamCatalogGrid) return;
     renderStreamCategoryNav();
 
@@ -12522,33 +12593,33 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     }
 
     try {
-      const settledEntries = await Promise.allSettled(leaguesToLoad.map(async (league) => ({
-        league,
-        result: await fetchLeagueScoresCached(league, dateParam)
-      })));
+      // Render each favorite league as soon as its request completes. A slow
+      // provider must not hold the entire Home screen hostage while faster
+      // leagues already have usable scores.
+      const leagueJobs = leaguesToLoad.map(async (league) => {
+        try {
+          const result = await fetchLeagueScoresCached(league, dateParam);
+          if (requestId !== scoreboardRequestSequence ||
+              dateParam !== toEspnDateLocal(state.selectedDate)) return;
+          state.data[league] = result && result.ok
+            ? { games: result.games, loaded: true, error: null }
+            : { games: [], loaded: true, error: (result && result.error) || 'Unknown error' };
+        } catch (error) {
+          if (requestId !== scoreboardRequestSequence ||
+              dateParam !== toEspnDateLocal(state.selectedDate)) return;
+          state.data[league] = {
+            games: [], loaded: true,
+            error: String(error && error.message || error || 'Scoreboard request failed.')
+          };
+        }
+        state.fetchedAt = Date.now();
+        renderHeader();
+        renderList();
+        renderFeaturedGame();
+      });
+      await Promise.allSettled(leagueJobs);
       if (requestId !== scoreboardRequestSequence ||
           dateParam !== toEspnDateLocal(state.selectedDate)) return;
-
-      settledEntries.forEach((settled, index) => {
-        const league = leaguesToLoad[index];
-        if (settled.status !== 'fulfilled') {
-          state.data[league] = {
-            games: [],
-            loaded: true,
-            error: String(settled.reason && settled.reason.message || settled.reason || 'Scoreboard request failed.')
-          };
-          return;
-        }
-        const result = settled.value.result;
-        state.data[league] = result && result.ok
-          ? { games: result.games, loaded: true, error: null }
-          : {
-              games: [],
-              loaded: true,
-              error: (result && result.error) || 'Unknown error'
-            };
-      });
-      state.fetchedAt = Date.now();
 
       // Warm only the adjacent days for a single selected league. Home's
       // all-sport view deliberately avoids multiplying background requests.
