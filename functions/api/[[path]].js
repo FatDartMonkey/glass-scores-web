@@ -200,7 +200,7 @@ async function cachedJson(context, request, cacheName, keyValue, ttlSeconds, loa
 function apiCallTtl(method, args = []) {
   if (method === "scores:fetch" || method === "scores:fetch-league") {
     const dateValue = String(method === "scores:fetch" ? (args[0] || "") : (args[1] || ""));
-    if (!/^\\d{8}$/.test(dateValue)) return 20;
+    if (!/^\d{8}$/.test(dateValue)) return 20;
     const now = new Date();
     const today = String(now.getUTCFullYear()) +
       String(now.getUTCMonth() + 1).padStart(2, "0") +
