@@ -10,7 +10,7 @@ const CATALOG_CACHE_MS = 3 * 60 * 1000;
 const LIVE_CATALOG_CACHE_MS = 2 * 60 * 1000;
 const STREAM_CACHE_MS = 3 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
-const MAX_CANDIDATES_TO_TRY = 1;
+const MAX_CANDIDATES_TO_TRY = 3;
 const RATE_LIMIT_BASE_MS = 60 * 1000;
 const RATE_LIMIT_MAX_MS = 15 * 60 * 1000;
 const cache = new Map();
@@ -201,6 +201,33 @@ function matchCandidate(meta, game, catalogId, catalogPriority) {
   return { meta, score, catalogId };
 }
 
+
+/**
+ * Stremio catalog search is inconsistent across addons: some search by full
+ * title, others tokenize team names or only index short names. Keep a small,
+ * bounded set of matchup-specific queries and still validate both teams
+ * locally with matchCandidate before accepting any result.
+ */
+function matchupSearchTerms(game) {
+  const awayFull = game.away.fullName || game.away.name || game.away.abbr;
+  const homeFull = game.home.fullName || game.home.name || game.home.abbr;
+  const awayShort = game.away.name || game.away.abbr || awayFull;
+  const homeShort = game.home.name || game.home.abbr || homeFull;
+  const pairs = [
+    [awayFull, homeFull],
+    [awayShort, homeShort],
+    [game.away.abbr, game.home.abbr]
+  ];
+  const seen = new Set();
+  return pairs
+    .map((parts) => parts.filter(Boolean).join(' ').trim())
+    .filter((term) => {
+      const key = normalizeText(term);
+      if (!key || key.length < 3 || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
 function safeManifestUrl(value) {
   let url;
   try { url = new URL(String(value || '')); } catch (_) {
@@ -1711,6 +1738,26 @@ async function resolveStreamUncached(gameInput, options = {}) {
     const catalogs = catalogQueue.length ? catalogQueue : [preferred[preferred.length - 1]];
 
     const candidateMap = new Map();
+    const addCandidate = (meta, catalog) => {
+      if (!meta || !meta.id || !catalog) return;
+      const match = matchCandidate(meta, game, catalog.id, catalog.priority);
+      if (!match) return;
+
+      // Keep catalog identity in the key: an addon can expose the same event
+      // ID under more than one catalog, and its stream resource type must
+      // match the catalog that produced the metadata.
+      const catalogType = String(catalog.type || 'sport');
+      const key = catalogType + ':' + String(catalog.id) + ':' + String(meta.id);
+      const prior = candidateMap.get(key);
+      if (!prior || match.score > prior.score) {
+        candidateMap.set(key, {
+          ...match,
+          catalog,
+          catalogType,
+          catalogId: String(catalog.id)
+        });
+      }
+    };
 
     // A live-game lookup should not wait for one catalog request to finish
     // before even starting the sport-specific feed. Fetch only the two
@@ -1726,20 +1773,50 @@ async function resolveStreamUncached(gameInput, options = {}) {
         continue;
       }
       const { catalog, metas } = result.value;
-      for (const meta of metas) {
-        const match = matchCandidate(meta, game, catalog.id, catalog.priority);
-        if (!match) continue;
-        const prior = candidateMap.get(String(meta.id));
-        if (!prior || match.score > prior.score) {
-          candidateMap.set(String(meta.id), match);
+      for (const meta of metas) addCandidate(meta, catalog);
+    }
+
+    // Scheduled games are not always present in sports_today. Some provider
+    // manifests expose them only through sports_live or the sport-specific
+    // feed, even before ESPN marks the game in progress. If the normal feed
+    // scan misses, search those three relevant catalogs using a few matchup
+    // forms. Each query is bounded and runs through the shared provider queue.
+    if (!candidateMap.size) {
+      const fallbackCatalogs = (game.state === 'in'
+        ? [liveCatalog, sportCatalog, todayCatalog]
+        : [todayCatalog, sportCatalog, liveCatalog])
+        .filter((catalog, index, rows) => catalog &&
+          rows.findIndex((other) => other &&
+            String(other.id) === String(catalog.id) &&
+            String(other.type || 'sport') === String(catalog.type || 'sport')) === index);
+
+      searchLoop:
+      for (const term of matchupSearchTerms(game)) {
+        const searchResults = await Promise.allSettled(
+          fallbackCatalogs.map((catalog) =>
+            fetchCatalog(base, catalog, options.fetchImpl, term)
+              .then((metas) => ({ catalog, metas }))
+          )
+        );
+
+        for (const result of searchResults) {
+          if (result.status === 'rejected') {
+            if (result.reason && result.reason.code === 'RATE_LIMITED') throw result.reason;
+            continue;
+          }
+          const { catalog, metas } = result.value;
+          for (const meta of metas) addCandidate(meta, catalog);
         }
+
+        // One successful matchup-specific query is enough; don't fan out to
+        // more provider searches once we have verified event candidates.
+        if (candidateMap.size) break searchLoop;
       }
     }
 
-    // Avoid extra per-team search requests when a catalog page has no match.
-    // The next user-initiated retry will use the normal cache/limit protections.
-
-    const candidates = [...candidateMap.values()].sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES_TO_TRY);
+    const candidates = [...candidateMap.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_CANDIDATES_TO_TRY);
     if (!candidates.length) {
       return {
         ok: false,
@@ -1751,7 +1828,7 @@ async function resolveStreamUncached(gameInput, options = {}) {
 
     let nonHlsCount = 0;
     for (const candidate of candidates) {
-      const streamUrl = apiUrl(base, 'stream', 'sport', candidate.meta.id);
+      const streamUrl = apiUrl(base, 'stream', candidate.catalogType || 'sport', candidate.meta.id);
       let payload;
       try {
         payload = await fetchCachedJson(streamUrl, options.fetchImpl, STREAM_CACHE_MS);
