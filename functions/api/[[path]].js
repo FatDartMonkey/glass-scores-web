@@ -622,15 +622,20 @@ async function handleApi(context) {
     if (!apiCore.channels.includes(apiMethod)) return jsonResponse(400, { ok: false, error: "Unsupported Scores and Streams API operation." });
     if (args.length > 5) return jsonResponse(400, { ok: false, error: "Too many API arguments." });
     const ttl = apiCallTtl(apiMethod, args);
+    // Cache a complete scoreboard snapshot independently of the caller's
+    // known-game list. Differential score updates are useful in-process, but
+    // must never become the shared edge-cache payload for another browser.
+    const invokeArgs = apiMethod === "scores:fetch-league" ? args.slice(0, 3) : args;
+    const cacheArgs = apiMethod === "scores:fetch-league" ? args.slice(0, 3) : args;
     const run = async () => {
       try {
-        return jsonResponse(200, await apiCore.invoke(apiMethod, args));
+        return jsonResponse(200, await apiCore.invoke(apiMethod, invokeArgs));
       } catch (error) {
         return jsonResponse(200, { ok: false, error: String(error && error.message || "Sports data request failed.") });
       }
     };
     if (!ttl) return run();
-    return cachedJson(context, request, "api-call", apiMethod + ":" + JSON.stringify(args), ttl, run);
+    return cachedJson(context, request, "api-call", apiMethod + ":" + JSON.stringify(cacheArgs), ttl, run);
   }
 
   const streamOptions = {
