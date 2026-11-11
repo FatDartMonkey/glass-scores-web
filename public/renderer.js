@@ -321,7 +321,7 @@
   const SCOREBOARD_CLIENT_CACHE_MAX = 240;
 
   const SCOREBOARD_PERSISTENT_CACHE_KEY = 'scores-and-streams-scoreboards-v1';
-  const SCOREBOARD_PERSISTENT_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+  const SCOREBOARD_PERSISTENT_STALE_MS = 21 * 24 * 60 * 60 * 1000;
   let scoreboardPersistentCacheHydrated = false;
 
   function scoreboardClientCacheTtl(dateParam) {
