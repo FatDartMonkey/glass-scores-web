@@ -488,7 +488,7 @@ async function fetchTheOddsApiBoxingEvents(forceRefresh = false) {
       const message = payload && (payload.message || payload.error);
       const detail = typeof message === 'string' ? message : '';
       if (response.status === 401) {
-        throw new BoxingApiError('The Odds API rejected THE_ODDS_API_KEY. Check the key in Render Environment.', 401, 'theodds_unauthorized');
+        throw new BoxingApiError('The Odds API rejected THE_ODDS_API_KEY. Check the THE_ODDS_API_KEY secret in Cloudflare Pages settings.', 401, 'theodds_unauthorized');
       }
       if (response.status === 403) {
         throw new BoxingApiError('The Odds API key does not have access to the Boxing events feed.', 403, 'theodds_forbidden');
@@ -732,7 +732,7 @@ async function fetchFightNewsSchedule(forceRefresh = false) {
     const response = await fetch(FIGHTNEWS_SCHEDULE_URL, {
       headers: {
         Accept: 'text/html,application/xhtml+xml',
-        'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
+        'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://github.com/FatDartMonkey/glass-scores-web)'
       },
       signal: AbortSignal.timeout(5000)
     });
@@ -1166,7 +1166,7 @@ async function fetchRankingsPage(url) {
   const response = await fetch(url, {
     headers: {
       Accept: 'text/html,application/xhtml+xml',
-      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
+      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://github.com/FatDartMonkey/glass-scores-web)'
     },
     signal: AbortSignal.timeout(20000)
   });
@@ -1207,7 +1207,7 @@ async function fetchSchedulePage(url) {
   const response = await fetch(url, {
     headers: {
       Accept: 'text/html,application/xhtml+xml',
-      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://scores-and-streams.onrender.com/)'
+      'User-Agent': 'Mozilla/5.0 (compatible; ScoresAndStreams/2.1; +https://github.com/FatDartMonkey/glass-scores-web)'
     },
     signal: AbortSignal.timeout(15000)
   });
