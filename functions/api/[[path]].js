@@ -197,11 +197,24 @@ async function cachedJson(context, request, cacheName, keyValue, ttlSeconds, loa
   return cacheable;
 }
 
-function apiCallTtl(method) {
+function apiCallTtl(method, args = []) {
+  if (method === "scores:fetch" || method === "scores:fetch-league") {
+    const dateValue = String(method === "scores:fetch" ? (args[0] || "") : (args[1] || ""));
+    if (!/^\\d{8}$/.test(dateValue)) return 20;
+    const now = new Date();
+    const today = String(now.getUTCFullYear()) +
+      String(now.getUTCMonth() + 1).padStart(2, "0") +
+      String(now.getUTCDate()).padStart(2, "0");
+    const yesterdayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+    const yesterday = String(yesterdayDate.getUTCFullYear()) +
+      String(yesterdayDate.getUTCMonth() + 1).padStart(2, "0") +
+      String(yesterdayDate.getUTCDate()).padStart(2, "0");
+    if (dateValue > today) return 15 * 60;
+    if (dateValue < yesterday) return 24 * 60 * 60;
+    return 20;
+  }
   const ttl = {
-    "scores:fetch": 12,
-    "scores:fetch-league": 12,
-    "calendar:fetch-month": 90,
+    "calendar:fetch-month": 300,
     "summary:fetch": 15,
     "standings:fetch": 300,
     "roster:fetch": 600,
@@ -608,7 +621,7 @@ async function handleApi(context) {
     const args = Array.isArray(body.args) ? body.args : [];
     if (!apiCore.channels.includes(apiMethod)) return jsonResponse(400, { ok: false, error: "Unsupported Scores and Streams API operation." });
     if (args.length > 5) return jsonResponse(400, { ok: false, error: "Too many API arguments." });
-    const ttl = apiCallTtl(apiMethod);
+    const ttl = apiCallTtl(apiMethod, args);
     const run = async () => {
       try {
         return jsonResponse(200, await apiCore.invoke(apiMethod, args));
