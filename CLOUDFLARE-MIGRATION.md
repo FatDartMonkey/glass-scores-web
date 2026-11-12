@@ -51,6 +51,8 @@ Do not commit secrets to this repository.
 - Only streams that require provider headers use the relay. Sources that do not require headers continue to cast directly to their provider URL.
 - HLS playlists are rewritten at the edge; media segments flow from the provider through Cloudflare to the receiver. They no longer traverse Render.
 - Safe read-only sports and catalog responses use Cloudflare's edge cache with endpoint-specific short TTLs. Live score responses are cached for 12 seconds; stable data is cached longer. Personalized stream-resolution results are not placed in the shared edge cache.
+- Browser league/date scoreboard reads are microtask-batched through `POST /api/scores/batch` (up to 20 entries per Worker invocation, with bounded upstream concurrency). Each league/date result retains its own edge-cache key and TTL; concurrent misses in one isolate are single-flighted.
+- The web wrapper disables the old rolling `scores:warm-range` call. Pages Function memory is temporary and isolate-local, so a 17-day warm-up per visitor did not create a durable shared schedule cache. Schedules are cached on demand at the edge instead.
 - The local Node server remains available for development and fallback testing, but the deployed Pages app no longer depends on it.
 
 ## Verification after Pages deploys

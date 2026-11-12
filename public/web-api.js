@@ -143,6 +143,89 @@
     return payload;
   }
 
+  // Combine same-tick league/date reads into one Pages Function invocation.
+  // Each schedule still has its own edge-cache key and freshness window.
+  const scoreBatchQueue = [];
+  const scoreBatchInFlight = new Map();
+  let scoreBatchFlushScheduled = false;
+  let scoreBatchFlushRunning = false;
+  const SCORE_BATCH_MAX_ENTRIES = 20;
+
+  function scheduleScoreBatchFlush() {
+    if (scoreBatchFlushScheduled || scoreBatchFlushRunning || !scoreBatchQueue.length) return;
+    scoreBatchFlushScheduled = true;
+    Promise.resolve().then(() => flushScoreBatchQueue());
+  }
+
+  async function flushScoreBatchQueue() {
+    scoreBatchFlushScheduled = false;
+    if (scoreBatchFlushRunning || !scoreBatchQueue.length) return;
+    scoreBatchFlushRunning = true;
+    const batch = scoreBatchQueue.splice(0, SCORE_BATCH_MAX_ENTRIES);
+
+    try {
+      const response = await fetchWithAccess('/api/scores/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          requests: batch.map((item) => ({
+            league: item.league,
+            date: item.date,
+            competitionId: item.competitionId
+          }))
+        })
+      });
+      let payload;
+      try { payload = await response.json(); } catch (_) {
+        throw new Error(`The scoreboard service returned HTTP ${response.status}.`);
+      }
+      if (!response.ok || !payload || payload.ok !== true || !Array.isArray(payload.results) ||
+          payload.results.length !== batch.length) {
+        throw new Error(payload && payload.error || `Scoreboard batch failed with HTTP ${response.status}.`);
+      }
+      batch.forEach((item, index) => {
+        const entry = payload.results[index];
+        if (entry && entry.league === item.league && entry.date === item.date &&
+            entry.result && typeof entry.result === 'object') {
+          item.resolve(entry.result);
+        } else {
+          item.reject(new Error('The scoreboard batch returned an incomplete result.'));
+        }
+      });
+    } catch (error) {
+      batch.forEach((item) => item.reject(error));
+    } finally {
+      for (const item of batch) {
+        if (scoreBatchInFlight.get(item.key) === item.promise) scoreBatchInFlight.delete(item.key);
+      }
+      scoreBatchFlushRunning = false;
+      if (scoreBatchQueue.length) scheduleScoreBatchFlush();
+    }
+  }
+
+  function fetchLeagueScoresBatched(leagueValue, dateValue, competitionValue) {
+    const league = String(leagueValue || '').trim().toUpperCase();
+    const date = String(dateValue || '').trim();
+    const competitionId = league === 'SOCCER' ? String(competitionValue || '').trim() : '';
+    const key = JSON.stringify([league, date, competitionId]);
+    const existing = scoreBatchInFlight.get(key);
+    if (existing) return existing;
+
+    let resolveRequest;
+    let rejectRequest;
+    const promise = new Promise((resolve, reject) => {
+      resolveRequest = resolve;
+      rejectRequest = reject;
+    });
+    scoreBatchInFlight.set(key, promise);
+    scoreBatchQueue.push({
+      key, league, date, competitionId, promise,
+      resolve: resolveRequest, reject: rejectRequest
+    });
+    scheduleScoreBatchFlush();
+    return promise;
+  }
+
   async function resolveLiveStream(game, options = {}) {
     const response = await fetchWithAccess('/api/stream/resolve', {
       method: 'POST',
@@ -210,8 +293,10 @@
   const widget = {
     fetchScores: (dateStr, soccerCompetitionId) => callApi('scores:fetch', [dateStr, soccerCompetitionId]),
     fetchCalendarMonth: (year, month, leagues, soccerCompetitionId) => callApi('calendar:fetch-month', [year, month, leagues, soccerCompetitionId]),
-    fetchLeagueScores: (league, dateStr, competitionId, knownGameIds) => callApi('scores:fetch-league', [league, dateStr, competitionId, knownGameIds]),
-    warmScoreboardRange: (leagues, soccerCompetitionId, pastDays = 2, futureDays = 14) => callApi('scores:warm-range', [leagues, soccerCompetitionId, pastDays, futureDays]),
+    fetchLeagueScores: (league, dateStr, competitionId, knownGameIds) => fetchLeagueScoresBatched(league, dateStr, competitionId),
+    // Pages Function isolate memory is temporary, so a broad rolling warm-up is not durable.
+    // Dates are cached on demand at the edge instead of launching a 17-day job per visitor.
+    warmScoreboardRange: async () => ({ ok: true, scheduled: 0, disabled: true }),
     fetchStandings: (league, forceRefresh, competitionId) => callApi('standings:fetch', [league, forceRefresh === true, competitionId]),
     fetchMotorsportsF1: (forceRefresh, season) => callApi('motorsports:f1:fetch', [forceRefresh === true, Number(season) || undefined]),
     fetchWinProbability: (league, eventId) => callApi('winprobability:fetch', [league, eventId]),

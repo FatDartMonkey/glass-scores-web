@@ -10,6 +10,8 @@ const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
 const MAX_RELAY_URL_LENGTH = 18000;
 const rateLimits = new Map();
 const keyPromises = new Map();
+// Coalesce identical cache misses within one Pages Function isolate.
+const edgeCacheInFlight = new Map();
 
 function jsonResponse(status, value, extraHeaders = {}) {
   const headers = new Headers(extraHeaders);
@@ -165,36 +167,74 @@ async function digestKey(value) {
 
 async function cachedJson(context, request, cacheName, keyValue, ttlSeconds, loader) {
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  if (!cache || !ttlSeconds) return loader();
+  if (!ttlSeconds) return loader();
+
   const keyHash = await digestKey(cacheName + ":" + keyValue);
   const cacheUrl = new URL("/__scores_edge_cache__/" + cacheName + "/" + keyHash, request.url);
   const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
-  try {
-    const hit = await cache.match(cacheKey);
-    if (hit) {
-      const hitHeaders = new Headers(hit.headers);
-      hitHeaders.set("X-Scores-Cache", "HIT");
-      return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers: hitHeaders });
+  const flightKey = cacheUrl.toString();
+
+  // The Cache API is local to a Cloudflare data center. This in-isolate
+  // single-flight layer prevents concurrent requests in the same isolate
+  // from all missing the cache and hitting the upstream provider together.
+  const existing = edgeCacheInFlight.get(flightKey);
+  if (existing) {
+    const shared = (await existing).clone();
+    const headers = new Headers(shared.headers);
+    headers.set("X-Scores-Cache", "COALESCED");
+    return new Response(shared.body, {
+      status: shared.status,
+      statusText: shared.statusText,
+      headers
+    });
+  }
+
+  const pending = (async () => {
+    if (cache) {
+      try {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const hitHeaders = new Headers(hit.headers);
+          hitHeaders.set("X-Scores-Cache", "HIT");
+          return new Response(hit.body, {
+            status: hit.status,
+            statusText: hit.statusText,
+            headers: hitHeaders
+          });
+        }
+      } catch (_) {}
     }
-  } catch (_) {}
-  const response = await loader();
-  if (response.status < 200 || response.status >= 300) return response;
-  const payload = await response.clone().json().catch(() => null);
-  if (payload && (payload.ok === false || payload.error)) return response;
-  const headers = new Headers(response.headers);
-  headers.set("Cache-Control", "public, max-age=" + ttlSeconds);
-  headers.set("X-Scores-Cache", "MISS");
-  const cacheable = new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers
-  });
+
+    const response = await loader();
+    if (response.status < 200 || response.status >= 300) return response;
+    const payload = await response.clone().json().catch(() => null);
+    if (payload && (payload.ok === false || payload.error)) return response;
+
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "public, max-age=" + ttlSeconds);
+    headers.set("X-Scores-Cache", "MISS");
+    const cacheable = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+
+    if (cache) {
+      try {
+        const put = cache.put(cacheKey, cacheable.clone());
+        if (context && context.waitUntil) context.waitUntil(put);
+        else await put;
+      } catch (_) {}
+    }
+    return cacheable;
+  })();
+
+  edgeCacheInFlight.set(flightKey, pending);
   try {
-    const put = cache.put(cacheKey, cacheable.clone());
-    if (context && context.waitUntil) context.waitUntil(put);
-    else await put;
-  } catch (_) {}
-  return cacheable;
+    return await pending;
+  } finally {
+    if (edgeCacheInFlight.get(flightKey) === pending) edgeCacheInFlight.delete(flightKey);
+  }
 }
 
 function apiCallTtl(method, args = []) {
@@ -612,6 +652,74 @@ async function handleApi(context) {
   if (url.pathname === "/api/cast/session" && method === "POST") {
     const body = await readJson(request);
     return createCastSession(request, env, body);
+  }
+
+  if (url.pathname === "/api/scores/batch" && method === "POST") {
+    if (!allowRequest(request, "scores-batch", 60)) {
+      return jsonResponse(429, { ok: false, error: "Too many scoreboard batches. Please wait a moment and try again." });
+    }
+
+    const body = await readJson(request);
+    if (!Array.isArray(body.requests) || body.requests.length < 1 || body.requests.length > 20) {
+      return jsonResponse(400, { ok: false, error: "A batch must contain between 1 and 20 scoreboard requests." });
+    }
+
+    const validLeagues = new Set(["NBA", "NFL", "CBB", "CFB", "MLB", "SOCCER", "UFC"]);
+    const requests = [];
+    for (const item of body.requests) {
+      const league = String(item && item.league || "").trim().toUpperCase();
+      const date = String(item && item.date || "").trim();
+      if (!validLeagues.has(league) || !/^\d{8}$/.test(date)) {
+        return jsonResponse(400, { ok: false, error: "Each scoreboard request requires a supported league and YYYYMMDD date." });
+      }
+      const competitionId = league === "SOCCER"
+        ? String(item && item.competitionId || "").trim().slice(0, 100)
+        : "";
+      requests.push({ league, date, competitionId });
+    }
+
+    const results = new Array(requests.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(6, requests.length) }, async () => {
+      while (cursor < requests.length) {
+        const index = cursor++;
+        const item = requests[index];
+        const args = [item.league, item.date, item.competitionId || undefined];
+        const ttl = apiCallTtl("scores:fetch-league", args);
+        const run = async () => {
+          try {
+            return jsonResponse(200, await apiCore.invoke("scores:fetch-league", args));
+          } catch (error) {
+            return jsonResponse(200, { ok: false, error: String(error && error.message || "Sports data request failed.") });
+          }
+        };
+        try {
+          const response = ttl
+            ? await cachedJson(
+                context,
+                request,
+                "api-call",
+                "scores:fetch-league:" + JSON.stringify(args),
+                ttl,
+                run
+              )
+            : await run();
+          results[index] = {
+            league: item.league,
+            date: item.date,
+            result: await response.json()
+          };
+        } catch (error) {
+          results[index] = {
+            league: item.league,
+            date: item.date,
+            result: { ok: false, error: String(error && error.message || "Scoreboard request failed.") }
+          };
+        }
+      }
+    });
+    await Promise.all(workers);
+    return jsonResponse(200, { ok: true, results });
   }
 
   if (url.pathname === "/api/call" && method === "POST") {
