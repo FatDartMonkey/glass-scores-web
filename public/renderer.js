@@ -4184,39 +4184,22 @@
   }
 
   let watchRequestId = 0;
-  /* GLASS_SCORES_RENDERER_QUALITY_ORDER_V3 */
+  /* GLASS_SCORES_RENDERER_QUALITY_ORDER_V4 */
   function streamQualityRank(stream) {
     const rankValues = (values) => {
       let rank = 0;
-
       for (const value of values) {
         const text = String(value == null ? '' : value).toLowerCase();
-
-        const dimensions = text.match(
-          /(\\d{3,4})\\s*[x×]\\s*(\\d{3,4})/i
-        );
-        if (dimensions) {
-          // Resolution is the vertical pixel count, not the wider dimension.
-          rank = Math.max(rank, Number(dimensions[2]));
-        }
-
-        const matches = text.match(
-          /\\b(2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\\b/g
-        ) || [];
-        for (const match of matches) {
-          rank = Math.max(rank, parseInt(match, 10));
-        }
-
-        if (/\\b(4k|uhd)\\b/i.test(text)) {
-          rank = Math.max(rank, 2160);
-        }
+        const dimensions = text.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+        if (dimensions) rank = Math.max(rank, Number(dimensions[2]));
+        const matches = text.match(/\b(2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\b/g) || [];
+        for (const match of matches) rank = Math.max(rank, parseInt(match, 10));
+        if (/\b(4k|uhd)\b/i.test(text)) rank = Math.max(rank, 2160);
       }
-
       return rank;
     };
 
-    // The resolver's normalized resolution is authoritative. Do not let a
-    // channel name such as "Sportsnet One 4K" override an explicit 720p feed.
+    // Trust the resolver's normalized resolution before names or channel branding.
     const declaredResolution = rankValues([stream && stream.resolution]);
     if (declaredResolution) return declaredResolution;
 
@@ -4227,40 +4210,23 @@
       stream && stream.height,
       stream && stream.videoHeight,
       stream && stream.width && (stream.height || stream.videoHeight)
-        ? `${stream.width}x${stream.height || stream.videoHeight}`
+        ? String(stream.width) + 'x' + String(stream.height || stream.videoHeight)
         : ''
     ]);
     if (structuredMetadata) return structuredMetadata;
 
-    // Names and descriptions are a fallback only when no resolution metadata
-    // is available. This prevents channel branding from inflating source rank.
-    return rankValues([
-      stream && stream.name,
-      stream && stream.title,
-      stream && stream.description
-    ]);
+    return rankValues([stream && stream.name, stream && stream.title, stream && stream.description]);
   }
 
   function sortStreamsByQualityInPlace(streamList) {
     if (!Array.isArray(streamList)) return streamList;
-
     const sorted = streamList
-      .map((stream, index) => ({
-        stream,
-        index,
-        rank: streamQualityRank(stream)
-      }))
-      .sort((a, b) =>
-        (b.rank - a.rank) || (a.index - b.index)
-      );
-
-    for (let i = 0; i < sorted.length; i++) {
-      streamList[i] = sorted[i].stream;
-    }
-
+      .map((stream, index) => ({ stream, index, rank: streamQualityRank(stream) }))
+      .sort((a, b) => (b.rank - a.rank) || (a.index - b.index));
+    for (let i = 0; i < sorted.length; i++) streamList[i] = sorted[i].stream;
     return streamList;
   }
-  /* END GLASS_SCORES_RENDERER_QUALITY_ORDER_V3 */
+  /* END GLASS_SCORES_RENDERER_QUALITY_ORDER_V4 */
   function setWatchSourceOptions(streams) {
     sortStreamsByQualityInPlace(streams);
     const select = els.watchSourceSelect;

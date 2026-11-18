@@ -634,34 +634,21 @@
   castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
 
-  /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V2 */
+  /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V3 */
   function streamQualityRank(stream) {
     const rankValues = (values) => {
       let rank = 0;
-
       for (const value of values) {
         const text = String(value == null ? '' : value).toLowerCase();
-        const dimensions = text.match(
-          /\\b\\d{3,4}\\s*[x×]\\s*(\\d{3,4})\\b/
-        );
+        const dimensions = text.match(/\b\d{3,4}\s*[x×]\s*(\d{3,4})\b/);
         if (dimensions) rank = Math.max(rank, Number(dimensions[1]));
-
-        const matches = text.match(
-          /\\b(?:2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\\b/g
-        ) || [];
-        for (const match of matches) {
-          rank = Math.max(rank, parseInt(match, 10));
-        }
-
-        if (/\\b(?:4k|uhd)\\b/.test(text)) {
-          rank = Math.max(rank, 2160);
-        }
+        const matches = text.match(/\b(?:2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\b/g) || [];
+        for (const match of matches) rank = Math.max(rank, parseInt(match, 10));
+        if (/\b(?:4k|uhd)\b/.test(text)) rank = Math.max(rank, 2160);
       }
-
       return rank;
     };
 
-    // Trust the resolved source resolution before channel branding or labels.
     const declaredResolution = rankValues([stream && stream.resolution]);
     if (declaredResolution) return declaredResolution;
 
@@ -672,32 +659,21 @@
       stream && stream.height,
       stream && stream.videoHeight,
       stream && stream.width && (stream.height || stream.videoHeight)
-        ? `${stream.width}x${stream.height || stream.videoHeight}`
+        ? String(stream.width) + 'x' + String(stream.height || stream.videoHeight)
         : ''
     ]);
     if (structuredMetadata) return structuredMetadata;
 
-    return rankValues([
-      stream && stream.name,
-      stream && stream.title,
-      stream && stream.description,
-      stream && stream.url
-    ]);
+    return rankValues([stream && stream.name, stream && stream.title, stream && stream.description, stream && stream.url]);
   }
 
   function sortStreamsByQuality(streamList) {
     return streamList
-      .map((stream, index) => ({
-        stream,
-        index,
-        quality: streamQualityRank(stream)
-      }))
-      .sort((a, b) =>
-        (b.quality - a.quality) || (a.index - b.index)
-      )
+      .map((stream, index) => ({ stream, index, quality: streamQualityRank(stream) }))
+      .sort((a, b) => (b.quality - a.quality) || (a.index - b.index))
       .map(entry => entry.stream);
   }
-  /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V2 */
+  /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V3 */
   function playSource(index, options = {}) {
     const source = streams[index];
     if (!source || !source.url) return;
