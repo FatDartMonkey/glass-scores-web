@@ -634,47 +634,55 @@
   castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
 
-  /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
-
+  /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V2 */
   function streamQualityRank(stream) {
-    const metadata = [
-      stream && stream.resolution,
+    const rankValues = (values) => {
+      let rank = 0;
+
+      for (const value of values) {
+        const text = String(value == null ? '' : value).toLowerCase();
+        const dimensions = text.match(
+          /\\b\\d{3,4}\\s*[x×]\\s*(\\d{3,4})\\b/
+        );
+        if (dimensions) rank = Math.max(rank, Number(dimensions[1]));
+
+        const matches = text.match(
+          /\\b(?:2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\\b/g
+        ) || [];
+        for (const match of matches) {
+          rank = Math.max(rank, parseInt(match, 10));
+        }
+
+        if (/\\b(?:4k|uhd)\\b/.test(text)) {
+          rank = Math.max(rank, 2160);
+        }
+      }
+
+      return rank;
+    };
+
+    // Trust the resolved source resolution before channel branding or labels.
+    const declaredResolution = rankValues([stream && stream.resolution]);
+    if (declaredResolution) return declaredResolution;
+
+    const structuredMetadata = rankValues([
       stream && stream.quality,
       stream && stream.videoQuality,
+      stream && stream.video_resolution,
       stream && stream.height,
       stream && stream.videoHeight,
+      stream && stream.width && (stream.height || stream.videoHeight)
+        ? `${stream.width}x${stream.height || stream.videoHeight}`
+        : ''
+    ]);
+    if (structuredMetadata) return structuredMetadata;
+
+    return rankValues([
       stream && stream.name,
       stream && stream.title,
       stream && stream.description,
       stream && stream.url
-    ].filter(value => value !== undefined && value !== null)
-     .join(' ')
-     .toLowerCase();
-
-    let rank = 0;
-
-    const dimensions = metadata.match(
-      /\b\d{3,4}\s*[x×]\s*(\d{3,4})\b/
-    );
-
-    if (dimensions) {
-      rank = Math.max(rank, Number(dimensions[1]));
-      rank = Math.max(rank, Number(dimensions[2]));
-    }
-
-    const matches = metadata.match(
-      /\b(?:2160|1440|1080|960|900|864|720|576|540|480|360|240)p?\b/g
-    ) || [];
-
-    for (const match of matches) {
-      rank = Math.max(rank, parseInt(match, 10));
-    }
-
-    if (/\b(?:4k|uhd)\b/.test(metadata)) {
-      rank = Math.max(rank, 2160);
-    }
-
-    return rank;
+    ]);
   }
 
   function sortStreamsByQuality(streamList) {
@@ -689,8 +697,7 @@
       )
       .map(entry => entry.stream);
   }
-
-  /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY */
+  /* END GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V2 */
   function playSource(index, options = {}) {
     const source = streams[index];
     if (!source || !source.url) return;
