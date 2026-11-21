@@ -706,34 +706,12 @@
     }
 
 
-    /* Avoid a delayed mobile reveal: keep mobile header and playback controls
-       visible immediately, without max-height/opacity transitions. */
+    /* Mobile layout keeps the same inactivity-based chrome auto-hide behavior. */
     html.mobile-player-layout .player-header {
-      max-height: none !important;
-      min-height: 0 !important;
-      opacity: 1 !important;
-      transform: none !important;
-      visibility: visible !important;
-      transition: none !important;
+      transition: max-height .22s ease, min-height .22s ease, padding .22s ease, opacity .18s ease, transform .22s ease, border-width .22s ease;
     }
-    html.mobile-player-layout body.player-chrome-hidden .player-header {
-      max-height: none !important;
-      min-height: 0 !important;
-      padding-top: max(8px,env(safe-area-inset-top)) !important;
-      padding-bottom: 8px !important;
-      border-bottom-width: 1px !important;
-      opacity: 1 !important;
-      transform: none !important;
-      visibility: visible !important;
-      pointer-events: auto !important;
-    }
-    html.mobile-player-layout .video-controls-bar,
-    html.mobile-player-layout .video-stage.controls-hidden .video-controls-bar {
-      opacity: 1 !important;
-      transform: none !important;
-      visibility: visible !important;
-      pointer-events: auto !important;
-      transition: none !important;
+    html.mobile-player-layout .video-controls-bar {
+      transition: opacity .22s ease, transform .22s ease;
     }
 
 </style>
@@ -784,6 +762,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=quality-sort-metadata-20261117-1"></script>
+  <script src="/stream-player.js?v=mobile-controls-autohide-20261120-1"></script>
 </body>
 </html>

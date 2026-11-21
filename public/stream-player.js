@@ -1063,20 +1063,10 @@
   }
 
   function hidePlayerControls(force = false) {
-    // Mobile playback controls stay pinned; avoid waiting for a touch/pointer
-    // event to bring the correct layout back after the page opens.
-    if (mobilePlayerLayout) {
-      if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
-      controlsHideTimer = null;
-      videoStage?.classList.remove('controls-hidden');
-      videoStage?.classList.add('controls-visible');
-      document.body.classList.remove('player-chrome-hidden');
-      if (playerHeader) playerHeader.style.maxHeight = 'none';
-      return;
-    }
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
     if (!force && (video.paused || video.ended)) return;
+
     videoStage?.classList.add('controls-hidden');
     videoStage?.classList.remove('controls-visible');
     if (playerHeader) {
@@ -1086,24 +1076,17 @@
   }
 
   function showPlayerControls() {
-    if (mobilePlayerLayout) {
-      if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
-      controlsHideTimer = null;
-      videoStage?.classList.remove('controls-hidden');
-      videoStage?.classList.add('controls-visible');
-      document.body.classList.remove('player-chrome-hidden');
-      if (playerHeader) playerHeader.style.maxHeight = 'none';
-      return;
-    }
     videoStage?.classList.remove('controls-hidden');
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
       document.body.classList.remove('player-chrome-hidden');
       playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
     }
+
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
     if (video.paused || video.ended) return;
+    // Mobile and desktop both auto-hide after inactivity while video is playing.
     controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 2200);
   }
 
@@ -1114,7 +1097,7 @@
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
       document.body.classList.remove('player-chrome-hidden');
-      playerHeader.style.maxHeight = mobilePlayerLayout ? 'none' : (playerHeader.scrollHeight + 'px');
+      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
     }
   }
 
