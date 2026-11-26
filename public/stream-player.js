@@ -1075,6 +1075,14 @@
     }
   }
 
+  function scheduleControlsHide() {
+    if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+    if (video.paused || video.ended) return;
+    // Start the inactivity countdown from the most recent user interaction.
+    controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 2200);
+  }
+
   function showPlayerControls() {
     videoStage?.classList.remove('controls-hidden');
     videoStage?.classList.add('controls-visible');
@@ -1082,12 +1090,7 @@
       document.body.classList.remove('player-chrome-hidden');
       playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
     }
-
-    if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
-    controlsHideTimer = null;
-    if (video.paused || video.ended) return;
-    // Mobile and desktop both auto-hide after inactivity while video is playing.
-    controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 2200);
+    scheduleControlsHide();
   }
 
   function keepPlayerControlsVisible() {
@@ -1102,9 +1105,19 @@
   }
 
   if (videoStage) {
-    ['pointermove', 'pointerdown', 'touchstart', 'mousemove'].forEach((eventName) => {
-      document.addEventListener(eventName, showPlayerControls, { passive: true });
-    });
+    const isTouchLayout = mobilePlayerLayout || window.matchMedia('(pointer: coarse)').matches;
+    // Touchscreens can emit compatibility pointer/mouse movement events while a
+    // finger is down. Only real mouse/pen movement should continually reset the
+    // timer; a tap reveals controls and touchend restarts the inactivity timer.
+    document.addEventListener('pointermove', (event) => {
+      if (!isTouchLayout || event.pointerType !== 'touch') showPlayerControls();
+    }, { passive: true });
+    document.addEventListener('pointerdown', showPlayerControls, { passive: true });
+    document.addEventListener('touchstart', showPlayerControls, { passive: true });
+    document.addEventListener('touchend', () => {
+      if (isTouchLayout) scheduleControlsHide();
+    }, { passive: true });
+    if (!isTouchLayout) document.addEventListener('mousemove', showPlayerControls, { passive: true });
     videoStage.addEventListener('pointerleave', () => hidePlayerControls(true));
     playerHeader?.addEventListener('pointerleave', () => hidePlayerControls(true));
     window.addEventListener('blur', () => hidePlayerControls(true));
