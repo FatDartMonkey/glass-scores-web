@@ -32,12 +32,23 @@
         if (status) status.textContent = 'The stream session expired. Return to Glass Scores and try again.';
       }
     },
-    toggleFullscreen(value) {
-      const shouldEnter = value === undefined ? !document.fullscreenElement : !!value;
-      const action = shouldEnter
-        ? (document.fullscreenElement ? Promise.resolve() : document.documentElement.requestFullscreen())
-        : (document.fullscreenElement ? document.exitFullscreen() : Promise.resolve());
-      return Promise.resolve(action).then(() => !!document.fullscreenElement);
+    async toggleFullscreen(value) {
+      const nativeActive = !!document.fullscreenElement;
+      const fallbackActive = document.body.classList.contains('fullscreen') && !nativeActive;
+      const shouldEnter = value === undefined ? !(nativeActive || fallbackActive) : !!value;
+      try {
+        if (shouldEnter && !nativeActive && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        } else if (!shouldEnter && nativeActive && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch (err) {
+        // Native fullscreen can be unavailable in embedded/mobile browsers.
+      }
+      const active = shouldEnter ? ( !!document.fullscreenElement || true ) : false;
+      document.body.classList.toggle('fullscreen', active);
+      document.documentElement.classList.toggle('stream-fullscreen', active);
+      return active;
     },
     onFullscreenChange(callback) {
       if (typeof callback !== 'function') return;
