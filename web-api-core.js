@@ -150,6 +150,7 @@ function getLeagueConfig(league, competitionId) {
     summary: base + '/summary',
     teams: base + '/teams',
     standings: 'https://site.api.espn.com/apis/v2/sports/soccer/' + id + '/standings',
+    athleteOverview: 'https://site.web.api.espn.com/apis/common/v3/sports/soccer/' + id + '/athletes',
     coreStats: 'https://sports.core.api.espn.com/v2/sports/soccer/leagues/' + id + '/athletes'
   };
 }
