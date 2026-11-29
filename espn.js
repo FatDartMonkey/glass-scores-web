@@ -1091,16 +1091,30 @@ function extractRosterAthlete(p) {
   };
 }
 
-// ESPN's athlete overview endpoint is available before a game starts and exposes
-// the player's current-season statistics. Keep the source labels alongside values
-// so the renderer can map columns without assuming every season has identical data.
-function normalizeRosterSeasonStats(overviewJson) {
+// Normalize a player's current-season roster stats from the athlete overview endpoint.
+// The stats and Core API fallbacks mirror the data sources used by the full player profile.
+function normalizeRosterSeasonStats(overviewJson, statsJson, coreStatsJson) {
+  const hasValues = (values) => Array.isArray(values) && values.some((value) =>
+    value !== null && value !== undefined && String(value).trim() !== '' && String(value).trim() !== '—'
+  );
+  const toDisplayValue = (value) => {
+    if (value === null || value === undefined || value === '') return '—';
+    if (typeof value === 'object') return String(value.displayValue ?? value.perGameDisplayValue ?? value.value ?? '—');
+    return String(value);
+  };
+  const makeResult = (seasonLabel, labels, values) => {
+    if (!Array.isArray(labels) || !labels.length || !hasValues(values)) return null;
+    return {
+      seasonLabel: String(seasonLabel || 'Current Season'),
+      labels: labels.map((label) => String(label)),
+      values: values.slice(0, labels.length).map(toDisplayValue)
+    };
+  };
+
   const block = (overviewJson && overviewJson.statistics) ||
     (overviewJson && overviewJson.athlete && overviewJson.athlete.statistics) || {};
   const labels = Array.isArray(block.labels) ? block.labels : (Array.isArray(block.names) ? block.names : []);
   const splits = Array.isArray(block.splits) ? block.splits : [];
-  if (!labels.length || !splits.length) return null;
-
   const candidates = splits
     .filter((split) => split && Array.isArray(split.stats) && split.stats.length)
     .map((split, index) => {
@@ -1118,17 +1132,65 @@ function normalizeRosterSeasonStats(overviewJson) {
     .sort((a, b) => b.score - a.score || a.index - b.index);
 
   const chosen = candidates[0];
-  if (!chosen) return null;
-  const values = chosen.split.stats.slice(0, labels.length).map((value) => {
-    if (value === null || value === undefined || value === '') return '—';
-    if (typeof value === 'object') return String(value.displayValue || value.value || '—');
-    return String(value);
-  });
+  if (chosen) {
+    const result = makeResult(chosen.label, labels, chosen.split.stats);
+    if (result) return result;
+  }
 
+  const directValues = Array.isArray(block.displayValues) && block.displayValues.length
+    ? block.displayValues
+    : (Array.isArray(block.values) ? block.values : []);
+  const directResult = makeResult(
+    overviewJson && overviewJson.season && (overviewJson.season.displayName || overviewJson.season.year),
+    labels,
+    directValues
+  );
+  if (directResult) return directResult;
+
+  // ESPN sometimes publishes the roster but omits the overview split. The full
+  // player profile already handles /stats and Core API response variants, so
+  // reuse its normalizer rather than silently rendering an all-dash roster.
+  const profile = normalizePlayerOverview(
+    overviewJson || {},
+    statsJson || {},
+    coreStatsJson || {},
+    {},
+    {},
+    {}
+  );
+
+  const profileSplit = Array.isArray(profile.seasonSplits)
+    ? profile.seasonSplits.find((split) => split && hasValues(split.stats))
+    : null;
+  if (profileSplit && Array.isArray(profile.labels) && profile.labels.length) {
+    const result = makeResult(profileSplit.label, profile.labels, profileSplit.stats);
+    if (result) return result;
+  }
+
+  // Some /stats and Core API responses are grouped into separate tables.
+  // Merge the newest available row from each group so team roster columns can
+  // resolve points, rebounds, assists, passing, batting, and other stat labels.
+  const merged = new Map();
+  let seasonLabel = '';
+  for (const table of (Array.isArray(profile.careerTables) ? profile.careerTables : [])) {
+    if (!table || !Array.isArray(table.labels) || !Array.isArray(table.rows)) continue;
+    const row = table.rows.find((candidate) => candidate && hasValues(candidate.stats));
+    if (!row) continue;
+    if (!seasonLabel) seasonLabel = row.season || table.draftSeason || 'Current Season';
+    table.labels.forEach((label, index) => {
+      const key = String(label || '').toUpperCase().replace(/[^A-Z0-9%]/g, '');
+      if (!key || merged.has(key) || !Array.isArray(row.stats) || index >= row.stats.length) return;
+      const value = toDisplayValue(row.stats[index]);
+      if (value !== '—') merged.set(key, { label: String(label), value });
+    });
+  }
+
+  if (!merged.size) return null;
+  const entries = [...merged.values()];
   return {
-    seasonLabel: chosen.label,
-    labels: labels.map((label) => String(label)),
-    values
+    seasonLabel: String(seasonLabel || 'Current Season'),
+    labels: entries.map((entry) => entry.label),
+    values: entries.map((entry) => entry.value)
   };
 }
 
