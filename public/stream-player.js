@@ -1162,12 +1162,20 @@
   ['play', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange', 'ended'].forEach((eventName) => {
     video.addEventListener(eventName, updatePlayerControls);
   });
-  if (fullscreenButton) fullscreenButton.addEventListener('click', () => {
-    window.streamPlayer.toggleFullscreen().then((active) => {
+  if (fullscreenButton) fullscreenButton.addEventListener('click', async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      const active = await window.streamPlayer.toggleFullscreen();
       setFullscreen(active);
       fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
       fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
-    }).catch((error) => showStatus('Fullscreen is unavailable: ' + (error.message || error)));
+      showPlayerControls();
+    } catch (error) {
+      // The fallback is CSS viewport fullscreen when native fullscreen is denied.
+      setFullscreen(true);
+      showPlayerControls();
+    }
   });
   document.addEventListener('fullscreenchange', () => {
     const active = !!document.fullscreenElement;
