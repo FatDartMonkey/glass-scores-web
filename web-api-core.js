@@ -165,6 +165,7 @@ const TEAM_DIRECTORY_TTL_MS = 20 * 60 * 1000;
 const TEAM_SCHEDULE_TTL_MS = 5 * 60 * 1000;
 const ROSTER_SEASON_STATS_TTL_MS = 30 * 60 * 1000;
 const rosterSeasonStatsCache = new Map();
+const rosterSeasonStatsInFlight = new Map();
 
 const DEFAULT_SETTINGS = {
   pinned: false,
@@ -1073,19 +1074,61 @@ async function loadRosterSeasonStats(league, athleteId, competitionId) {
   const cached = getCacheEntry(rosterSeasonStatsCache, key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  let value = null;
-  try {
-    const json = await fetchJson(`${ep.athleteOverview}/${encodeURIComponent(athleteId)}/overview`);
-    value = normalizeRosterSeasonStats(json);
-  } catch (_) {
-    // Individual missing player stats should never prevent the team roster loading.
-    value = null;
-  }
-  const ttl = value && Array.isArray(value.values) && value.values.length
-    ? ROSTER_SEASON_STATS_TTL_MS
-    : 2 * 60 * 1000; // Retry unavailable/new-season stats sooner.
-  setCacheEntry(rosterSeasonStatsCache, key, { value, expiresAt: Date.now() + ttl }, 8000);
-  return value;
+  // Team pages can be opened from multiple search results or favorite cards.
+  // Share one in-flight lookup per athlete to avoid duplicate ESPN requests.
+  const pending = rosterSeasonStatsInFlight.get(key);
+  if (pending) return pending;
+
+  const task = (async () => {
+    let overviewJson = null;
+    let statsJson = null;
+    let coreStatsJson = null;
+    let value = null;
+
+    const hasUsableStats = (result) => !!(
+      result &&
+      Array.isArray(result.labels) &&
+      Array.isArray(result.values) &&
+      result.values.some((item) => item !== null && item !== undefined &&
+        String(item).trim() !== '' && String(item).trim() !== '—')
+    );
+
+    try {
+      overviewJson = await fetchJson(`${ep.athleteOverview}/${encodeURIComponent(athleteId)}/overview`);
+      value = normalizeRosterSeasonStats(overviewJson);
+    } catch (_) {
+      // Continue to the stats endpoint; some ESPN athletes do not expose /overview.
+    }
+
+    if (!hasUsableStats(value)) {
+      try {
+        statsJson = await fetchJson(`${ep.athleteOverview}/${encodeURIComponent(athleteId)}/stats`);
+      } catch (_) {
+        // The Core API below is the last fallback.
+      }
+      value = normalizeRosterSeasonStats(overviewJson, statsJson);
+    }
+
+    if (!hasUsableStats(value) && ep.coreStats) {
+      try {
+        coreStatsJson = await fetchJson(`${ep.coreStats}/${encodeURIComponent(athleteId)}/statistics`);
+      } catch (_) {
+        // Individual players can legitimately have no published season stats.
+      }
+      value = normalizeRosterSeasonStats(overviewJson, statsJson, coreStatsJson);
+    }
+
+    const ttl = hasUsableStats(value)
+      ? ROSTER_SEASON_STATS_TTL_MS
+      : 2 * 60 * 1000; // Retry unavailable/new-season stats sooner.
+    setCacheEntry(rosterSeasonStatsCache, key, { value, expiresAt: Date.now() + ttl }, 8000);
+    return value;
+  })().finally(() => {
+    rosterSeasonStatsInFlight.delete(key);
+  });
+
+  rosterSeasonStatsInFlight.set(key, task);
+  return task;
 }
 
 async function enrichBasketballRosterWithSeasonStats(league, roster) {
