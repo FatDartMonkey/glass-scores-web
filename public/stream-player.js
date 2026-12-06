@@ -476,37 +476,33 @@
     }
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
   }
-  if (castButton) {
-    castButton.addEventListener('click', async () => {
-      if (!castContext || !window.cast || !window.cast.framework) {
-        showStatus('Google Cast is unavailable in this browser. Open Glass Scores in Chrome on the same Wi-Fi network as your Chromecast, then reload the player.');
-        return;
-      }
-      try {
-        // requestSession must run directly from this user gesture on mobile browsers.
-        await castContext.requestSession();
-      } catch (error) {
-        console.debug('[stream-player] Cast session was dismissed or could not start:', error);
-        const code = error && (error.code || error.description || error.message);
-        if (code) showStatus('Could not start Chromecast: ' + String(code));
-      }
-    });
+  async function openCastPicker() {
+    // Retry initialization at the moment of the tap. This also covers browsers
+    // where the Cast SDK callback fires before this player script attaches its
+    // availability listener.
+    initializeCast();
+    if (!window.cast || !window.cast.framework || !castContext) {
+      showStatus('Chromecast is not available in this browser session. Open this page in Chrome (not an in-app browser), connect the tablet and TV to the same Wi-Fi, then reload.');
+      console.warn('[stream-player] Cast unavailable at tap.', {
+        castApi: !!window.cast,
+        framework: !!(window.cast && window.cast.framework),
+        sdkCallback: !!window.__scoresCastAvailable,
+        userAgent: navigator.userAgent
+      });
+      return;
+    }
+    try {
+      // Keep requestSession in the direct tap call chain for Android gesture rules.
+      await castContext.requestSession();
+    } catch (error) {
+      console.debug('[stream-player] Cast session was dismissed or could not start:', error);
+      const code = error && (error.code || error.description || error.message);
+      if (code) showStatus('Chromecast could not open: ' + String(code) + '. Check that the TV is powered on and both devices are on the same Wi-Fi.');
+    }
   }
+  if (castButton) castButton.addEventListener('click', openCastPicker);
   const castButtonOverlay = document.getElementById('castButtonOverlay');
-  if (castButtonOverlay) {
-    castButtonOverlay.addEventListener('click', async () => {
-      if (!castContext) {
-        showStatus('Google Cast is not available in this browser session. Make sure Google Play services and the Cast SDK are available, then reload the player.');
-        return;
-      }
-      try {
-        await castContext.requestSession();
-      } catch (error) {
-        // The Cast device picker can be dismissed normally; do not show a player error.
-        console.debug('[stream-player] Cast picker dismissed or unavailable:', error);
-      }
-    });
-  }
+  if (castButtonOverlay) castButtonOverlay.addEventListener('click', openCastPicker);
 
   function initializeCast() {
     if (!window.cast || !window.cast.framework || castContext) return;
