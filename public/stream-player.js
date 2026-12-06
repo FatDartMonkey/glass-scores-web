@@ -128,6 +128,26 @@
   const SOURCE_STALL_TIMEOUT_MS = 32000;
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
+  const castButton = document.getElementById('castButton');
+  // Keep Android's visual viewport height in sync with browser chrome,
+  // orientation changes, and fullscreen transitions.
+  function updateVisiblePlayerHeight() {
+    const viewportHeight = window.visualViewport && Number(window.visualViewport.height) > 0
+      ? window.visualViewport.height
+      : window.innerHeight;
+    if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
+      document.documentElement.style.setProperty('--gs-visible-height', Math.round(viewportHeight) + 'px');
+    }
+  }
+  updateVisiblePlayerHeight();
+  window.addEventListener('resize', updateVisiblePlayerHeight, { passive: true });
+  window.addEventListener('orientationchange', () => window.setTimeout(updateVisiblePlayerHeight, 80), { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateVisiblePlayerHeight, { passive: true });
+    window.visualViewport.addEventListener('scroll', updateVisiblePlayerHeight, { passive: true });
+  }
+  document.addEventListener('fullscreenchange', updateVisiblePlayerHeight);
+
   function showStatus(message) {
     status.textContent = message;
     status.hidden = false;
@@ -449,7 +469,28 @@
   function updateCastControls() {
     const connected = !!(castContext && castContext.getCurrentSession());
     remotePlayPause.hidden = !connected; castStop.hidden = !connected;
+    if (castButton) {
+      castButton.textContent = connected ? 'Casting' : 'Cast to TV';
+      castButton.setAttribute('aria-label', connected ? 'Casting to TV' : 'Cast to Chromecast');
+      castButton.setAttribute('aria-pressed', connected ? 'true' : 'false');
+    }
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
+  }
+  if (castButton) {
+    castButton.addEventListener('click', async () => {
+      if (!castContext || !window.cast || !window.cast.framework) {
+        showStatus('Google Cast is unavailable in this browser. Open Glass Scores in Chrome on the same Wi-Fi network as your Chromecast, then reload the player.');
+        return;
+      }
+      try {
+        // requestSession must run directly from this user gesture on mobile browsers.
+        await castContext.requestSession();
+      } catch (error) {
+        console.debug('[stream-player] Cast session was dismissed or could not start:', error);
+        const code = error && (error.code || error.description || error.message);
+        if (code) showStatus('Could not start Chromecast: ' + String(code));
+      }
+    });
   }
   const castButtonOverlay = document.getElementById('castButtonOverlay');
   if (castButtonOverlay) {
