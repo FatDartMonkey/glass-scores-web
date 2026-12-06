@@ -821,7 +821,7 @@
       <select id="sourceSelect" aria-label="Stream source" disabled>
         <option>Loading sources…</option>
       </select>
-      <button id="castButton" type="button" class="cast-action" aria-label="Cast to Chromecast" title="Cast to Chromecast">Cast to TV</button>
+      <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
       <button id="remotePlayPause" type="button" hidden>Pause TV</button>
       <button id="castStop" type="button" hidden>Disconnect</button>
       <button id="openMultiViewBtn" type="button" title="Open MultiView alongside this stream">▦ MultiView</button>
@@ -853,11 +853,11 @@
     <iframe id="playerMultiViewFrame" title="Scores and Streams MultiView" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
   </section>
   <script src="/analytics.js?v=ga4-activity-20261106-1"></script>
-  <script src="/cast-bootstrap.js?v=web-player-tablet-cast-20261206-2"></script>
+  <script src="/cast-bootstrap.js?v=cast-native-launcher-20261206-3"></script>
   <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/stream-player.js?v=web-player-tablet-cast-20261206-2"></script>
+  <script src="/stream-player.js?v=cast-native-launcher-20261206-3"></script>
 </body>
 </html>
