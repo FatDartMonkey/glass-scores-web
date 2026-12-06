@@ -477,25 +477,74 @@
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
   }
   async function openCastPicker() {
+    // Chrome on Android exposes the browser-native Remote Playback picker.
+    // The Google Cast Web Sender SDK is not a dependable entry point on mobile
+    // browsers, even when the page can load its script. Call prompt() directly
+    // from this tap so the browser's user-activation requirement is preserved.
+    const remotePlayback = video && video.remote;
+    const nativeRemotePickerAvailable = !!(
+      /Android/i.test(navigator.userAgent || '') &&
+      remotePlayback &&
+      typeof remotePlayback.prompt === 'function'
+    );
+
+    if (nativeRemotePickerAvailable) {
+      try {
+        await remotePlayback.prompt();
+        return;
+      } catch (error) {
+        // Dismissing the system picker is not a playback error.
+        if (error && error.name === 'AbortError') return;
+        console.warn('[stream-player] Native Android remote playback picker failed:', error);
+        // Continue to the Cast SDK below if this browser provides it.
+      }
+    }
+
     // Retry initialization at the moment of the tap. This also covers browsers
     // where the Cast SDK callback fires before this player script attaches its
     // availability listener.
     initializeCast();
     if (!window.cast || !window.cast.framework || !castContext) {
-      showStatus('Chromecast is not available in this browser session. Open this page in Chrome (not an in-app browser), connect the tablet and TV to the same Wi-Fi, then reload.');
+      // Remote Playback is also the standards-based fallback for browsers
+      // that expose it without Google's Web Sender framework.
+      if (remotePlayback && typeof remotePlayback.prompt === 'function') {
+        try {
+          await remotePlayback.prompt();
+          return;
+        } catch (error) {
+          if (error && error.name === 'AbortError') return;
+          console.warn('[stream-player] Remote Playback fallback failed:', error);
+          showStatus('The browser could not open its device picker: ' +
+            String(error && (error.message || error.name) || 'unsupported playback source') + '.');
+          return;
+        }
+      }
+      showStatus('Chromecast is unavailable in this browser. Open Glass Scores in Chrome on Android, connect the tablet and TV to the same Wi-Fi, then try again.');
       console.warn('[stream-player] Cast unavailable at tap.', {
         castApi: !!window.cast,
         framework: !!(window.cast && window.cast.framework),
         sdkCallback: !!window.__scoresCastAvailable,
+        remotePlayback: !!remotePlayback,
         userAgent: navigator.userAgent
       });
       return;
     }
     try {
-      // Keep requestSession in the direct tap call chain for Android gesture rules.
+      // Keep requestSession in the direct tap call chain for browser gesture rules.
       await castContext.requestSession();
     } catch (error) {
       console.debug('[stream-player] Cast session was dismissed or could not start:', error);
+      // Some mobile Chromium browsers load the Cast SDK but cannot start a
+      // Web Sender session. Give their native media router a chance instead.
+      if (remotePlayback && typeof remotePlayback.prompt === 'function') {
+        try {
+          await remotePlayback.prompt();
+          return;
+        } catch (remoteError) {
+          if (remoteError && remoteError.name === 'AbortError') return;
+          console.warn('[stream-player] Native remote playback fallback failed:', remoteError);
+        }
+      }
       const code = error && (error.code || error.description || error.message);
       if (code) showStatus('Chromecast could not open: ' + String(code) + '. Check that the TV is powered on and both devices are on the same Wi-Fi.');
     }
