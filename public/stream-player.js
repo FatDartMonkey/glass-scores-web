@@ -500,7 +500,6 @@
       if (code) showStatus('Chromecast could not open: ' + String(code) + '. Check that the TV is powered on and both devices are on the same Wi-Fi.');
     }
   }
-  if (castButton) castButton.addEventListener('click', openCastPicker);
   const castButtonOverlay = document.getElementById('castButtonOverlay');
   if (castButtonOverlay) castButtonOverlay.addEventListener('click', openCastPicker);
 
