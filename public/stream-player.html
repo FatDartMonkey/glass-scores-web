@@ -726,6 +726,89 @@
       pointer-events: auto !important;
     }
 
+
+    /* Tablet viewport correction: use the visible browser viewport, not the
+       layout viewport, which can be larger than the usable screen on Android. */
+    :root { --gs-visible-height: 100dvh; }
+    html.mobile-player-layout, html.mobile-player-layout body {
+      width: 100% !important;
+      max-width: 100% !important;
+      height: var(--gs-visible-height, 100dvh) !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      overflow: hidden !important;
+    }
+    html.mobile-player-layout body {
+      position: relative !important;
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+    html.mobile-player-layout .video-stage {
+      position: relative !important;
+      flex: 1 1 0 !important;
+      width: 100% !important;
+      height: auto !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow: hidden !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+    html.mobile-player-layout .video-stage > video {
+      display: block !important;
+      flex: 0 0 auto !important;
+      width: 100% !important;
+      height: 100% !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      object-fit: contain !important;
+      object-position: center center !important;
+    }
+    html.mobile-player-layout body.fullscreen,
+    html.mobile-player-layout:fullscreen body {
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: var(--gs-visible-height, 100dvh) !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      background: #000 !important;
+    }
+    html.mobile-player-layout body.fullscreen .video-stage,
+    html.mobile-player-layout:fullscreen .video-stage {
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: var(--gs-visible-height, 100dvh) !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      flex: none !important;
+      overflow: hidden !important;
+    }
+    html.mobile-player-layout body.fullscreen .video-stage > video,
+    html.mobile-player-layout:fullscreen .video-stage > video {
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      object-fit: contain !important;
+    }
+    html.mobile-player-layout .controls > #castButton {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      min-width: 0 !important;
+      min-height: 38px !important;
+      width: auto !important;
+      padding: 0 10px !important;
+      white-space: nowrap !important;
+    }
 </style>
 </head>
 <body>
@@ -738,7 +821,7 @@
       <select id="sourceSelect" aria-label="Stream source" disabled>
         <option>Loading sources…</option>
       </select>
-      <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+      <button id="castButton" type="button" class="cast-action" aria-label="Cast to Chromecast" title="Cast to Chromecast">Cast to TV</button>
       <button id="remotePlayPause" type="button" hidden>Pause TV</button>
       <button id="castStop" type="button" hidden>Disconnect</button>
       <button id="openMultiViewBtn" type="button" title="Open MultiView alongside this stream">▦ MultiView</button>
@@ -770,7 +853,7 @@
     <iframe id="playerMultiViewFrame" title="Scores and Streams MultiView" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
   </section>
   <script src="/analytics.js?v=ga4-activity-20261106-1"></script>
-  <script src="/cast-bootstrap.js?v=chromecast-launcher-20261205-1"></script>
+  <script src="/cast-bootstrap.js?v=web-player-tablet-cast-20261206-2"></script>
   <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
