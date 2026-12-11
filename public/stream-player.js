@@ -161,8 +161,21 @@
   function clearBufferStatus() {
     window.clearTimeout(bufferStatusTimer);
     bufferStatusTimer = null;
-    if (/^(Buffering live stream|The stream connection paused)/i.test(status.textContent || '')) {
+
+    // HLS fatal-error recovery notices can outlive the actual interruption:
+    // a live feed may resume from its buffer without firing another "playing"
+    // event. Clear those notices as soon as the media clock/buffer recovers.
+    const message = String(status.textContent || '');
+    if (/^(Buffering live stream|The stream connection paused|The stream stalled\. Reconnecting video segments|A stream segment is delayed|Playlist loaded\. Waiting for video segments|Waiting for the first video segments)/i.test(message)) {
       hideStatus();
+    }
+
+    if (playbackStarted && !video.paused && !video.ended &&
+        video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+      window.clearTimeout(playbackRetryTimer);
+      window.clearTimeout(playbackStallTimer);
+      playbackRetryTimer = null;
+      playbackStallTimer = null;
     }
   }
 
