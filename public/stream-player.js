@@ -120,6 +120,7 @@
   let playbackRetryTimer = null;
   let playbackStableTimer = null;
   let playbackSourceTimer = null;
+  let bufferStatusTimer = null;
   let sourceAdvanceTimer = null;
   let activeSourceIndex = -1;
   const attemptedSourceIndexes = new Set();
@@ -157,13 +158,33 @@
     status.hidden = true;
   }
 
+  function clearBufferStatus() {
+    window.clearTimeout(bufferStatusTimer);
+    bufferStatusTimer = null;
+    if (/^(Buffering live stream|The stream connection paused)/i.test(status.textContent || '')) {
+      hideStatus();
+    }
+  }
+
+  function scheduleBufferStatus(message) {
+    window.clearTimeout(bufferStatusTimer);
+    bufferStatusTimer = window.setTimeout(() => {
+      bufferStatusTimer = null;
+      if (!video.paused && !video.ended && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+        showStatus(message);
+      }
+    }, 1400);
+  }
+
   function clearPlaybackHealthTimers() {
     window.clearTimeout(playbackStartupTimer);
     window.clearTimeout(playbackStallTimer);
     window.clearTimeout(playbackRetryTimer);
     window.clearTimeout(playbackStableTimer);
     window.clearTimeout(playbackSourceTimer);
+    window.clearTimeout(bufferStatusTimer);
     window.clearTimeout(sourceAdvanceTimer);
+    bufferStatusTimer = null;
     playbackStartupTimer = null;
     playbackStallTimer = null;
     playbackRetryTimer = null;
@@ -319,6 +340,7 @@
   }
 
   function markPlaybackStarted() {
+    clearBufferStatus();
     playbackStarted = true;
     window.clearTimeout(playbackSourceTimer);
     playbackSourceTimer = null;
@@ -1244,9 +1266,17 @@
   });
 
   video.addEventListener('playing', markPlaybackStarted);
+  video.addEventListener('canplay', clearBufferStatus);
+  video.addEventListener('timeupdate', () => {
+    // A number of live feeds briefly emit "stalled" while buffered video keeps
+    // playing. Clear only buffering notices once the media clock advances.
+    if (!video.paused && !video.ended && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+      clearBufferStatus();
+    }
+  });
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
-    showStatus(playbackStarted
+    scheduleBufferStatus(playbackStarted
       ? 'Buffering live stream… Holding this source while it recovers.'
       : 'Waiting for the first video segments… Buffering before trying another source.');
     const generation = playbackGeneration;
@@ -1257,7 +1287,9 @@
   });
   video.addEventListener('stalled', () => {
     if (video.paused || video.ended) return;
-    showStatus('The stream connection paused. Holding the screen while the feed recovers…');
+    // "stalled" reports a delayed network read, not necessarily a frozen picture.
+    // Wait for the readyState check before displaying a warning.
+    scheduleBufferStatus('The stream connection paused. Holding the screen while the feed recovers…');
     const generation = playbackGeneration;
     if (playbackStarted) armSourceStallWatchdog(activeSourceIndex, generation, SOURCE_STALL_TIMEOUT_MS);
     if (hls) armPlaybackStallWatchdog(hls, 10000);
