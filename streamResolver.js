@@ -367,6 +367,16 @@ function payloadHasRateLimitMessage(payload) {
   });
 }
 
+function providerRequestStage(rawUrl) {
+  try {
+    const pathname = new URL(rawUrl).pathname.toLowerCase();
+    if (/\/manifest\.json$/.test(pathname)) return 'manifest';
+    if (/\/catalog\//.test(pathname)) return 'catalog';
+    if (/\/stream\//.test(pathname)) return 'stream';
+  } catch (_) {}
+  return 'provider';
+}
+
 async function fetchJson(url, fetchImpl) {
   const fetcher = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
   if (typeof fetcher !== 'function') throw new Error('This Electron/Node runtime does not provide fetch().');
@@ -425,9 +435,12 @@ async function fetchJson(url, fetchImpl) {
         throw error;
       }
       if (!response || !response.ok) {
-        const status = response && response.status ? ` (HTTP ${response.status})` : '';
-        const error = new Error(`Sports Streams request failed${status}.`);
-        error.status = response && response.status || 0;
+        const statusCode = response && response.status ? response.status : 0;
+        const stage = providerRequestStage(url);
+        const status = statusCode ? ` (HTTP ${statusCode})` : '';
+        const error = new Error(`Sports Streams ${stage} request failed${status}.`);
+        error.status = statusCode;
+        error.stage = stage;
         recordProviderFailure(error);
         throw error;
       }
