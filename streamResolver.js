@@ -1358,6 +1358,68 @@ function hlsSourcesFrom(streamPayload, options = {}) {
   return accepted;
 }
 
+function normalizeAddonCatalogItems(catalogInput, skip, payload) {
+  const catalog = catalogInput && typeof catalogInput === 'object' ? catalogInput : {};
+  const id = String(catalog.id || '').trim();
+  const type = String(catalog.type || 'sport').trim();
+  if (!id || !/^[a-z0-9_-]{1,32}$/i.test(type)) {
+    return { ok: false, reason: 'INVALID_CATALOG', message: 'Invalid catalog selection.' };
+  }
+  const offset = Math.max(0, Math.min(500, Math.floor(Number(skip) || 0)));
+  const metas = extractMetas(payload).filter((meta) => meta && meta.id);
+  const items = metas.map((meta) => ({
+    id: String(meta.id),
+    title: String(meta.name || meta.title || meta.description || meta.id).slice(0, 180),
+    description: String(meta.description || '').slice(0, 500),
+    poster: String(meta.poster || meta.logo || ''),
+    background: String(meta.background || ''),
+    releaseInfo: String(meta.releaseInfo || meta.year || ''),
+    genres: Array.isArray(meta.genres) ? meta.genres.map(String).slice(0, 10) : [],
+    is24x7: isAlwaysOnMeta(meta) || isAlwaysOnCatalog(catalog),
+    isLiveNow: isLiveNowMeta(meta, catalog),
+    sport: String(meta.sport || meta.sportName || meta.league || meta.category || ''),
+    status: String((meta.status && typeof meta.status === 'object'
+      ? (meta.status.displayName || meta.status.name || meta.status.state || '')
+      : meta.status) || meta.liveStatus || meta.eventStatus || meta.state || ''),
+    raw: meta
+  }));
+  return {
+    ok: true,
+    catalog: { id, type, name: String(catalog.name || catalog.title || id) },
+    items,
+    skip: offset,
+    nextSkip: offset + metas.length,
+    hasMore: metas.length >= 20 && offset + metas.length < 500
+  };
+}
+
+function normalizeAddonStreams(catalogInput, metaId, payload) {
+  const catalog = catalogInput && typeof catalogInput === 'object' ? catalogInput : {};
+  const id = String(catalog.id || '').trim();
+  const type = String(catalog.type || 'sport').trim();
+  const eventId = String(metaId || '').trim();
+  if (!id || !eventId || !/^[a-z0-9_-]{1,32}$/i.test(type)) {
+    return { ok: false, reason: 'INVALID_EVENT', message: 'Invalid stream catalog event.' };
+  }
+  const streams = hlsSourcesFrom(payload);
+  const rawStreams = Array.isArray(payload && payload.streams) ? payload.streams
+    : Array.isArray(payload && payload.results) ? payload.results : [];
+  const typeCounts = streams.reduce((counts, stream) => {
+    const key = stream.type === 'hls' ? 'hls' : stream.type === 'dash' ? 'dash' : stream.type === 'file' ? 'file' : 'auto';
+    counts[key] = (counts[key] || 0) + 1;
+    return counts;
+  }, {});
+  return {
+    ok: true,
+    catalog: { id, type, name: String(catalog.name || catalog.title || id) },
+    eventId,
+    providerSourceCount: rawStreams.length,
+    streams,
+    typeCounts,
+    unsupportedCount: 0,
+    message: streams.length ? '' : 'The addon did not return any compatible direct media sources for this event.'
+  };
+}
 async function resolveAnyLiveCatalogStreams(manifest, base, options, configPath) {
   const catalogList = Array.isArray(manifest && manifest.catalogs)
     ? manifest.catalogs
@@ -2477,6 +2539,9 @@ module.exports = {
   getAddonCatalogItems,
   resolveAddonCatalogItem,
   validateHlsUrl,
+  buildAddonCatalogGroups,
+  normalizeAddonCatalogItems,
+  normalizeAddonStreams,
   clearResolverCache,
   getStreamResolverDiagnostics,
   withProviderRequestContext
