@@ -227,17 +227,7 @@
   }
 
   async function resolveLiveStream(game, options = {}) {
-    const response = await fetchWithAccess('/api/stream/resolve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ game, forceRefresh: options.forceRefresh === true })
-    });
-    let payload;
-    try { payload = await response.json(); } catch (_) {
-      throw new Error(`The stream service returned HTTP ${response.status}.`);
-    }
-    if (!response.ok) throw new Error(payload.message || `Stream service error ${response.status}`);
-    return payload;
+    return resolveBrowserLiveStream(game, options);
   }
 
   async function resolveGameRecap(game, options = {}) {
@@ -252,6 +242,274 @@
     }
     if (!response.ok) throw new Error(payload.message || `Recap service error ${response.status}`);
     return payload;
+  }
+
+  let browserAddonManifestCache = null;
+  let browserAddonManifestUrlCache = '';
+  let browserAddonManifestFetchedAt = 0;
+
+  async function getBrowserAddonContext(forceRefresh = false) {
+    const cacheFresh = browserAddonManifestCache &&
+      Date.now() - browserAddonManifestFetchedAt < 5 * 60 * 1000;
+    if (!forceRefresh && cacheFresh) {
+      return {
+        manifestUrl: browserAddonManifestUrlCache,
+        manifest: browserAddonManifestCache,
+        base: browserAddonBase(browserAddonManifestUrlCache)
+      };
+    }
+
+    const configResponse = await fetchWithAccess('/api/streams/browser-config', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    let config;
+    try { config = await configResponse.json(); }
+    catch (_) { throw new Error('Could not read the Sports Streams browser configuration.'); }
+    if (!configResponse.ok || !config || !config.ok || !config.manifestUrl) {
+      throw new Error(config && (config.error || config.message) || 'Sports Streams is not configured.');
+    }
+
+    const manifestUrl = String(config.manifestUrl).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+    const response = await fetch(manifestUrl, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: forceRefresh ? 'no-store' : 'default',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (!response.ok) {
+      throw new Error('Sports Streams browser manifest request failed (HTTP ' + response.status + ').');
+    }
+
+    const manifest = await response.json();
+    if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.resources) ||
+        !Array.isArray(manifest.catalogs)) {
+      throw new Error('Highfly returned an invalid Stremio manifest.');
+    }
+
+    browserAddonManifestUrlCache = manifestUrl;
+    browserAddonManifestCache = manifest;
+    browserAddonManifestFetchedAt = Date.now();
+    return { manifestUrl, manifest, base: browserAddonBase(manifestUrl) };
+  }
+
+  function browserAddonBase(manifestUrl) {
+    const parsed = new URL(manifestUrl);
+    const basePath = parsed.pathname.replace(/\/manifest\.json$/i, '').replace(/\/$/, '');
+    return { origin: parsed.origin, basePath };
+  }
+
+  function browserAddonResourceUrl(base, resource, type, id, params = {}) {
+    const path = [base.basePath, resource, encodeURIComponent(type || 'sport'),
+      encodeURIComponent(id)].filter(Boolean).join('/');
+    const url = new URL(path + '.json', base.origin);
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== undefined && value !== null && String(value) !== '') {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    return url.toString();
+  }
+
+  async function fetchBrowserAddonJson(url) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+    } catch (error) {
+      const detail = error && error.name === 'TypeError'
+        ? 'The browser could not read Highfly directly. Its CORS policy may differ for this site.'
+        : String(error && error.message || error);
+      throw new Error('Direct Sports Streams request failed: ' + detail);
+    }
+    if (!response.ok) {
+      throw new Error('Sports Streams browser request failed (HTTP ' + response.status + ').');
+    }
+    try { return await response.json(); }
+    catch (_) { throw new Error('Highfly returned a response that was not valid JSON.'); }
+  }
+
+  async function processBrowserProviderPayload(path, body) {
+    const response = await fetchWithAccess(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    let payload;
+    try { payload = await response.json(); }
+    catch (_) { throw new Error('The stream processor returned HTTP ' + response.status + '.'); }
+    if (!response.ok) throw new Error(payload.error || payload.message || 'The stream processor failed.');
+    return payload;
+  }
+
+  function browserNormalizeText(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  }
+
+  function browserTeamAliases(team) {
+    const values = [team && team.fullName, team && team.name, team && team.abbr];
+    const aliases = new Set();
+    for (const value of values) {
+      const normalized = browserNormalizeText(value);
+      if (!normalized) continue;
+      aliases.add(normalized);
+      const words = normalized.split(' ').filter(Boolean);
+      if (words.length > 1 && words[words.length - 1].length >= 3) aliases.add(words[words.length - 1]);
+    }
+    return [...aliases].sort((a, b) => b.length - a.length);
+  }
+
+  function browserCandidateText(meta) {
+    const values = [meta && meta.id, meta && meta.name, meta && meta.title,
+      meta && meta.description, meta && meta.releaseInfo, meta && meta.year,
+      meta && meta.slug, meta && meta.eventName, meta && meta.sport];
+    for (const key of ['genres', 'videos', 'streams']) {
+      if (!Array.isArray(meta && meta[key])) continue;
+      for (const item of meta[key]) {
+        if (!item) continue;
+        if (typeof item === 'string') values.push(item);
+        else values.push(item.title, item.name, item.id, item.url, item.hlsUrl, item.streamUrl);
+      }
+    }
+    return browserNormalizeText(values.filter(Boolean).join(' '));
+  }
+
+  function browserHasAlias(text, alias) {
+    return alias.length <= 4
+      ? text.split(' ').includes(alias)
+      : (' ' + text + ' ').includes(' ' + alias + ' ');
+  }
+
+  function browserGameMatches(meta, game) {
+    const text = browserCandidateText(meta);
+    const away = browserTeamAliases(game.away || {});
+    const home = browserTeamAliases(game.home || {});
+    return away.some((alias) => browserHasAlias(text, alias)) &&
+      home.some((alias) => browserHasAlias(text, alias));
+  }
+
+  function browserSportCatalogId(league) {
+    return ({
+      NBA: 'sports_basketball', CBB: 'sports_basketball',
+      NFL: 'sports_american_football', CFB: 'sports_american_football',
+      MLB: 'sports_baseball', SOCCER: 'sports_football', UFC: 'sports_fight'
+    })[String(league || '').toUpperCase()] || '';
+  }
+
+  async function fetchBrowserCatalogRaw(context, catalog, skip = 0, search = '') {
+    const url = browserAddonResourceUrl(
+      context.base, 'catalog', catalog.type || 'sport', catalog.id,
+      { skip, search }
+    );
+    return fetchBrowserAddonJson(url);
+  }
+
+  async function resolveBrowserLiveStream(game, options = {}) {
+    const normalizedGame = game && typeof game === 'object' ? game : {};
+    const league = String(normalizedGame.league || '').toUpperCase();
+    if (normalizedGame.state === 'post') {
+      return { ok: false, reason: 'GAME_FINISHED', message: 'This game has finished.' };
+    }
+    try {
+      const context = await getBrowserAddonContext(options.forceRefresh === true);
+      const allSportsCatalogs = context.manifest.catalogs.filter((item) =>
+        item && item.id && (item.type || 'sport') === 'sport'
+      );
+      if (!allSportsCatalogs.length) {
+        return { ok: false, reason: 'CATALOG_MISSING', message: 'The addon has no sports catalogs.' };
+      }
+
+      const live = allSportsCatalogs.find((item) => item.id === 'sports_live');
+      const today = allSportsCatalogs.find((item) => item.id === 'sports_today');
+      const sportId = browserSportCatalogId(league);
+      const sport = allSportsCatalogs.find((item) => item.id === sportId);
+      const preferred = (normalizedGame.state === 'in'
+        ? [live, sport, today] : [today, sport, live])
+        .filter((item, index, rows) => item && rows.findIndex((other) =>
+          other && other.id === item.id && (other.type || 'sport') === (item.type || 'sport')) === index);
+      const catalogs = preferred.length ? preferred.slice(0, 2) : allSportsCatalogs.slice(0, 2);
+
+      const candidateMap = new Map();
+      const addMatches = (catalog, payload) => {
+        const metas = Array.isArray(payload && payload.metas) ? payload.metas
+          : Array.isArray(payload && payload.items) ? payload.items
+          : Array.isArray(payload && payload.results) ? payload.results : [];
+        for (const meta of metas) {
+          if (!meta || !meta.id || !browserGameMatches(meta, normalizedGame)) continue;
+          const key = String(catalog.type || 'sport') + ':' + String(catalog.id) + ':' + String(meta.id);
+          if (!candidateMap.has(key)) candidateMap.set(key, { catalog, meta });
+        }
+      };
+
+      const primary = await Promise.allSettled(catalogs.map(async (catalog) => ({
+        catalog, payload: await fetchBrowserCatalogRaw(context, catalog)
+      })));
+      for (const result of primary) {
+        if (result.status === 'fulfilled') addMatches(result.value.catalog, result.value.payload);
+      }
+
+      if (!candidateMap.size) {
+        const terms = [
+          normalizedGame.away && (normalizedGame.away.fullName || normalizedGame.away.name),
+          normalizedGame.home && (normalizedGame.home.fullName || normalizedGame.home.name)
+        ].filter((item) => String(item || '').trim().length >= 4);
+        for (const term of terms.slice(0, 2)) {
+          const searched = await Promise.allSettled(catalogs.map(async (catalog) => ({
+            catalog, payload: await fetchBrowserCatalogRaw(context, catalog, 0, term)
+          })));
+          for (const result of searched) {
+            if (result.status === 'fulfilled') addMatches(result.value.catalog, result.value.payload);
+          }
+          if (candidateMap.size) break;
+        }
+      }
+
+      const candidates = [...candidateMap.values()].slice(0, 3);
+      if (!candidates.length) {
+        return {
+          ok: false,
+          reason: 'NO_EVENT_MATCH',
+          message: 'Stremio returned catalogs, but no event matched this matchup.'
+        };
+      }
+
+      for (const candidate of candidates) {
+        const payload = await fetchBrowserAddonJson(browserAddonResourceUrl(
+          context.base, 'stream', candidate.catalog.type || 'sport', candidate.meta.id
+        ));
+        const result = await processBrowserProviderPayload('/api/streams/browser/process-streams', {
+          catalog: candidate.catalog, metaId: candidate.meta.id, payload
+        });
+        if (result && result.ok && Array.isArray(result.streams) && result.streams.length) {
+          return {
+            ok: true,
+            provider: 'Sports Streams',
+            title: String(candidate.meta.name || candidate.meta.title || 'Live event').slice(0, 160),
+            eventId: String(candidate.meta.id),
+            streams: result.streams
+          };
+        }
+      }
+      return {
+        ok: false,
+        reason: 'NO_STREAMS',
+        message: 'The matching catalog event did not return a compatible playable stream.'
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'BROWSER_PROVIDER_FETCH_FAILED',
+        message: String(error && error.message || 'Could not contact Highfly from this browser.')
+      };
+    }
   }
 
   async function callStreamApi(path, body) {
@@ -322,9 +580,36 @@
     },
     resolveLiveStream,
     resolveGameRecap,
-    fetchStreamCatalogs: (forceRefresh = false) => callStreamApi('/api/streams/catalogs' + (forceRefresh ? '?force=1' : '')), 
-    fetchStreamCatalog: (catalogId, catalogType, skip = 0, search = '') => callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search }),
-    resolveCatalogStreams: (catalogId, catalogType, metaId) => callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId }),
+    fetchStreamCatalogs: async (forceRefresh = false) => {
+      try {
+        const context = await getBrowserAddonContext(forceRefresh === true);
+        return await processBrowserProviderPayload('/api/streams/browser/process-manifest', { manifest: context.manifest });
+      } catch (error) {
+        return { ok: false, reason: 'BROWSER_PROVIDER_FETCH_FAILED', message: String(error && error.message || error) };
+      }
+    },
+    fetchStreamCatalog: async (catalogId, catalogType, skip = 0, search = '') => {
+      try {
+        const context = await getBrowserAddonContext(false);
+        const catalog = context.manifest.catalogs.find((item) => String(item && item.id || '') === String(catalogId || '') && String(item && item.type || 'sport') === String(catalogType || 'sport'));
+        if (!catalog) return { ok: false, reason: 'CATALOG_NOT_FOUND', message: 'That catalog is not present in the addon manifest.' };
+        const payload = await fetchBrowserCatalogRaw(context, catalog, skip, search);
+        return await processBrowserProviderPayload('/api/streams/browser/process-catalog', { catalog, skip, payload });
+      } catch (error) {
+        return { ok: false, reason: 'BROWSER_PROVIDER_FETCH_FAILED', message: String(error && error.message || error) };
+      }
+    },
+    resolveCatalogStreams: async (catalogId, catalogType, metaId) => {
+      try {
+        const context = await getBrowserAddonContext(false);
+        const catalog = context.manifest.catalogs.find((item) => String(item && item.id || '') === String(catalogId || '') && String(item && item.type || 'sport') === String(catalogType || 'sport'));
+        if (!catalog) return { ok: false, reason: 'CATALOG_NOT_FOUND', message: 'That catalog is not present in the addon manifest.' };
+        const payload = await fetchBrowserAddonJson(browserAddonResourceUrl(context.base, 'stream', catalog.type || 'sport', metaId));
+        return await processBrowserProviderPayload('/api/streams/browser/process-streams', { catalog, metaId, payload });
+      } catch (error) {
+        return { ok: false, reason: 'BROWSER_PROVIDER_FETCH_FAILED', message: String(error && error.message || error) };
+      }
+    },
     openStreamWindow,
     onStreamPlayerClosed: (callback) => {
       if (typeof callback !== 'function') return;
