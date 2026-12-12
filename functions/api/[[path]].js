@@ -42,6 +42,116 @@ function allowRequest(request, bucket, limit, windowMs = 60000) {
   return state.count <= limit;
 }
 
+
+const NOVEMBER_FREE_MANIFEST_SHA256 = "5be82a10730dcda1b4d1e632baa1401d0b2e1f8a9a4655cff058bb4eafbb151c";
+
+function inspectManifestSetting(rawValue) {
+  const original = String(rawValue || "");
+  const trimmed = original.trim();
+  let normalized = trimmed;
+  const quoteWrapped = (normalized.startsWith("\"") && normalized.endsWith("\"")) ||
+    (normalized.startsWith("'") && normalized.endsWith("'"));
+  if (quoteWrapped) normalized = normalized.slice(1, -1).trim();
+  let parsed = null;
+  try { parsed = new URL(normalized); } catch (_) {}
+  const host = parsed ? parsed.hostname.toLowerCase() : "";
+  const supportedHost = host === "highfly.to" || host.endsWith(".highfly.to");
+  const validPath = !!(parsed && parsed.pathname.toLowerCase().endsWith("/manifest.json"));
+  return {
+    normalized,
+    configured: !!normalized,
+    host: host || null,
+    usesHttps: !!(parsed && parsed.protocol === "https:"),
+    supportedHost,
+    validPath,
+    hadOuterWhitespace: original !== original.trim(),
+    hadOuterQuotes: quoteWrapped
+  };
+}
+
+async function probeProviderJson(target) {
+  try {
+    const response = await fetch(target, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12000)
+    });
+    const result = {
+      httpStatus: response.status,
+      ok: response.ok,
+      contentType: String(response.headers.get("Content-Type") || "").split(";")[0] || null,
+      jsonValid: false,
+      itemCount: null
+    };
+    if (!response.ok) {
+      try { await response.body?.cancel(); } catch (_) {}
+      return result;
+    }
+    const payload = await response.json();
+    result.jsonValid = !!payload && typeof payload === "object" && !Array.isArray(payload);
+    const rows = Array.isArray(payload && payload.metas) ? payload.metas
+      : Array.isArray(payload && payload.items) ? payload.items
+      : Array.isArray(payload && payload.results) ? payload.results : null;
+    if (rows) result.itemCount = rows.length;
+    if (Array.isArray(payload && payload.catalogs)) result.itemCount = payload.catalogs.length;
+    return result;
+  } catch (error) {
+    return { httpStatus: 0, ok: false, jsonValid: false, itemCount: null, error: String(error && error.name || "NetworkError") };
+  }
+}
+
+async function runSportsProviderCheck(env) {
+  const setting = inspectManifestSetting(env.SPORTS_ADDON_MANIFEST_URL);
+  const normalized = setting.normalized;
+  const expectedHostAndPath = setting.usesHttps && setting.supportedHost && setting.validPath;
+  const fingerprint = normalized ? Array.from(await sha256(normalized), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
+  const config = {
+    configured: setting.configured,
+    host: setting.host,
+    usesHttps: setting.usesHttps,
+    supportedHost: setting.supportedHost,
+    pathEndsWithManifestJson: setting.validPath,
+    hadOuterWhitespace: setting.hadOuterWhitespace,
+    hadOuterQuotes: setting.hadOuterQuotes,
+    matchesNovemberFreeManifest: fingerprint === NOVEMBER_FREE_MANIFEST_SHA256
+  };
+  if (!setting.configured || !expectedHostAndPath) {
+    return { ok: false, reason: "INVALID_MANIFEST_CONFIGURATION", config, message: "The Cloudflare variable is empty or is not a valid HTTPS Highfly manifest URL." };
+  }
+
+  const parsed = new URL(normalized);
+  const basePath = parsed.pathname.replace(/\/manifest\.json$/i, "").replace(/\/$/, "");
+  const root = parsed.origin + basePath;
+  const manifest = await probeProviderJson(normalized);
+  const manifestPayloadCatalogs = [];
+  // If the manifest itself is blocked, check the known free sports catalog IDs.
+  if (manifest.jsonValid && manifest.itemCount !== null) {
+    // probeProviderJson intentionally does not return provider payloads; use the
+    // known Stremio sports catalog IDs below to keep this diagnostic bounded.
+  }
+  const idsToProbe = ["sports_live", "sports_today"];
+  const catalogProbes = [];
+  for (const id of idsToProbe) {
+    const target = root + "/catalog/sport/" + encodeURIComponent(id) + ".json?skip=0";
+    const result = await probeProviderJson(target);
+    catalogProbes.push({ catalogId: id, ...result });
+  }
+
+  const anyCatalogWorks = catalogProbes.some((item) => item.ok && item.jsonValid);
+  let conclusion = "MIXED_PROVIDER_RESPONSE";
+  if (manifest.ok && manifest.jsonValid && anyCatalogWorks) conclusion = "MANIFEST_AND_CATALOGS_WORK";
+  else if (!manifest.ok && anyCatalogWorks) conclusion = "MANIFEST_BLOCKED_BUT_CATALOGS_WORK_STATIC_MANIFEST_MAY_WORK";
+  else if (!manifest.ok && catalogProbes.length && catalogProbes.every((item) => item.httpStatus === 403)) conclusion = "MANIFEST_AND_CATALOGS_BLOCKED_STATIC_MANIFEST_WILL_NOT_FIX_ACCESS";
+  else if (!manifest.ok && catalogProbes.every((item) => item.httpStatus === 404)) conclusion = "MANIFEST_BLOCKED_CATALOG_IDS_NOT_FOUND";
+
+  return {
+    ok: true,
+    config,
+    manifest: { ...manifest, itemCount: manifest.jsonValid ? manifest.itemCount : null },
+    catalogProbes,
+    conclusion
+  };
+}
 async function readJson(request) {
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > MAX_JSON_BODY_BYTES) throw Object.assign(new Error("Request body is too large."), { status: 413 });
@@ -648,6 +758,13 @@ async function handleApi(context) {
       resolver: resolver.getStreamResolverDiagnostics(),
       relay: { mode: "stateless-encrypted-tokens", processLocal: false, sessionAffinityRequired: false }
     });
+  }
+
+  if (url.pathname === "/api/stream/provider-check" && method === "GET") {
+    if (!allowRequest(request, "stream-provider-check", 2, 300000)) {
+      return jsonResponse(429, { ok: false, reason: "RATE_LIMITED", message: "Provider diagnostics are limited to two checks every five minutes." });
+    }
+    return jsonResponse(200, await runSportsProviderCheck(env));
   }
 
   if (url.pathname === "/api/cast/session" && method === "POST") {
