@@ -783,9 +783,11 @@ async function handleApi(context) {
     if (!allowRequest(request, "stream-browser-config", 20)) {
       return jsonResponse(429, { ok: false, error: "Too many Sports Streams configuration requests." });
     }
-    const manifestUrl = inspectManifestSetting(env.SPORTS_ADDON_MANIFEST_URL).normalized;
-    if (!manifestUrl) return jsonResponse(503, { ok: false, error: "Sports Streams is not configured." });
-    return jsonResponse(200, { ok: true, manifestUrl }, { "Cache-Control": "private, no-store" });
+    const setting = inspectManifestSetting(env.SPORTS_ADDON_MANIFEST_URL);
+    if (!setting.configured || !setting.usesHttps || !setting.supportedHost || !setting.validPath) {
+      return jsonResponse(503, { ok: false, error: "Sports Streams manifest configuration is invalid." });
+    }
+    return jsonResponse(200, { ok: true, manifestUrl: setting.normalized }, { "Cache-Control": "private, no-store" });
   }
 
   if (url.pathname === "/api/streams/browser/process-manifest" && method === "POST") {
