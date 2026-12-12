@@ -713,7 +713,7 @@ async function handleApi(context) {
     return jsonResponse(200, {
       ok: true,
       service: "scores-and-streams-cloudflare",
-      version: "cloudflare-native-provider-check-f1f1bae",
+      version: "cloudflare-native-browser-addon-client",
       hosting: "Cloudflare Pages Functions",
       streamingConfigured: !!String(env.SPORTS_ADDON_MANIFEST_URL || "").trim(),
       legacyFreeManifestFallback: true,
@@ -775,6 +775,44 @@ async function handleApi(context) {
       return jsonResponse(429, { ok: false, reason: "RATE_LIMITED", message: "Provider diagnostics are limited to two checks every five minutes." });
     }
     return jsonResponse(200, await runSportsProviderCheck(env));
+  }
+
+  // Provider requests originate in the visitor browser, as they do in Stremio Web.
+  // The addon URL is an account-specific configuration and stays behind this access gate.
+  if (url.pathname === "/api/streams/browser-config" && method === "GET") {
+    if (!allowRequest(request, "stream-browser-config", 20)) {
+      return jsonResponse(429, { ok: false, error: "Too many Sports Streams configuration requests." });
+    }
+    const manifestUrl = inspectManifestSetting(env.SPORTS_ADDON_MANIFEST_URL).normalized;
+    if (!manifestUrl) return jsonResponse(503, { ok: false, error: "Sports Streams is not configured." });
+    return jsonResponse(200, { ok: true, manifestUrl }, { "Cache-Control": "private, no-store" });
+  }
+
+  if (url.pathname === "/api/streams/browser/process-manifest" && method === "POST") {
+    if (!allowRequest(request, "stream-browser-manifest", 60)) return jsonResponse(429, { ok: false, error: "Too many manifest processing requests." });
+    const body = await readJson(request);
+    const manifest = body.manifest;
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) ||
+        !Array.isArray(manifest.resources) || !Array.isArray(manifest.catalogs)) {
+      return jsonResponse(400, { ok: false, reason: "INVALID_MANIFEST", message: "The provider did not return a valid Stremio manifest." });
+    }
+    const resources = manifest.resources.map((item) => typeof item === "string" ? item : String(item && item.name || ""));
+    if (!resources.includes("catalog") || !resources.includes("stream")) {
+      return jsonResponse(422, { ok: false, reason: "ADDON_UNSUPPORTED", message: "The addon must expose both catalog and stream resources." });
+    }
+    return jsonResponse(200, { ok: true, ...resolver.buildAddonCatalogGroups(manifest) });
+  }
+
+  if (url.pathname === "/api/streams/browser/process-catalog" && method === "POST") {
+    if (!allowRequest(request, "stream-browser-catalog", 120)) return jsonResponse(429, { ok: false, error: "Too many catalog processing requests." });
+    const body = await readJson(request);
+    return jsonResponse(200, resolver.normalizeAddonCatalogItems(body.catalog, body.skip, body.payload));
+  }
+
+  if (url.pathname === "/api/streams/browser/process-streams" && method === "POST") {
+    if (!allowRequest(request, "stream-browser-streams", 120)) return jsonResponse(429, { ok: false, error: "Too many stream processing requests." });
+    const body = await readJson(request);
+    return jsonResponse(200, resolver.normalizeAddonStreams(body.catalog, body.metaId, body.payload));
   }
 
   if (url.pathname === "/api/cast/session" && method === "POST") {
