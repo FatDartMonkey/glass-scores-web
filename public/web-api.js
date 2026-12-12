@@ -390,6 +390,8 @@
 
   function browserGameMatches(meta, game) {
     const text = browserCandidateText(meta);
+    const isRedZone = String(game && game.catalogSearch || '') === 'NFL RedZone' || String(game && game.id || '') === 'nfl-redzone';
+    if (isRedZone) return text.includes('redzone') || text.includes('red zone');
     const away = browserTeamAliases(game.away || {});
     const home = browserTeamAliases(game.home || {});
     return away.some((alias) => browserHasAlias(text, alias)) &&
@@ -435,7 +437,10 @@
         ? [live, sport, today] : [today, sport, live])
         .filter((item, index, rows) => item && rows.findIndex((other) =>
           other && other.id === item.id && (other.type || 'sport') === (item.type || 'sport')) === index);
-      const catalogs = preferred.length ? preferred.slice(0, 2) : allSportsCatalogs.slice(0, 2);
+      const isRedZone = String(normalizedGame.catalogSearch || '') === 'NFL RedZone' || String(normalizedGame.id || '') === 'nfl-redzone';
+      const catalogs = isRedZone
+        ? allSportsCatalogs
+        : (preferred.length ? preferred.slice(0, 2) : allSportsCatalogs.slice(0, 2));
 
       const candidateMap = new Map();
       const addMatches = (catalog, payload) => {
@@ -457,7 +462,7 @@
       }
 
       if (!candidateMap.size) {
-        const terms = [
+        const terms = isRedZone ? ['NFL RedZone', 'RedZone'] : [
           normalizedGame.away && (normalizedGame.away.fullName || normalizedGame.away.name),
           normalizedGame.home && (normalizedGame.home.fullName || normalizedGame.home.name)
         ].filter((item) => String(item || '').trim().length >= 4);
