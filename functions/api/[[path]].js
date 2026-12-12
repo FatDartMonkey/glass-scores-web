@@ -717,6 +717,7 @@ async function handleApi(context) {
       hosting: "Cloudflare Pages Functions",
       streamingConfigured: !!String(env.SPORTS_ADDON_MANIFEST_URL || "").trim(),
       legacyFreeManifestFallback: true,
+      sportsStreamsRequestPath: "visitor-browser-direct",
       castRelay: "stateless-encrypted-tokens"
     });
   }
