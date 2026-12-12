@@ -812,7 +812,8 @@ async function handleApi(context) {
   if (url.pathname === "/api/streams/browser/process-streams" && method === "POST") {
     if (!allowRequest(request, "stream-browser-streams", 120)) return jsonResponse(429, { ok: false, error: "Too many stream processing requests." });
     const body = await readJson(request);
-    return jsonResponse(200, resolver.normalizeAddonStreams(body.catalog, body.metaId, body.payload));
+    const processed = resolver.normalizeAddonStreams(body.catalog, body.metaId, body.payload);
+    return jsonResponse(200, await registerCastSources(processed, env));
   }
 
   if (url.pathname === "/api/cast/session" && method === "POST") {
