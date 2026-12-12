@@ -6,6 +6,7 @@ const { createProviderQueue } = require('./lib/provider-queue');
 const { acquireSharedLock, waitForSharedResult, getLockKey } = require('./lib/shared-lock');
 
 const MANIFEST_CACHE_MS = 5 * 60 * 1000;
+const LEGACY_FREE_MANIFEST_FALLBACK_URL = 'https://sports.highfly.to/eyJmcmVlVXNlcklkIjoiM2JiZTQ3OTktY2RjOC00YTViLWEyODItZGQ0MzNiZDIwMjI2LmU0MDhmOGEzZmVhZTgwZWUifQ/manifest.json';
 const CATALOG_CACHE_MS = 3 * 60 * 1000;
 const LIVE_CATALOG_CACHE_MS = 2 * 60 * 1000;
 const STREAM_CACHE_MS = 3 * 60 * 1000;
@@ -873,11 +874,50 @@ function buildAddonCatalogGroups(manifest) {
 async function loadAddonContext(options = {}) {
   const configPath = options.configPath;
   const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
-  const base = addonBase(manifestUrl);
-  const manifest = options.forceRefresh === true
-    ? await fetchJson(manifestUrl, options.fetchImpl)
-    : await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
+  const fallbackManifestUrl = normalizeManifestUrl(
+    options.fallbackManifestUrl || LEGACY_FREE_MANIFEST_FALLBACK_URL
+  );
+  const fetchManifest = (url) => options.forceRefresh === true
+    ? fetchJson(url, options.fetchImpl)
+    : fetchCachedJson(url, options.fetchImpl, MANIFEST_CACHE_MS);
 
+  let effectiveManifestUrl = manifestUrl;
+  let manifestFallbackUsed = false;
+  let manifest;
+  try {
+    manifest = await fetchManifest(manifestUrl);
+  } catch (primaryError) {
+    // When an account changes tiers, its current manifest can return HTTP 403.
+    // Try the previously working free manifest once, then use that same base
+    // URL for catalogs and stream lookups if it succeeds.
+    if (
+      !primaryError ||
+      primaryError.status !== 403 ||
+      !fallbackManifestUrl ||
+      fallbackManifestUrl === manifestUrl
+    ) {
+      throw primaryError;
+    }
+
+    safeManifestUrl(fallbackManifestUrl);
+    try {
+      manifest = await fetchManifest(fallbackManifestUrl);
+      effectiveManifestUrl = fallbackManifestUrl;
+      manifestFallbackUsed = true;
+    } catch (fallbackError) {
+      const fallbackStatus = fallbackError && fallbackError.status
+        ? ` (HTTP ${fallbackError.status})`
+        : '';
+      const error = new Error(
+        `Configured Sports Streams manifest request failed (HTTP 403); older free manifest fallback also failed${fallbackStatus}.`
+      );
+      error.status = fallbackError && fallbackError.status || 403;
+      error.stage = 'manifest';
+      throw error;
+    }
+  }
+
+  const base = addonBase(effectiveManifestUrl);
   const resources = Array.isArray(manifest && manifest.resources) ? manifest.resources : [];
   const hasCatalog = resources.some((resource) =>
     resource === 'catalog' || (resource && resource.name === 'catalog')
@@ -889,14 +929,14 @@ async function loadAddonContext(options = {}) {
     throw new Error('The configured addon does not expose both catalog and stream resources.');
   }
 
-  return { manifest, base, configPath };
+  return { manifest, base, configPath, manifestFallbackUsed };
 }
 
 async function listAddonCatalogs(options = {}) {
   try {
     const context = await loadAddonContext(options);
     const grouped = buildAddonCatalogGroups(context.manifest);
-    return { ok: true, ...grouped };
+    return { ok: true, ...grouped, manifestFallbackUsed: context.manifestFallbackUsed === true };
   } catch (error) {
     if (error && error.code === 'RATE_LIMITED') {
       return { ok: false, reason: 'RATE_LIMITED', message: error.message, retryAt: error.retryAt };
