@@ -81,7 +81,8 @@ async function probeProviderJson(target) {
       ok: response.ok,
       contentType: String(response.headers.get("Content-Type") || "").split(";")[0] || null,
       jsonValid: false,
-      itemCount: null
+      itemCount: null,
+      catalogs: []
     };
     if (!response.ok) {
       try { await response.body?.cancel(); } catch (_) {}
@@ -93,7 +94,13 @@ async function probeProviderJson(target) {
       : Array.isArray(payload && payload.items) ? payload.items
       : Array.isArray(payload && payload.results) ? payload.results : null;
     if (rows) result.itemCount = rows.length;
-    if (Array.isArray(payload && payload.catalogs)) result.itemCount = payload.catalogs.length;
+    if (Array.isArray(payload && payload.catalogs)) {
+      result.itemCount = payload.catalogs.length;
+      result.catalogs = payload.catalogs
+        .filter((item) => item && item.type === "sport" && typeof item.id === "string")
+        .slice(0, 2)
+        .map((item) => ({ type: item.type, id: item.id }));
+    }
     return result;
   } catch (error) {
     return { httpStatus: 0, ok: false, jsonValid: false, itemCount: null, error: String(error && error.name || "NetworkError") };
@@ -123,19 +130,22 @@ async function runSportsProviderCheck(env) {
   const basePath = parsed.pathname.replace(/\/manifest\.json$/i, "").replace(/\/$/, "");
   const root = parsed.origin + basePath;
   const manifest = await probeProviderJson(normalized);
-  const manifestPayloadCatalogs = [];
-  // If the manifest itself is blocked, check the known free sports catalog IDs.
-  if (manifest.jsonValid && manifest.itemCount !== null) {
-    // probeProviderJson intentionally does not return provider payloads; use the
-    // known Stremio sports catalog IDs below to keep this diagnostic bounded.
-  }
-  const idsToProbe = ["sports_live", "sports_today"];
+  // Use the manifest’s actual sports catalog IDs when available. If the manifest
+  // itself is blocked, probe the IDs used by the older free Sports Streams setup.
+  const idsToProbe = manifest.catalogs.length
+    ? manifest.catalogs
+    : [{ type: "sport", id: "sports_live" }, { type: "sport", id: "sports_today" }];
   const catalogProbes = [];
-  for (const id of idsToProbe) {
-    const target = root + "/catalog/sport/" + encodeURIComponent(id) + ".json?skip=0";
+  for (const catalog of idsToProbe) {
+    const type = String(catalog.type || "sport");
+    const id = String(catalog.id || "");
+    if (!id) continue;
+    const target = root + "/catalog/" + encodeURIComponent(type) + "/" + encodeURIComponent(id) + ".json?skip=0";
     const result = await probeProviderJson(target);
     catalogProbes.push({ catalogId: id, ...result });
   }
+  const manifestSummary = { ...manifest };
+  delete manifestSummary.catalogs;
 
   const anyCatalogWorks = catalogProbes.some((item) => item.ok && item.jsonValid);
   let conclusion = "MIXED_PROVIDER_RESPONSE";
@@ -147,7 +157,7 @@ async function runSportsProviderCheck(env) {
   return {
     ok: true,
     config,
-    manifest: { ...manifest, itemCount: manifest.jsonValid ? manifest.itemCount : null },
+    manifest: { ...manifestSummary, itemCount: manifest.jsonValid ? manifest.itemCount : null },
     catalogProbes,
     conclusion
   };
@@ -703,7 +713,7 @@ async function handleApi(context) {
     return jsonResponse(200, {
       ok: true,
       service: "scores-and-streams-cloudflare",
-      version: "cloudflare-native-legacy-free-fallback-832e46e",
+      version: "cloudflare-native-provider-check-f1f1bae",
       hosting: "Cloudflare Pages Functions",
       streamingConfigured: !!String(env.SPORTS_ADDON_MANIFEST_URL || "").trim(),
       legacyFreeManifestFallback: true,
