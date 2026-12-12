@@ -2100,7 +2100,7 @@ async function resolveGameRecap(gameInput, options = {}) {
             ...(Array.isArray(candidate.meta.videos) ? candidate.meta.videos : []),
             candidate.meta
           ]
-        }).slice(0, 16);
+        }, { allowPremium: true }).slice(0, 16);
       }
 
       streams = streams.map((stream) => ({
