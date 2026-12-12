@@ -593,9 +593,10 @@ async function handleApi(context) {
     return jsonResponse(200, {
       ok: true,
       service: "scores-and-streams-cloudflare",
-      version: "cloudflare-native",
+      version: "cloudflare-native-legacy-free-fallback-832e46e",
       hosting: "Cloudflare Pages Functions",
       streamingConfigured: !!String(env.SPORTS_ADDON_MANIFEST_URL || "").trim(),
+      legacyFreeManifestFallback: true,
       castRelay: "stateless-encrypted-tokens"
     });
   }
