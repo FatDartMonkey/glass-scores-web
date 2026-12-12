@@ -751,6 +751,11 @@ async function handleApi(context) {
     defaultManifestUrl: String(env.SPORTS_ADDON_MANIFEST_URL || "").trim(),
     fetchImpl: (target, init) => fetch(target, init)
   };
+  // Partition provider catalog edge-cache entries by the configured manifest.
+  // The URL contains a private per-account token, so only its digest is used.
+  const manifestCacheScope = streamOptions.defaultManifestUrl
+    ? await digestKey(streamOptions.defaultManifestUrl)
+    : "unconfigured";
   const clientId = getStreamClientKey(request);
 
   if (url.pathname === "/api/streams/catalogs" && method === "GET") {
@@ -769,7 +774,7 @@ async function handleApi(context) {
       }
     };
     if (forceRefresh) return run();
-    return cachedJson(context, request, "stream-catalogs", "all", 60, run);
+    return cachedJson(context, request, "stream-catalogs", manifestCacheScope + ":all", 60, run);
   }
 
   if (url.pathname === "/api/streams/catalog" && method === "POST") {
@@ -787,7 +792,7 @@ async function handleApi(context) {
       }
     };
     if (body.forceRefresh === true) return run();
-    return cachedJson(context, request, "stream-catalog-items", JSON.stringify([
+    return cachedJson(context, request, "stream-catalog-items", manifestCacheScope + ":" + JSON.stringify([
       body.catalogId || "", body.catalogType || "sport", body.skip || 0, body.search || ""
     ]), 45, run);
   }
