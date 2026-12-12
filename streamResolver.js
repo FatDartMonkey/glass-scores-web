@@ -1189,7 +1189,7 @@ function isPremiumStream(item) {
 
   return premiumMarkers.some((marker) => text.includes(marker));
 }
-function hlsSourcesFrom(streamPayload) {
+function hlsSourcesFrom(streamPayload, options = {}) {
   const rawStreams = Array.isArray(streamPayload && streamPayload.streams)
     ? streamPayload.streams
     : Array.isArray(streamPayload && streamPayload.results)
@@ -1247,6 +1247,10 @@ function hlsSourcesFrom(streamPayload) {
         : '';
 
       const premium = isPremiumStream(item);
+      // Live playback must use the non-premium addon sources. Premium/locked
+      // entries can remain in a mixed response after an account tier changes.
+      if (premium && options.allowPremium !== true) continue;
+
       const inferredType = inferDirectStreamType(item, parsedUrl, mimeType);
       const type = premium && inferredType === 'auto' &&
         /\bcdn\b/i.test(providerLabel)
@@ -2058,7 +2062,8 @@ async function resolveGameRecap(gameInput, options = {}) {
         ? payload.streams
         : Array.isArray(payload && payload.results) ? payload.results : [];
       providerSourcesFound += rawStreams.length;
-      let streams = hlsSourcesFrom(payload).slice(0, 16);
+      // Recap catalog is intentionally separate from live non-premium playback.
+      let streams = hlsSourcesFrom(payload, { allowPremium: true }).slice(0, 16);
 
       if (!streams.length) {
         const directUrl = directPlaylistForMeta(candidate.meta);
