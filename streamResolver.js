@@ -228,9 +228,18 @@ function matchupSearchTerms(game) {
       return true;
     });
 }
+function normalizeManifestUrl(value) {
+  let normalized = String(value || '').trim();
+  if ((normalized.startsWith('"') && normalized.endsWith('"')) ||
+      (normalized.startsWith("'") && normalized.endsWith("'"))) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+  return normalized;
+}
+
 function safeManifestUrl(value) {
   let url;
-  try { url = new URL(String(value || '')); } catch (_) {
+  try { url = new URL(normalizeManifestUrl(value)); } catch (_) {
     throw new TypeError('The Sports Streams manifest URL is invalid.');
   }
   if (url.protocol !== 'https:') throw new TypeError('The Sports Streams manifest must use HTTPS.');
@@ -544,10 +553,11 @@ async function ensureStreamConfig(configPath, defaultManifestUrl) {
 async function loadManifestUrl(configPath, defaultManifestUrl) {
   await ensureStreamConfig(configPath, defaultManifestUrl);
   if (String(configPath).startsWith('cloudflare:')) {
-    const cloudflareManifestUrl = String(defaultManifestUrl || '').trim();
+    const cloudflareManifestUrl = normalizeManifestUrl(defaultManifestUrl);
     if (!cloudflareManifestUrl) {
       throw new Error('The Sports Streams addon manifest URL is not configured. Add SPORTS_ADDON_MANIFEST_URL to Cloudflare Pages secrets.');
     }
+    safeManifestUrl(cloudflareManifestUrl);
     return cloudflareManifestUrl;
   }
   let config;
@@ -559,8 +569,9 @@ async function loadManifestUrl(configPath, defaultManifestUrl) {
   // Deployment environment variables intentionally override any older
   // manifest URL persisted on disk. This lets a service owner upgrade tiers
   // without deleting the existing config volume.
-  const manifestUrl = String(defaultManifestUrl || config.manifestUrl || '').trim();
+  const manifestUrl = normalizeManifestUrl(defaultManifestUrl || config.manifestUrl || '');
   if (!manifestUrl) throw new Error(`Add your Sports Streams manifest URL to ${configPath}.`);
+  safeManifestUrl(manifestUrl);
   return manifestUrl;
 }
 
