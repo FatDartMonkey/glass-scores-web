@@ -70,11 +70,25 @@ body {
 .cbb-schedule-toolbar,
 .live-filters,
 #scoresPanel,
+#list,
+body:not(.game-detail-open) #list,
+#featuredGame,
+#nflRedZonePanel,
+#motorsportsPanel,
 #playoffPanel,
 #rightRail,
 #sportsHomeReturn {
+  display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+.shell,
+.dashboard-layout,
+.dashboard-main {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 #sportsCinema {

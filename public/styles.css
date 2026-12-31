@@ -3626,9 +3626,6 @@ body:not(.fullscreen) #pbpBody .pbp-row {
 #playerModal[hidden] {
   display: none !important;
 }
-body:not(.game-detail-open) #list {
-  visibility: visible;
-}
 
 
 /* Inline Games pill beside the Team badge on each team search result. */
