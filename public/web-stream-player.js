@@ -39,26 +39,64 @@
       }
     },
     async toggleFullscreen(value) {
-      const nativeActive = !!document.fullscreenElement;
+      const video = document.getElementById('playerVideo');
+      const getNativeEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+      const isVideoFullscreen = () => !!(video && video.webkitDisplayingFullscreen);
+      const nativeActive = !!getNativeEl() || isVideoFullscreen();
       const fallbackActive = document.body.classList.contains('fullscreen') && !nativeActive;
       const shouldEnter = value === undefined ? !(nativeActive || fallbackActive) : !!value;
+      const root = document.documentElement;
+
       try {
-        if (shouldEnter && !nativeActive && document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
-        } else if (!shouldEnter && nativeActive && document.exitFullscreen) {
-          await document.exitFullscreen();
+        if (shouldEnter && !nativeActive) {
+          if (typeof root.requestFullscreen === 'function') {
+            await root.requestFullscreen();
+          } else if (typeof root.webkitRequestFullscreen === 'function') {
+            await root.webkitRequestFullscreen();
+          } else if (video && typeof video.webkitEnterFullscreen === 'function') {
+            video.webkitEnterFullscreen();
+          }
+        } else if (!shouldEnter && nativeActive) {
+          if (getNativeEl()) {
+            if (typeof document.exitFullscreen === 'function') {
+              await document.exitFullscreen();
+            } else if (typeof document.webkitExitFullscreen === 'function') {
+              await document.webkitExitFullscreen();
+            }
+          } else if (isVideoFullscreen() && typeof video.webkitExitFullscreen === 'function') {
+            video.webkitExitFullscreen();
+          }
         }
       } catch (err) {
-        // Native fullscreen can be unavailable in embedded/mobile browsers.
+        // On iPhone Safari / embedded iframes where element fullscreen is denied,
+        // try native video fullscreen before falling back to CSS viewport fullscreen.
+        if (shouldEnter && video && typeof video.webkitEnterFullscreen === 'function' && !isVideoFullscreen()) {
+          try { video.webkitEnterFullscreen(); } catch (_) {}
+        }
       }
-      const active = shouldEnter ? ( !!document.fullscreenElement || true ) : false;
+
+      const active = shouldEnter ? (!!getNativeEl() || isVideoFullscreen() || true) : false;
       document.body.classList.toggle('fullscreen', active);
       document.documentElement.classList.toggle('stream-fullscreen', active);
       return active;
     },
     onFullscreenChange(callback) {
       if (typeof callback !== 'function') return;
-      document.addEventListener('fullscreenchange', () => callback(!!document.fullscreenElement));
+      const video = document.getElementById('playerVideo');
+      const emit = () => {
+        const active = !!(
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          (video && video.webkitDisplayingFullscreen)
+        );
+        callback(active);
+      };
+      document.addEventListener('fullscreenchange', emit);
+      document.addEventListener('webkitfullscreenchange', emit);
+      if (video) {
+        video.addEventListener('webkitbeginfullscreen', () => callback(true));
+        video.addEventListener('webkitendfullscreen', () => callback(false));
+      }
     }
   };
 

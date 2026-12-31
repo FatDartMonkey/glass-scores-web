@@ -490,6 +490,11 @@
     const active = !!value;
     document.body.classList.toggle('fullscreen', active);
     document.documentElement.classList.toggle('stream-fullscreen', active);
+    if (fullscreenButton) {
+      fullscreenButton.dataset.state = active ? 'active' : 'inactive';
+      fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+      fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
+    }
     // Recalculate the video stage after the browser changes viewport chrome.
     if (active) {
       window.requestAnimationFrame(() => {
@@ -1256,7 +1261,6 @@
     videoStage?.classList.add('controls-hidden');
     videoStage?.classList.remove('controls-visible');
     if (playerHeader) {
-      playerHeader.style.maxHeight = '0px';
       document.body.classList.add('player-chrome-hidden');
     }
   }
@@ -1266,7 +1270,7 @@
     controlsHideTimer = null;
     if (video.paused || video.ended) return;
     // Start the inactivity countdown from the most recent user interaction.
-    controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 2200);
+    controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 3200);
   }
 
   function showPlayerControls() {
@@ -1274,7 +1278,6 @@
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
       document.body.classList.remove('player-chrome-hidden');
-      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
     }
     scheduleControlsHide();
   }
@@ -1286,7 +1289,6 @@
     videoStage?.classList.add('controls-visible');
     if (playerHeader) {
       document.body.classList.remove('player-chrome-hidden');
-      playerHeader.style.maxHeight = playerHeader.scrollHeight + 'px';
     }
   }
 
@@ -1363,14 +1365,25 @@
       showPlayerControls();
     }
   });
-  document.addEventListener('fullscreenchange', () => {
-    const active = !!document.fullscreenElement;
+  const syncFullscreenButtonState = () => {
+    const active = !!(
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      (video && video.webkitDisplayingFullscreen) ||
+      document.body.classList.contains('fullscreen')
+    );
     if (fullscreenButton) {
       fullscreenButton.dataset.state = active ? 'active' : 'inactive';
       fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
       fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
     }
-  });
+  };
+  document.addEventListener('fullscreenchange', syncFullscreenButtonState);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButtonState);
+  if (video) {
+    video.addEventListener('webkitbeginfullscreen', syncFullscreenButtonState);
+    video.addEventListener('webkitendfullscreen', syncFullscreenButtonState);
+  }
 
   video.addEventListener('playing', markPlaybackStarted);
   video.addEventListener('canplay', clearBufferStatus);
