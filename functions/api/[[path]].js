@@ -675,8 +675,74 @@ const MOVIE_RATINGS_CACHE = new Map();
 const MOVIE_RATINGS_TTL_MS = 24 * 60 * 60 * 1000;
 const MOVIE_RATINGS_MISS_TTL_MS = 2 * 60 * 60 * 1000;
 
-async function fetchRottenTomatoesScores(rawIds, omdbKey) {
-  const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).filter(id => typeof id === "string" && /^tt\d{5,12}$/.test(id)))].slice(0, 40);
+async function fetchRtScoreFromPage(item) {
+  if (!item || !item.name) return null;
+  const isSeries = item.type === "series";
+  const section = isSeries ? "tv" : "m";
+  const rawName = String(item.name).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const slugBase = rawName.replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const slugKeepHyphen = rawName.replace(/['’]/g, "").replace(/[^a-z0-9-]+/g, "_").replace(/^_+|_+$/g, "").replace(/_+-+_+/g, "-");
+  if (!slugBase || slugBase.length > 100) return null;
+  const yearMatch = /^(\d{4})/.exec(String(item.year || ""));
+  const year = yearMatch ? yearMatch[1] : "";
+  const candidates = [...new Set([
+    year && !isSeries ? `${slugBase}_${year}` : "",
+    slugBase,
+    slugKeepHyphen !== slugBase ? slugKeepHyphen : ""
+  ].filter(Boolean))];
+  const normTitle = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const expectedNorm = normTitle(item.name);
+
+  for (const slug of candidates) {
+    try {
+      const res = await fetch(`https://www.rottentomatoes.com/${section}/${encodeURIComponent(slug)}`, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          Accept: "text/html"
+        },
+        redirect: "follow",
+        signal: AbortSignal.timeout(5500)
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+      const titleMatch = /<title>([^<]+)<\/title>/i.exec(html);
+      const pageTitle = normTitle((titleMatch ? titleMatch[1] : "").replace(/\|\s*rotten\s*tomatoes.*$/i, "").replace(/season\s*\d+/i, ""));
+      if (expectedNorm && pageTitle && !pageTitle.includes(expectedNorm) && !expectedNorm.includes(pageTitle)) continue;
+      const cardMatch = /<script[^>]*id=["']media-scorecard-json["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+      if (!cardMatch) continue;
+      const card = JSON.parse(cardMatch[1]);
+      const critics = card && card.criticsScore;
+      const pctMatch = critics && /^(\d{1,3})%$/.exec(String(critics.scorePercent || (critics.score ? critics.score + "%" : "")).trim());
+      if (!pctMatch) continue;
+      const score = Number(pctMatch[1]);
+      if (Number.isInteger(score) && score >= 0 && score <= 100) {
+        return { rt: score, fresh: score >= 60, certified: Boolean(critics.certified) };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function fetchRottenTomatoesScores(rawInput, omdbKey) {
+  const itemMeta = new Map();
+  const idList = [];
+  for (const entry of Array.isArray(rawInput) ? rawInput : []) {
+    if (typeof entry === "string" && /^tt\d{5,12}$/.test(entry)) {
+      idList.push(entry);
+    } else if (entry && typeof entry === "object" && /^tt\d{5,12}$/.test(String(entry.id || ""))) {
+      const id = String(entry.id);
+      idList.push(id);
+      if (entry.name) {
+        itemMeta.set(id, {
+          id,
+          name: String(entry.name).slice(0, 120),
+          year: String(entry.year || "").slice(0, 9),
+          type: entry.type === "series" ? "series" : "movie"
+        });
+      }
+    }
+  }
+  const ids = [...new Set(idList)].slice(0, 40);
   const now = Date.now();
   const ratings = {};
   const missing = [];
@@ -711,10 +777,10 @@ async function fetchRottenTomatoesScores(rawIds, omdbKey) {
       } catch {}
     }));
   }
-  const stillMissing = missing.filter(id => !ratings[id]);
-  if (stillMissing.length) {
+  const afterOmdb = missing.filter(id => !ratings[id]);
+  if (afterOmdb.length) {
     try {
-      const values = stillMissing.map(id => `"${id}"`).join(" ");
+      const values = afterOmdb.map(id => `"${id}"`).join(" ");
       const sparql = `SELECT ?imdb ?rt WHERE { VALUES ?imdb { ${values} } ?item wdt:P345 ?imdb . ?item p:P444 ?stmt . ?stmt ps:P444 ?rt ; pq:P459 wd:Q108403393 . }`;
       const res = await fetch("https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(sparql), {
         headers: {
@@ -737,9 +803,24 @@ async function fetchRottenTomatoesScores(rawIds, omdbKey) {
             found.set(imdb, { rt: score, fresh: score >= 60 });
           }
         }
-        for (const id of stillMissing) setCache(id, found.get(id) || null);
+        for (const id of afterOmdb) {
+          if (found.has(id)) setCache(id, found.get(id));
+        }
       }
     } catch {}
+  }
+  const afterWiki = missing.filter(id => !ratings[id]);
+  const rtCandidates = afterWiki.filter(id => itemMeta.has(id)).slice(0, 6);
+  if (rtCandidates.length) {
+    await Promise.allSettled(rtCandidates.map(async id => {
+      const score = await fetchRtScoreFromPage(itemMeta.get(id));
+      setCache(id, score || null);
+    }));
+  }
+  for (const id of afterWiki) {
+    if (!ratings[id] && !MOVIE_RATINGS_CACHE.has(id) && !itemMeta.has(id)) {
+      setCache(id, null);
+    }
   }
   return ratings;
 }
@@ -758,9 +839,10 @@ async function sharedMovies(request, env, url) {
   if (url.pathname === "/api/movies/ratings" && request.method === "POST") {
     const contentType = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
     if ((reqOrigin && reqOrigin !== url.origin) || contentType !== "application/json") return fail(403);
-    if (!allowRequest(request, "movie-ratings", 60)) return fail(429);
+    if (!allowRequest(request, "movie-ratings", 90)) return fail(429);
     const input = await readJson(request).catch(() => ({}));
-    const ratings = await fetchRottenTomatoesScores(input?.ids, env && env.OMDB_API_KEY || "");
+    const raw = Array.isArray(input?.items) ? input.items : input?.ids;
+    const ratings = await fetchRottenTomatoesScores(raw, env && env.OMDB_API_KEY || "");
     return jsonResponse(200, { ratings });
   }
   if (!enabled) return fail(404);

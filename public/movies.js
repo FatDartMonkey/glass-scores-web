@@ -54,11 +54,34 @@
     });
   }
 
-  // ---- Rotten Tomatoes score fetching (real Wikidata/OMDb via /api/movies/ratings) ----
+  // ---- Rotten Tomatoes score fetching (real Wikidata/OMDb/RT via /api/movies/ratings) ----
   const rtCache = new Map();
   const rtPending = new Set();
-  const rtQueued = new Set();
+  const rtQueued = new Map();
   let rtFlushTimer = null;
+
+  function makeRtIcon(fresh) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    if (fresh) {
+      const body = document.createElementNS(svg.namespaceURI, 'circle');
+      body.setAttribute('cx', '12');
+      body.setAttribute('cy', '13.5');
+      body.setAttribute('r', '7.6');
+      body.setAttribute('fill', '#fa320a');
+      const stem = document.createElementNS(svg.namespaceURI, 'path');
+      stem.setAttribute('d', 'M12 6c0-1.6 1-2.8 2.2-3.2M12 6.5 9.2 4.8l1.6 2.8-2.8.6 3 .9L12 11l1-1.9 3-.9-2.8-.6 1.6-2.8Z');
+      stem.setAttribute('fill', '#2db43e');
+      svg.append(body, stem);
+    } else {
+      const splat = document.createElementNS(svg.namespaceURI, 'path');
+      splat.setAttribute('d', 'm12 3 2.1 4.4 4.9-1.2-2.2 4.3 4.2 2.9-4.7 1.3.7 4.9-4.3-2.5L9.2 21l.2-4.9-4.8-.9 3.6-3.4-2.1-4.5 4.7 1.6Z');
+      splat.setAttribute('fill', '#46be4f');
+      svg.append(splat);
+    }
+    return svg;
+  }
 
   function makeRtPill(rating, compact = false) {
     if (!rating || !Number.isInteger(rating.rt)) return null;
@@ -66,8 +89,8 @@
       ? ('scorePill ' + (rating.fresh ? 'rt-fresh' : 'rt-rotten'))
       : ('rtBadge ' + (rating.fresh ? 'fresh' : 'rotten'));
     const pill = el('span', cls);
-    pill.append(icon(rating.fresh ? 'rtFresh' : 'rtRotten'), document.createTextNode(rating.rt + '%'));
-    pill.title = 'Rotten Tomatoes Tomatometer: ' + rating.rt + '%';
+    pill.append(makeRtIcon(rating.fresh), document.createTextNode(rating.rt + '%'));
+    pill.title = (rating.certified ? 'Certified Fresh · ' : '') + 'Rotten Tomatoes: ' + rating.rt + '%';
     return pill;
   }
 
@@ -77,8 +100,9 @@
     host.replaceChildren();
     const rt = rtCache.get(item.id);
     const rtPill = makeRtPill(rt, true);
-    if (rtPill) host.append(rtPill);
-    if (item.rating && !['N/A', '0', '0.0'].includes(item.rating)) {
+    if (rtPill) {
+      host.append(rtPill);
+    } else if (item.rating && !['N/A', '0', '0.0'].includes(item.rating)) {
       host.append(el('span', 'scorePill imdb', '★ ' + item.rating));
     }
   }
@@ -91,6 +115,11 @@
       const item = cardItems.get(cardEl);
       if (item) renderCardScores(cardEl, item);
     }
+    const heroItem = previewItem || spotlight[featureIndex];
+    if (heroItem && idSet.has(heroItem.id) && !$('home').hidden) {
+      const existingFacts = $('feature').querySelector('.facts');
+      if (existingFacts) existingFacts.replaceWith(facts(heroItem));
+    }
     if (selected && idSet.has(selected.id) && $('details').open) {
       drawMetadata();
     }
@@ -98,46 +127,59 @@
 
   async function flushRatings() {
     rtFlushTimer = null;
-    const batch = [...rtQueued].slice(0, 40);
-    batch.forEach(id => { rtQueued.delete(id); rtPending.add(id); });
-    if (!batch.length) return;
+    const entries = [...rtQueued.entries()].slice(0, 40);
+    const batch = entries.map(([id, meta]) => {
+      rtQueued.delete(id);
+      rtPending.add(id);
+      return meta;
+    });
+    const batchIds = batch.map(b => b.id);
+    if (!batchIds.length) return;
     try {
       const res = await fetch('/api/movies/ratings', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: batch }),
-        signal: AbortSignal.timeout(12000)
+        body: JSON.stringify({ items: batch }),
+        signal: AbortSignal.timeout(15000)
       });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         const ratings = (data && data.ratings) || {};
-        for (const id of batch) {
+        for (const id of batchIds) {
           const entry = ratings[id];
           if (entry && Number.isInteger(Number(entry.rt))) {
-            rtCache.set(id, { rt: Number(entry.rt), fresh: Boolean(entry.fresh ?? entry.rt >= 60) });
+            rtCache.set(id, {
+              rt: Number(entry.rt),
+              fresh: Boolean(entry.fresh ?? entry.rt >= 60),
+              certified: Boolean(entry.certified)
+            });
           } else {
             rtCache.set(id, null);
           }
         }
-        paintRatingsForIds(batch);
+        paintRatingsForIds(batchIds);
       } else {
-        for (const id of batch) rtCache.set(id, null);
+        for (const id of batchIds) rtCache.set(id, null);
       }
     } catch {
       // Leave uncached so a later hover can retry once online.
     } finally {
-      for (const id of batch) rtPending.delete(id);
+      for (const id of batchIds) rtPending.delete(id);
       if (rtQueued.size && !rtFlushTimer) rtFlushTimer = setTimeout(flushRatings, 220);
     }
   }
 
-  function queueRatings(ids, immediate = false) {
+  function queueRatings(input, immediate = false) {
     let added = false;
-    for (const id of Array.isArray(ids) ? ids : [ids]) {
+    for (const raw of Array.isArray(input) ? input : [input]) {
+      const isObj = raw && typeof raw === 'object';
+      const id = isObj ? String(raw.id || '') : String(raw || '');
       if (!/^tt\d{5,12}$/.test(id)) continue;
       if (rtCache.has(id) || rtPending.has(id) || rtQueued.has(id)) continue;
-      rtQueued.add(id);
+      rtQueued.set(id, isObj
+        ? { id, name: raw.name || '', year: raw.year || '', type: raw.type === 'series' ? 'series' : 'movie' }
+        : { id });
       added = true;
     }
     if (!added) return;
@@ -145,7 +187,7 @@
       if (rtFlushTimer) clearTimeout(rtFlushTimer);
       void flushRatings();
     } else if (!rtFlushTimer) {
-      rtFlushTimer = setTimeout(flushRatings, 260);
+      rtFlushTimer = setTimeout(flushRatings, 240);
     }
   }
 
@@ -215,10 +257,15 @@
   function previewHoverBackground(item) {
     if (hoverLeaveTimer) { clearTimeout(hoverLeaveTimer); hoverLeaveTimer = null; }
     hoveringCard = true;
+    previewItem = item;
     const art = item.background || item.poster;
-    if (!art) return;
-    setAmbientBackground(art);
-    if (!$('home').hidden) setHeroBackground(art);
+    if (art) {
+      setAmbientBackground(art);
+      if (!$('home').hidden) setHeroBackground(art);
+    }
+    if (!$('home').hidden) {
+      renderHeroContent(item);
+    }
   }
 
   function restoreHoverBackground() {
@@ -226,8 +273,12 @@
     hoverLeaveTimer = setTimeout(() => {
       hoverLeaveTimer = null;
       hoveringCard = false;
+      previewItem = null;
       const spot = spotlight[featureIndex];
-      if (!$('home').hidden && spot) setHeroBackground(spot.background || spot.poster || '');
+      if (!$('home').hidden && spot) {
+        setHeroBackground(spot.background || spot.poster || '');
+        renderHeroContent(spot);
+      }
       if (!$('home').hidden && scrollY < 180) setAmbientBackground('');
       else if (!$('home').hidden) setAmbientBackground(spot?.background || spot?.poster || '');
       else setAmbientBackground('');
@@ -523,8 +574,11 @@
   function facts(m) {
     const line = el('div', 'facts');
     const rt = makeRtPill(rtCache.get(m.id), false);
-    if (rt) line.append(rt);
-    if (m.rating && !['N/A', '0', '0.0'].includes(m.rating)) line.append(el('span', 'rating', '★ ' + m.rating));
+    if (rt) {
+      line.append(rt);
+    } else if (m.rating && !['N/A', '0', '0.0'].includes(m.rating)) {
+      line.append(el('span', 'rating', '★ ' + m.rating));
+    }
     const typeLabel = m.type === 'series' ? 'Show' : '';
     for (const label of [typeLabel, m.year, m.runtime, m.genres.slice(0, 3).join(' · ')]) {
       if (label) line.append(el('span', '', label));
@@ -537,7 +591,8 @@
       saved = isSaved(m) ? saved.filter(x => x.id !== m.id) : [m, ...saved];
       persist();
       if ($('details').open) drawButtons();
-      if (spotlight[featureIndex]?.id === m.id) feature(featureIndex);
+      const activeHero = previewItem || spotlight[featureIndex];
+      if (activeHero?.id === m.id) renderHeroContent(activeHero);
       if (location.hash === '#library') library();
     });
   }
@@ -555,9 +610,6 @@
       img.src = m.poster;
       img.onerror = () => img.remove();
       cover.append(img);
-    }
-    if (m.type === 'series') {
-      cover.append(el('span', 'typeBadge', 'Show'));
     }
     const hover = el('span', 'cardHover');
     const scores = el('span', 'cardScores');
@@ -585,7 +637,7 @@
     renderCardScores(b, m);
 
     const onEnter = () => {
-      queueRatings(m.id, true);
+      queueRatings(m, true);
       previewHoverBackground(m);
     };
     b.addEventListener('pointerenter', onEnter);
@@ -611,7 +663,7 @@
     header.append(el('h2', '', name), arrows);
     track.append(...items.map(card));
     row.append(header, track);
-    queueRatings(items.map(i => i.id));
+    queueRatings(items);
     return row;
   }
 
@@ -646,13 +698,12 @@
 
   // ---- Hero Spotlight ----
   let spotlight = [], featureIndex = 0;
-  function feature(index) {
-    const m = spotlight[index];
+  let previewItem = null;
+  let heroRenderToken = 0;
+
+  function renderHeroContent(m) {
     if (!m) return;
-    featureIndex = index;
-    if (!hoveringCard) {
-      setHeroBackground(m.background || m.poster || '');
-    }
+    const token = ++heroRenderToken;
     const title = el('h1', '', m.name);
     const actions = el('div', 'actions');
     const prog = resume(m);
@@ -664,8 +715,20 @@
     if (m.logo) {
       const img = el('img', 'logo');
       img.alt = m.name;
-      img.onload = () => title.replaceChildren(img);
+      img.onload = () => {
+        if (heroRenderToken === token) title.replaceChildren(img);
+      };
       img.src = m.logo;
+    }
+  }
+
+  function feature(index) {
+    const m = spotlight[index];
+    if (!m) return;
+    featureIndex = index;
+    if (!hoveringCard) {
+      setHeroBackground(m.background || m.poster || '');
+      renderHeroContent(m);
     }
     $('dots').replaceChildren(...spotlight.map((item, i) => {
       const b = button('', null, () => feature(i));
@@ -733,7 +796,7 @@
       const heroPool = interleave(movies.filter(m => m.background), shows.filter(s => s.background));
       spotlight = heroPool.length ? heroPool.slice(0, 6) : interleave(movies, shows).slice(0, 6);
       feature(0);
-      queueRatings(spotlight.map(x => x.id));
+      queueRatings(spotlight);
 
       if (wantMovies && movies.length) $('shelves').append(shelf('Popular movies', movies.slice(0, 24)));
       if (wantShows && shows.length) $('shelves').append(shelf('Popular shows', shows.slice(0, 24)));
@@ -761,7 +824,7 @@
   function library() {
     const items = saved.filter(x => activeFilter === 'all' || (x.type || 'movie') === activeFilter);
     $('results').replaceChildren(...items.map(card));
-    queueRatings(items.map(i => i.id));
+    queueRatings(items);
     $('message').textContent = items.length ? '' : (saved.length ? 'Nothing matching this filter in My list.' : 'Add a movie or show to My list to keep it here.');
   }
 
@@ -777,7 +840,7 @@
         const items = await mixedCatalog(term, '', activeFilter);
         if (id !== searchID) return;
         $('results').replaceChildren(...items.map(card));
-        queueRatings(items.map(i => i.id));
+        queueRatings(items);
         $('message').textContent = items.length ? '' : 'No matching titles found.';
       } catch {
         if (id === searchID) $('message').textContent = 'Search failed. Try again.';
@@ -957,7 +1020,7 @@
     selectedSeasons = [];
     selectedEpisode = null;
     activeSeasonNum = 1;
-    queueRatings(m.id, true);
+    queueRatings(m, true);
     drawDetails();
     $('details').showModal();
     $('details').scrollTop = 0;
