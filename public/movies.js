@@ -53,7 +53,12 @@
   async function sharedRequest(path) {
     const response = await fetch('/api/movies/' + path, { credentials: 'same-origin',
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25000) });
-    if (!response.ok) throw Error('Shared playback unavailable');
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      const reason = String(data.reason || '');
+      const msg = /^(Torrentio HTTP [0-9]{3}|Unexpected provider response|Provider unreachable)$/.test(reason) ? reason : 'Shared playback HTTP ' + response.status;
+      throw Error(msg);
+    }
     return response.json();
   }
   let providerRevision = 0;
@@ -385,9 +390,9 @@
         b.title = 'Play source ' + (i + 1);
         $('sources').append(b);
       });
-    } catch {
+    } catch (err) {
       if (id !== loadID || rev !== providerRevision) return;
-      $('streamStatus').textContent = 'Could not load sources. Check your connection and TorBox settings.';
+      $('streamStatus').textContent = shared ? 'Could not load sources. ' + err.message : 'Could not load sources. Check your connection and TorBox settings.';
     }
     $('sources').append(button('Add-on settings', 'sliders', settings, 'source'));
     $('sourcePanel').scrollIntoView({ block: 'nearest' });
