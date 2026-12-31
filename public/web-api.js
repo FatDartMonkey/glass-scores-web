@@ -182,12 +182,25 @@
           if (payload.ok && Array.isArray(payload.streams) && payload.streams.length) {
             return payload;
           }
-          // If the server explicitly resolved a terminal reason (finished, no match, rate limit), return it.
-          if (payload.reason && payload.reason !== 'CONFIG_REQUIRED' && payload.reason !== 'RESOLVE_ERROR') {
+          // Only stop on game-level terminal reasons; if the server could not reach
+          // the provider (for example a Cloudflare edge manifest 403), fall back to
+          // direct browser CORS fetch against the addon manifest.
+          const serverFallbackReasons = new Set([
+            'CONFIG_REQUIRED',
+            'RESOLVE_ERROR',
+            'ADDON_REQUEST_FAILED',
+            'CATALOGS_UNAVAILABLE',
+            'CATALOG_FETCH_FAILED',
+            'STREAM_LOOKUP_FAILED'
+          ]);
+          if (payload.reason && !serverFallbackReasons.has(payload.reason)) {
             return payload;
           }
           const browserResult = await resolveBrowserLiveStream(game, options);
           if (browserResult && browserResult.ok) return browserResult;
+          if (browserResult && browserResult.reason && browserResult.reason !== 'BROWSER_PROVIDER_FETCH_FAILED') {
+            return browserResult;
+          }
           return payload;
         }
       }
@@ -237,13 +250,21 @@
     }
 
     const manifestUrl = String(config.manifestUrl).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
-    const response = await fetch(manifestUrl, {
-      method: 'GET',
-      mode: 'cors',
-      credentials: 'omit',
-      cache: forceRefresh ? 'no-store' : 'default',
-      headers: { 'Accept': 'application/json' }
-    });
+    let response;
+    try {
+      response = await fetch(manifestUrl, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: forceRefresh ? 'no-store' : 'default',
+        headers: { 'Accept': 'application/json' }
+      });
+    } catch (error) {
+      const detail = error && error.name === 'TypeError'
+        ? 'The browser could not reach the Sports Streams manifest directly (network or CORS blocked).'
+        : String(error && error.message || error);
+      throw new Error('Sports Streams browser manifest request failed: ' + detail);
+    }
     if (!response.ok) {
       throw new Error('Sports Streams browser manifest request failed (HTTP ' + response.status + ').');
     }

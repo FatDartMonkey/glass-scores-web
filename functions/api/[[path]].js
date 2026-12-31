@@ -74,7 +74,11 @@ async function probeProviderJson(target) {
   try {
     const response = await fetch(target, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (compatible; GlassScores/2.1)"
+      },
       signal: AbortSignal.timeout(12000)
     });
     const result = {

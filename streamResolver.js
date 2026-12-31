@@ -423,7 +423,11 @@ async function fetchJson(url, fetchImpl) {
 
       const response = await fetcher(url, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'User-Agent': 'Mozilla/5.0 (compatible; GlassScores/2.1)'
+        },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
       if (response && response.status === 429) {
@@ -928,7 +932,9 @@ async function loadAddonContext(options = {}) {
     resource === 'stream' || (resource && resource.name === 'stream')
   );
   if (!hasCatalog || !hasStreams) {
-    throw new Error('The configured addon does not expose both catalog and stream resources.');
+    const error = new Error('The configured addon does not expose both catalog and stream resources.');
+    error.code = 'ADDON_UNSUPPORTED';
+    throw error;
   }
 
   return { manifest, base, configPath, manifestFallbackUsed };
@@ -1758,10 +1764,20 @@ function resolverErrorResult(error, configPath, fallbackMessage) {
       configPath
     };
   }
+  if (error && error.code === 'ADDON_UNSUPPORTED') {
+    return {
+      ok: false,
+      reason: 'ADDON_UNSUPPORTED',
+      message: String(error.message || 'This addon manifest does not expose both catalog and stream resources.'),
+      configPath
+    };
+  }
   return {
     ok: false,
     reason: 'ADDON_REQUEST_FAILED',
     message: String(error && error.message || error || fallbackMessage),
+    ...(error && error.status ? { status: Number(error.status) } : {}),
+    ...(error && error.stage ? { stage: String(error.stage) } : {}),
     configPath
   };
 }
@@ -1779,33 +1795,7 @@ async function resolveStreamUncached(gameInput, options = {}) {
     const configPath = options.configPath;
 
     try {
-      const manifestUrl = await loadManifestUrl(
-        configPath,
-        options.defaultManifestUrl
-      );
-      const base = addonBase(manifestUrl);
-      const manifest = await fetchCachedJson(
-        manifestUrl,
-        options.fetchImpl,
-        MANIFEST_CACHE_MS
-      );
-
-      const resources = Array.isArray(manifest.resources) ? manifest.resources : [];
-      const hasCatalog = resources.some((resource) =>
-        resource === 'catalog' || (resource && resource.name === 'catalog')
-      );
-      const hasStreams = resources.some((resource) =>
-        resource === 'stream' || (resource && resource.name === 'stream')
-      );
-
-      if (!hasCatalog || !hasStreams) {
-        return {
-          ok: false,
-          reason: 'ADDON_UNSUPPORTED',
-          message: 'This addon manifest does not expose both catalog and stream resources.',
-          configPath
-        };
-      }
+      const { manifest, base } = await loadAddonContext({ ...options, forceRefresh: false });
 
       return await resolveAnyLiveCatalogStreams(
         manifest,
@@ -1832,16 +1822,7 @@ async function resolveStreamUncached(gameInput, options = {}) {
 
   const configPath = options.configPath;
   try {
-    const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
-    const base = addonBase(manifestUrl);
-    const manifest = await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
-
-    const resources = Array.isArray(manifest.resources) ? manifest.resources : [];
-    const hasCatalog = resources.some((resource) => resource === 'catalog' || (resource && resource.name === 'catalog'));
-    const hasStreams = resources.some((resource) => resource === 'stream' || (resource && resource.name === 'stream'));
-    if (!hasCatalog || !hasStreams) {
-      return { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'This addon manifest does not expose both catalog and stream resources.' };
-    }
+    const { manifest, base } = await loadAddonContext({ ...options, forceRefresh: false });
     // TEMPORARY TEST MODE: scan the general live catalog instead of
     // requiring the event to match one of the ESPN-supported leagues.
     if (options.allowAnyLiveFallback === true) {
@@ -2015,15 +1996,7 @@ async function resolveGameRecap(gameInput, options = {}) {
 
   const configPath = options.configPath;
   try {
-    const manifestUrl = await loadManifestUrl(configPath, options.defaultManifestUrl);
-    const base = addonBase(manifestUrl);
-    const manifest = await fetchCachedJson(manifestUrl, options.fetchImpl, MANIFEST_CACHE_MS);
-    const resources = Array.isArray(manifest && manifest.resources) ? manifest.resources : [];
-    const hasCatalog = resources.some((resource) => resource === 'catalog' || (resource && resource.name === 'catalog'));
-    const hasStreams = resources.some((resource) => resource === 'stream' || (resource && resource.name === 'stream'));
-    if (!hasCatalog || !hasStreams) {
-      return { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'The configured addon does not expose both catalog and stream resources.' };
-    }
+    const { manifest, base } = await loadAddonContext({ ...options, forceRefresh: false });
 
     const catalogRows = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
     const recapCatalogs = catalogRows.filter((catalog) => {
