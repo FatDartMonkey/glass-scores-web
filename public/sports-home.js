@@ -352,6 +352,10 @@
         statusEl.textContent = (result && (result.message || result.error)) || 'No compatible streams found for this matchup yet.';
         return;
       }
+      if (autoPlayFirst) {
+        panel.hidden = true;
+        launchStream(streamList, 0);
+      }
       statusEl.textContent = `${streamList.length} source${streamList.length === 1 ? '' : 's'} available · Select one to play`;
       streamList.forEach((stream, idx) => {
         const rowBtn = document.createElement('button');
@@ -365,11 +369,9 @@
         rowBtn.onclick = () => launchStream(streamList, idx);
         listEl.append(rowBtn);
       });
-      if (autoPlayFirst) {
-        launchStream(streamList, 0);
-      }
     } catch (error) {
       if (seq !== detailLoadSeq) return;
+      panel.hidden = false;
       statusEl.className = 'nuvio-source-status error';
       statusEl.textContent = String((error && error.message) || 'Could not load streams.');
     }

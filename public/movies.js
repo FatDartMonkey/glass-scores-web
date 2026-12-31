@@ -496,12 +496,12 @@
 
   function connection(message) {
     if (shared) {
-      $('light').classList.add('on');
+      $('light')?.classList.add('on');
       for (const node of $('config').querySelectorAll('label, input, .actions, p:not(#connection)')) node.hidden = true;
       $('connection').textContent = 'This site provides TorBox playback for movies and shows. No personal key is needed.';
       return;
     }
-    $('light').classList.toggle('on', Boolean(secret));
+    $('light')?.classList.toggle('on', Boolean(secret));
     $('forget').hidden = !secret;
     $('connection').textContent = message || (secret ? 'TorBox configuration saved.' : 'No account connected.');
     $('key').placeholder = secret ? 'Paste a replacement only to change accounts' : 'Paste your key or manifest URL';
@@ -512,7 +512,7 @@
     connection();
     $('config').showModal();
   }
-  $('settings').onclick = settings;
+  if ($('settings')) $('settings').onclick = settings;
   $('config').onclose = () => { $('key').value = ''; };
 
   async function restore() {
@@ -1110,6 +1110,17 @@
     $('sources').replaceChildren();
     if (!options.silent) $('sourcePanel').scrollIntoView({ block: 'nearest' });
 
+    const renderSourceRows = (choices) => {
+      $('sources').replaceChildren();
+      choices.forEach((s, i) => {
+        const b = button('', null, () => choose(s, b, id, i), 'source');
+        b.append(el('strong', '', s.quality), el('small', '', [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ')), icon('play'));
+        b.title = 'Play source ' + (i + 1);
+        $('sources').append(b);
+      });
+      $('sources').append(button('Add-on settings', 'sliders', settings, 'source'));
+    };
+
     try {
       const data = shared
         ? await discover(targetItem, targetEp)
@@ -1117,24 +1128,24 @@
       if (id !== loadID || rev !== providerRevision) return false;
       const choices = shared ? data.streams : api.sources(data.streams);
       movieChoices = choices;
-      $('streamStatus').textContent = choices.length
-        ? 'TorBox · Starting first source. Switch anytime from Sources in the player.'
-        : ('No compatible cached sources found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. Try another ' + (targetEp ? 'episode.' : 'movie.'));
-      const rowButtons = [];
-      choices.forEach((s, i) => {
-        const b = button('', null, () => choose(s, b, id, i), 'source');
-        b.append(el('strong', '', s.quality), el('small', '', [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ')), icon('play'));
-        b.title = 'Play source ' + (i + 1);
-        $('sources').append(b);
-        rowButtons.push(b);
-      });
-      $('sources').append(button('Add-on settings', 'sliders', settings, 'source'));
-      if (choices.length) {
-        const ok = await choose(choices[0], rowButtons[0], id, 0);
-        if (id !== loadID || rev !== providerRevision) return false;
-        return ok;
+      if (!choices.length) {
+        $('streamStatus').textContent = 'No compatible cached sources found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. Try another ' + (targetEp ? 'episode.' : 'movie.');
+        renderSourceRows(choices);
+        return false;
       }
-      return false;
+      $('streamStatus').textContent = 'Opening first stream…';
+      const ok = await choose(choices[0], null, id, 0);
+      if (id !== loadID || rev !== providerRevision) return false;
+      if (!ok) {
+        renderSourceRows(choices);
+      } else {
+        // Keep the source list hidden while the player is launching; populate quietly
+        // after open so it's ready if the user closes the player and wants to pick manually.
+        $('sourcePanel').hidden = true;
+        renderSourceRows(choices);
+        $('streamStatus').textContent = 'TorBox · Select a source or tap Watch to autoplay.';
+      }
+      return ok;
     } catch (err) {
       if (id !== loadID || rev !== providerRevision) return false;
       $('streamStatus').textContent = shared

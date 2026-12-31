@@ -687,6 +687,33 @@
       await new Promise(resolve => window.setTimeout(resolve, 1200));
 
       let mediaUrl = resolvedSourceUrl;
+      if (currentPlayerPayload && currentPlayerPayload.isMovie) {
+        const playUrlObj = new URL(resolvedSourceUrl);
+        if (/^\/api\/movies\/play\/([\w-]+)$/.test(playUrlObj.pathname) && playUrlObj.origin === location.origin) {
+          showStatus('Preparing direct TV video link…', false);
+          try {
+            const castRes = await fetch('/api/movies/cast-url', {
+              method: 'POST',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ playUrl: playUrlObj.pathname }),
+              signal: AbortSignal.timeout(15000)
+            });
+            if (castRes.ok) {
+              const castData = await castRes.json().catch(() => null);
+              if (castData && castData.ok && typeof castData.url === 'string' && /^https:\/\//i.test(castData.url)) {
+                mediaUrl = castData.url;
+                if (castData.contentType) contentType = castData.contentType;
+              }
+            }
+          } catch (_) {}
+        } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) {
+          contentType = 'video/x-matroska';
+        } else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) {
+          contentType = 'video/webm';
+        }
+      }
       if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
         const response = await fetch('/api/cast/session', {
@@ -747,24 +774,27 @@
       if (resumeAt > 0) request.currentTime = resumeAt;
       const castResult = await castContext.getCurrentSession().loadMedia(request);
       stopPlayback();
-      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…');
+      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', false);
       updateCastControls();
       console.info('Scores and Streams Cast load accepted:', {
         mediaSessionId: castResult && castResult.mediaSessionId,
         playerState: castResult && castResult.playerState,
-        mediaUrlIsRelay: mediaUrl.includes('/api/cast/relay/')
+        contentType,
+        mediaUrlIsDirect: !mediaUrl.includes('/api/movies/play/') && !mediaUrl.includes('/api/cast/relay/')
       });
     } catch (error) {
       console.error('Cast media load failed:', error);
-      const message = 'Chromecast could not load this stream: ' +
-        String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error') +
-        '.';
+      const detail = String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
+      const hint = currentPlayerPayload && currentPlayerPayload.isMovie && hasAlternateSources()
+        ? ' Try another source (e.g., 1080p MP4).'
+        : '';
+      const message = 'Chromecast could not load this stream: ' + detail + '.' + hint;
       if (phonePlaybackStopped) {
         // Restore the phone player if TV handoff fails.
         playSource(selectedIndex);
-        showStatus(message + ' Restarting playback on this phone…');
+        showStatus(message + ' Restarting playback on this phone…', hasAlternateSources());
       } else {
-        showStatus(message);
+        showStatus(message, hasAlternateSources());
       }
     } finally {
       castLoadInProgress = false;

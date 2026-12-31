@@ -955,6 +955,49 @@ async function sharedMovies(request, env, url) {
       }
       return jsonResponse(200, { streams });
     }
+    if (url.pathname === "/api/movies/cast-url") {
+      const playPath = String(input?.playUrl || "").trim();
+      const pm = /^\/api\/movies\/play\/([\w-]+)$/.exec(playPath);
+      if (!pm) return fail(400);
+      const source = await decryptRelayToken(pm[1], tokenEnv);
+      if (!source?.url) return fail(403);
+      let target = new URL(source.url);
+      let detectedType = "";
+      for (let n = 0; n < 6; n++) {
+        if (!allowedApi(target) && !allowedMedia(target)) return jsonResponse(200, { ok: false });
+        const probe = await fetch(target.href, {
+          method: "GET",
+          redirect: "manual",
+          headers: { Range: "bytes=0-0" },
+          signal: AbortSignal.timeout(12000)
+        }).catch(() => null);
+        if (!probe) return jsonResponse(200, { ok: false });
+        await probe.body?.cancel().catch(() => {});
+        if ([301, 302, 303, 307, 308].includes(probe.status)) {
+          const loc = probe.headers.get("Location");
+          if (!loc) return jsonResponse(200, { ok: false });
+          target = new URL(loc, target);
+          continue;
+        }
+        detectedType = (probe.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        break;
+      }
+      const host = target.hostname.toLowerCase();
+      const leakedKey = target.href.toLowerCase().includes(key.toLowerCase()) ||
+        /[?&]token=/i.test(target.search) ||
+        host === "api.torbox.app";
+      if (leakedKey || (!allowedApi(target) && !allowedMedia(target))) {
+        return jsonResponse(200, { ok: false });
+      }
+      let contentType = detectedType && detectedType.startsWith("video/") ? detectedType : "";
+      if (!contentType) {
+        if (/\.mkv$/i.test(target.pathname)) contentType = "video/x-matroska";
+        else if (/\.webm$/i.test(target.pathname)) contentType = "video/webm";
+        else if (/\.mov$/i.test(target.pathname)) contentType = "video/quicktime";
+        else contentType = "video/mp4";
+      }
+      return jsonResponse(200, { ok: true, url: target.href, contentType });
+    }
     if (url.pathname !== "/api/movies/select") return fail(404);
     const selected = await decryptRelayToken(String(input.ticket || ""), tokenEnv);
     if (!selected?.hash || !/^[0-9a-f]{40}$/.test(selected.hash)) return fail(403);
@@ -1021,7 +1064,11 @@ async function sharedMovies(request, env, url) {
       await upstream.body?.cancel();
       return fail(upstream.status === 416 ? 416 : 502, upstream.status === 416 ? undefined : "TorBox HTTP " + upstream.status);
     }
-    const type = rawType && rawType.startsWith("video/") ? rawType : "video/mp4";
+    const extType = /\.mkv$/i.test(target.pathname) ? "video/x-matroska"
+      : /\.webm$/i.test(target.pathname) ? "video/webm"
+        : /\.mov$/i.test(target.pathname) ? "video/quicktime"
+          : "video/mp4";
+    const type = rawType && rawType.startsWith("video/") ? rawType : extType;
     const headers = new Headers({
       "Content-Type": type,
       "Cache-Control": "private, no-store",
