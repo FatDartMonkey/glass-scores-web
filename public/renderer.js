@@ -4450,8 +4450,8 @@
     const launcherTitle = document.querySelector('.watch-launcher-title');
     if (launcherTitle) {
       launcherTitle.textContent = isRecap
-        ? 'Premium game recap · opens in the player'
-        : 'Live streams open in a separate window';
+        ? 'Game recap · opens in the cinema player'
+        : 'Live stream · opens in the cinema player';
     }
     setWatchStatus(
       forceRefresh
@@ -13583,6 +13583,8 @@ document.addEventListener(
     }
   }
 
+  window.__openStatsDrawer = openStatsDrawer;
+  window.__closeStatsDrawer = closeStatsDrawer;
   init();
 })();
 

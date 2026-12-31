@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090a0e">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://torrentio.strem.fun https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io https://*.strem.io; img-src 'self' https:; media-src https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://torrentio.strem.fun https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io https://*.strem.io; img-src 'self' https:; media-src 'self' https:; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Movies · Glass Scores</title>
-  <link rel="stylesheet" href="/movies.css">
+  <link rel="stylesheet" href="/movies.css?v=nuvio-cast-20261231">
   <script defer src="/movie-addon.js"></script>
-  <script defer src="/movies.js"></script>
+  <script defer src="/movies.js?v=nuvio-cast-20261231"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -22,13 +22,15 @@
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="sports" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10h2m-2 4h2m6-4h2m-2 4h2"/></symbol>
   </svg>
   <header>
-    <a class="scores" href="/"><svg><use href="#back"/></svg>Scores</a>
-    <nav aria-label="Movies">
+    <a class="scores brand" href="/" aria-label="Glass Scores home">GLASS <span>SCORES</span></a>
+    <nav aria-label="Browse">
       <a href="#home" aria-current="page"><svg><use href="#homeIcon"/></svg>Home</a>
       <a href="#search"><svg><use href="#magnify"/></svg>Search</a>
       <a href="#library"><svg><use href="#bookmark"/></svg>My list</a>
+      <a href="/"><svg><use href="#sports"/></svg>Sports</a>
     </nav>
     <button id="settings"><svg><use href="#sliders"/></svg>Add-on<span id="light"></span></button>
   </header>
@@ -75,11 +77,8 @@
       </section>
     </div>
   </dialog>
-  <dialog id="cinema" aria-labelledby="nowPlaying">
-    <button class="close" aria-label="Close video"><svg><use href="#cross"/></svg></button>
-    <h2 id="nowPlaying"></h2>
-    <video id="video" controls playsinline preload="none"></video>
-    <p id="videoStatus" role="status"></p>
+  <dialog id="cinema" aria-label="Movie player">
+    <iframe id="cinemaFrame" title="Glass Scores Movie Player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
   </dialog>
 </body>
 </html>

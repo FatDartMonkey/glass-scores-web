@@ -4,8 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <script>
-    // Set the mobile layout before CSS is evaluated. Android may report a
-    // desktop-width layout viewport (for example with desktop-site mode).
     (function () {
       var ua = navigator.userAgent || '';
       var appleMobile = /iPhone|iPod|iPad/i.test(ua) ||
@@ -19,846 +17,837 @@
       }
     })();
   </script>
-
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#050608">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org https://www.gstatic.com https://www.google.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; media-src 'self' https: blob: http:; connect-src 'self' https: wss: blob: data: http:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
-  <title>Glass Scores Live Player</title>
+  <title>Glass Scores · Live Player</title>
   <style>
-    :root { color-scheme: dark; font-family: Segoe UI, Inter, Arial, sans-serif; }
+    :root {
+      color-scheme: dark;
+      --bg: #050608;
+      --surface: rgba(18, 20, 28, 0.76);
+      --surface-strong: rgba(21, 23, 30, 0.96);
+      --surface-hover: rgba(255, 255, 255, 0.16);
+      --border: rgba(255, 255, 255, 0.14);
+      --border-soft: rgba(255, 255, 255, 0.08);
+      --text: #f8f9fb;
+      --muted: #aeb4c2;
+      --accent: #ffffff;
+      --live: #ff5b62;
+      --cast: #73bcff;
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
     * { box-sizing: border-box; }
-    /* Keep the live player at its designed 1:1 viewport scale on touch devices. */
-    html, body { touch-action: pan-x pan-y; overscroll-behavior: none; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      touch-action: pan-x pan-y;
+      overscroll-behavior: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      position: relative;
+      display: block;
+    }
+
     button, select, input, video { touch-action: manipulation; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #050608; color: #f5f7fb; }
-    body { display: flex; flex-direction: column; }
-    .player-header { flex: 0 0 auto; min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 14px; background: #11151d; border-bottom: 1px solid rgba(255,255,255,.12); }
-    body.player-chrome-hidden .player-header { min-height: 0; max-height: 0 !important; padding-top: 0; padding-bottom: 0; border-bottom-width: 0; opacity: 0; transform: translateY(-12px); pointer-events: none; }
-    .player-header { overflow: hidden; opacity: 1; transform: translateY(0); transition: max-height .22s ease, min-height .22s ease, padding .22s ease, opacity .18s ease, transform .22s ease, border-width .22s ease; }
-    .brand { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-    .brand strong { font-size: 13px; letter-spacing: .02em; }
-    .brand span { color: #a8b1c1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .controls { display: flex; align-items: center; gap: 8px; }
-    google-cast-launcher { width: 36px; height: 36px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; flex: 0 0 auto; }
-    .video-controls-bar { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.88)); }
-    .video-control-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 38px; width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
-    .video-control-button:hover { background: rgba(255,255,255,.22); }
-    .video-time { flex: 0 0 auto; min-width: 42px; color: #e9edf5; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
-    .video-seek { flex: 1 1 auto; min-width: 36px; accent-color: #238cff; height: 24px; margin: 0; }
-    .video-volume-button { flex: 0 0 34px; width: 34px; min-width: 34px; padding: 0; background: transparent; border: 0; color: #fff; font-size: 17px; }
-    .video-volume { flex: 0 1 92px; width: 92px; min-width: 58px; max-width: 120px; height: 24px; margin: 0; accent-color: #238cff; }
-    @media (max-width: 480px) { .video-controls-bar { gap: 6px; padding-left: 8px; padding-right: 8px; } .video-volume { flex-basis: 62px; width: 62px; min-width: 48px; } .video-time { min-width: 36px; font-size: 10px; } }
-    .video-controls-bar google-cast-launcher { display: block; flex: 0 0 38px; width: 38px; height: 38px; --connected-color: #54a8ff; --disconnected-color: #f5f7fb; cursor: pointer; }
-    .video-controls-bar[hidden] { display: none; }
-    .video-controls-bar { opacity: 1; transform: translateY(0); transition: opacity .22s ease, transform .22s ease; }
-    .video-stage.controls-hidden .video-controls-bar { opacity: 0; transform: translateY(110%); pointer-events: none; }
+
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :focus-visible {
+      outline: 2px solid #8ddcff;
+      outline-offset: 2px;
+    }
+
+    svg.ico {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: none;
+      pointer-events: none;
+    }
+
+    /* Hidden native select synced with Nuvio source sheet */
+    .sr-select {
+      position: absolute !important;
+      width: 1px !important;
+      height: 1px !important;
+      padding: 0 !important;
+      margin: -1px !important;
+      overflow: hidden !important;
+      clip: rect(0, 0, 0, 0) !important;
+      white-space: nowrap !important;
+      border: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* Full-bleed cinema video stage */
+    .video-stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      overflow: hidden;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+
+    /* Soft cinema scrims appear with controls for effortless legibility */
+    .scrim-top,
+    .scrim-bottom {
+      position: fixed;
+      left: 0;
+      right: 0;
+      pointer-events: none;
+      z-index: 4;
+      opacity: 1;
+      transition: opacity 0.25s var(--ease);
+    }
+
+    .scrim-top {
+      top: 0;
+      height: 128px;
+      background: linear-gradient(180deg, rgba(5, 6, 8, 0.82) 0%, rgba(5, 6, 8, 0.35) 55%, transparent 100%);
+    }
+
+    .scrim-bottom {
+      bottom: 0;
+      height: 164px;
+      background: linear-gradient(0deg, rgba(5, 6, 8, 0.9) 0%, rgba(5, 6, 8, 0.42) 52%, transparent 100%);
+    }
+
+    body.player-chrome-hidden .scrim-top,
+    .video-stage.controls-hidden .scrim-bottom {
+      opacity: 0;
+    }
+
+    /* Floating Nuvio top bar */
+    .player-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: max(18px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 12px max(22px, env(safe-area-inset-left));
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.22s var(--ease), transform 0.24s var(--ease);
+      pointer-events: none;
+    }
+
+    .player-header > * { pointer-events: auto; }
+
+    body.player-chrome-hidden .player-header,
+    body.fullscreen .player-header {
+      opacity: 0;
+      transform: translateY(-16px);
+      pointer-events: none;
+    }
+
+    body.player-chrome-hidden .player-header > *,
+    body.fullscreen .player-header > * {
+      pointer-events: none;
+    }
+
+    /* Keep header usable in fullscreen when user moves mouse / taps */
+    body.fullscreen .video-stage.controls-visible ~ .player-header,
+    body.fullscreen:not(.player-chrome-hidden) .player-header {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .pill-btn,
+    .pill-capsule {
+      background: var(--surface);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+    }
+
+    .back-circle {
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+      transition: background 0.18s var(--ease), transform 0.18s var(--ease);
+    }
+
+    .back-circle:hover {
+      background: var(--surface-hover);
+      transform: translateX(-1px);
+    }
+
+    .brand {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+    }
+
+    .brand strong {
+      font-size: clamp(15px, 1.3vw, 18px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+
+    .brand-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--live);
+      flex: none;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 999px;
+      flex: 0 0 auto;
+    }
+
+    .nav-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      transition: background 0.18s var(--ease), color 0.18s var(--ease);
+    }
+
+    .nav-pill-btn:hover {
+      background: var(--surface-hover);
+    }
+
+    .nav-pill-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .nav-pill-btn.danger {
+      color: #ff9c9f;
+    }
+
+    google-cast-launcher {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      --connected-color: var(--cast);
+      --disconnected-color: var(--text);
+      cursor: pointer;
+      flex: 0 0 36px;
+      transition: background 0.18s var(--ease);
+    }
+
+    google-cast-launcher:hover {
+      background: var(--surface-hover);
+    }
+
+    /* Floating Nuvio bottom transport dock */
+    .video-controls-bar {
+      position: fixed;
+      z-index: 10;
+      left: 50%;
+      bottom: max(20px, env(safe-area-inset-bottom));
+      transform: translate(-50%, 0);
+      width: min(1040px, calc(100% - 36px));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 56px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 42px rgba(0, 0, 0, 0.5);
+      opacity: 1;
+      transition: opacity 0.22s var(--ease), transform 0.24s var(--ease);
+    }
+
+    .video-stage.controls-hidden .video-controls-bar {
+      opacity: 0;
+      transform: translate(-50%, 18px);
+      pointer-events: none;
+    }
+
     .video-stage.controls-hidden { cursor: none; }
     .video-stage.controls-visible { cursor: default; }
-    @media (prefers-reduced-motion: reduce) { .video-controls-bar { transition: none; } }
-    .video-stage video { padding-bottom: 0; }
-    body.fullscreen .video-controls-bar { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-    body.video-element-fullscreen .video-controls-bar { display: none; }
-    select, button { min-height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16); background: #1b2230; color: #f5f7fb; padding: 0 10px; font: inherit; font-size: 12px; }
-    select { max-width: min(34vw, 260px); }
-    button { cursor: pointer; font-weight: 700; }
-    button:hover { background: #293449; }
-    .airplay-button { border-color: rgba(112, 174, 255, .42); background: linear-gradient(135deg, rgba(49, 116, 202, .28), rgba(27, 34, 48, .96)); }
-    .airplay-button:disabled { opacity: .55; cursor: wait; }
-    .video-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; }
-    video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
-    .status { position: absolute; left: 18px; bottom: 18px; max-width: min(640px, calc(100% - 36px)); padding: 10px 13px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: rgba(9,12,18,.82); color: #f5f7fb; font-size: 12px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
-    .status[hidden] { display: none; }
-    body.fullscreen .player-header { display: none; }
-    html:fullscreen { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #000 !important; }
-    html:fullscreen body { position: fixed !important; inset: 0 !important; display: flex !important; flex-direction: column !important; width: 100% !important; height: 100dvh !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #000 !important; }
-    html:fullscreen .player-header { display: none !important; }
-    html:fullscreen .video-stage { flex: 1 1 auto !important; width: 100% !important; height: 100% !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
-    html:fullscreen .cast-overlay { display: block !important; }
-    body.fullscreen { position: fixed; inset: 0; width: 100vw; height: 100dvh; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: #000; }
-    body.fullscreen .video-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; background: #000; }
-    body.fullscreen video { width: 100%; height: 100%; }
-    .cast-overlay { position: absolute; z-index: 12; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: block; width: 44px; height: 44px; padding: 4px; border-radius: 50%; background: rgba(18,22,30,.82); border: 1px solid rgba(255,255,255,.18); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 1; transition: opacity .28s ease; }
-    .cast-overlay svg { width: 25px; height: 25px; fill: currentColor; }
+
+    .video-control-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 38px;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      color: var(--text);
+      transition: background 0.18s var(--ease), transform 0.14s var(--ease);
+    }
+
+    .video-control-button:hover {
+      background: var(--surface-hover);
+    }
+
+    .video-control-button.primary-play {
+      background: #fafafa;
+      color: #090a0e;
+    }
+
+    .video-control-button.primary-play:hover {
+      background: #e1ebff;
+      transform: scale(1.04);
+    }
+
+    /* Toggle icons via data-state so JS stays clean */
+    #videoPlayPause .ico-pause,
+    #videoPlayPause[data-state="playing"] .ico-play { display: none; }
+    #videoPlayPause[data-state="playing"] .ico-pause { display: block; }
+
+    #videoMute .ico-muted,
+    #videoMute .ico-low,
+    #videoMute[data-state="muted"] .ico-high,
+    #videoMute[data-state="low"] .ico-high { display: none; }
+    #videoMute[data-state="muted"] .ico-muted,
+    #videoMute[data-state="low"] .ico-low { display: block; }
+
+    #videoFullscreen .ico-exit,
+    #videoFullscreen[data-state="active"] .ico-enter { display: none; }
+    #videoFullscreen[data-state="active"] .ico-exit { display: block; }
+
+    .video-time {
+      flex: 0 0 auto;
+      min-width: 40px;
+      color: #e9ecf3;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .video-duration-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .video-duration-wrap.is-live .video-time {
+      color: #ffffff;
+      letter-spacing: 0.04em;
+    }
+
+    /* Sleek range sliders */
+    input[type="range"].video-seek,
+    input[type="range"].video-volume {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+      height: 24px;
+      margin: 0;
+    }
+
+    input[type="range"].video-seek {
+      flex: 1 1 auto;
+      min-width: 40px;
+    }
+
+    input[type="range"].video-volume {
+      flex: 0 1 88px;
+      width: 88px;
+      min-width: 52px;
+    }
+
+    input[type="range"].video-seek::-webkit-slider-runnable-track,
+    input[type="range"].video-volume::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    input[type="range"].video-seek::-moz-range-track,
+    input[type="range"].video-volume::-moz-range-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    input[type="range"].video-seek::-webkit-slider-thumb,
+    input[type="range"].video-volume::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      margin-top: -4.5px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+      transition: transform 0.14s var(--ease);
+    }
+
+    input[type="range"].video-seek:hover::-webkit-slider-thumb,
+    input[type="range"].video-volume:hover::-webkit-slider-thumb {
+      transform: scale(1.18);
+    }
+
+    input[type="range"].video-seek:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    input[type="range"].video-seek:disabled::-webkit-slider-thumb {
+      display: none;
+    }
+
+    /* Status toast centered above dock */
+    .status {
+      position: fixed;
+      z-index: 8;
+      left: 50%;
+      bottom: calc(92px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      max-width: min(560px, calc(100% - 36px));
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(14, 16, 24, 0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
+      text-align: center;
+      pointer-events: none;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+
+    /* Fullscreen cast overlay button */
+    .cast-overlay {
+      position: fixed;
+      z-index: 12;
+      top: max(16px, env(safe-area-inset-top));
+      right: max(16px, env(safe-area-inset-right));
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      opacity: 1;
+      transition: opacity 0.22s var(--ease);
+    }
+
+    .cast-overlay svg { width: 21px; height: 21px; fill: currentColor; }
     .video-stage.controls-hidden .cast-overlay { opacity: 0; pointer-events: none; }
-    .cast-overlay[hidden] { display: none; }
-    @media (prefers-reduced-motion: reduce) { .cast-overlay { transition: none; } }
-    body:not(.fullscreen) .cast-overlay { display: none; }
-    body.fullscreen .cast-overlay, html:fullscreen .cast-overlay, html.stream-fullscreen .cast-overlay { display: block !important; visibility: visible !important; }
-    body.fullscreen .status { bottom: 22px; }
-    .player-multiview-overlay { position: fixed; z-index: 100000; inset: 0; display: flex; background: #080b11; }
-    .player-multiview-overlay[hidden] { display: none !important; }
-    .player-multiview-overlay iframe { width: 100%; height: 100%; flex: 1 1 auto; border: 0; background: #080b11; }
-    .player-multiview-close { position: absolute; z-index: 4; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.22); border-radius: 12px; background: rgba(18,24,34,.94); color: #fff; font-size: 26px; line-height: 1; }
-    @media (max-width: 620px) {
-      .player-header { flex-wrap: wrap; }
-      .controls { width: 100%; }
-      select { flex: 1 1 auto; max-width: none; }
+    body.fullscreen .cast-overlay,
+    html:fullscreen .cast-overlay,
+    html.stream-fullscreen .cast-overlay {
+      display: inline-flex;
     }
 
-
-
-    /* Mobile-first player refinements: keep every control inside the viewport. */
-    @media (max-width: 620px) {
-      html, body { width: 100%; height: 100%; height: 100dvh; }
-      .player-header {
-        display: flex; flex-direction: column; align-items: stretch; gap: 9px;
-        padding: max(10px, env(safe-area-inset-top)) 12px 10px;
-      }
-      .brand strong { font-size: 15px; }
-      .brand span { font-size: 12px; }
-      .controls {
-        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 7px; width: 100%;
-      }
-      .controls select {
-        grid-column: 1 / -1; width: 100%; min-width: 0; max-width: none; min-height: 42px;
-      }
-      .controls button { min-width: 0; min-height: 40px; padding-inline: 8px; white-space: nowrap; }
-      .video-stage { min-height: 0; overflow: hidden; }
-      .video-controls-bar {
-        left: 0; right: 0; bottom: 0; display: grid;
-        grid-template-columns: 38px 38px minmax(32px, 1fr) 38px 38px 38px;
-        grid-template-rows: 38px 38px;
-        grid-template-areas: "play current seek seek seek duration" "mute volume volume multiview pip fullscreen";
-        align-items: center; justify-items: center; column-gap: 5px; row-gap: 7px;
-        width: 100%; min-height: 0;
-        padding: 10px max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-        background: linear-gradient(180deg, rgba(0,0,0,.18), rgba(0,0,0,.94) 30%);
-      }
-      #videoPlayPause { grid-area: play; }
-      #videoCurrentTime { grid-area: current; }
-      #videoSeek { grid-area: seek; width: 100%; min-width: 0; }
-      #videoDuration { grid-area: duration; min-width: 0; font-size: 10px; }
-      #videoMute { grid-area: mute; }
-      #videoVolume { grid-area: volume; width: 100%; min-width: 0; max-width: none; }
-      #multiViewOverlayBtn { grid-area: multiview; }
-      #videoPip { grid-area: pip; }
-      #videoFullscreen { grid-area: fullscreen; }
-      .video-control-button {
-        width: 38px; height: 38px; min-height: 38px; flex: none;
-        font-size: 17px; touch-action: manipulation;
-      }
-      .video-time { font-size: 10px; min-width: 0; white-space: nowrap; }
-      .status {
-        left: 10px; right: 10px; bottom: calc(104px + env(safe-area-inset-bottom));
-        max-width: none; padding: 9px 11px; font-size: 11px;
-      }
-      body.fullscreen .video-controls-bar { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-      body.fullscreen .status { bottom: calc(108px + env(safe-area-inset-bottom)); }
-      .cast-overlay { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
-    }
-    @media (max-width: 360px) {
-      .video-controls-bar {
-        grid-template-columns: 34px 34px minmax(24px, 1fr) 34px 34px 34px;
-        column-gap: 3px;
-        padding-left: max(6px, env(safe-area-inset-left));
-        padding-right: max(6px, env(safe-area-inset-right));
-      }
-      .video-control-button { width: 34px; height: 34px; min-height: 34px; }
-      .controls button { font-size: 11px; }
+    /* Nuvio Source Picker Sheet (mirrors movies.html <dialog>) */
+    dialog.nuvio-sheet {
+      padding: 0;
+      color: var(--text);
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      width: min(500px, calc(100vw - 28px));
+      max-height: 80dvh;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
     }
 
-
-    /* Portrait-phone layout: use the available width without cropping broadcasts. */
-    @media screen and (max-width: 760px) and (orientation: portrait) {
-      html, body {
-        width: 100%;
-        height: 100%;
-        height: 100dvh;
-        min-height: 0;
-        overflow: hidden;
-      }
-      body { display: flex; flex-direction: column; }
-      .player-header {
-        flex: 0 0 auto;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        align-items: stretch;
-        gap: 9px;
-        width: 100%;
-        min-width: 0;
-        min-height: 0;
-        max-height: none;
-        padding: max(10px, env(safe-area-inset-top)) 12px 10px;
-        overflow: visible;
-      }
-      .brand { min-width: 0; width: 100%; }
-      .brand strong { font-size: 16px; line-height: 1.2; }
-      .brand span { font-size: 12px; }
-      .controls {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        align-items: stretch;
-        gap: 7px;
-        width: 100%;
-        min-width: 0;
-      }
-      .controls select {
-        grid-column: 1 / -1;
-        width: 100%;
-        min-width: 0;
-        max-width: none;
-        min-height: 42px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .controls button {
-        width: 100%;
-        min-width: 0;
-        min-height: 40px;
-        padding: 0 8px;
-        white-space: nowrap;
-        font-size: 12px;
-      }
-      .video-stage {
-        flex: 1 1 0;
-        width: 100%;
-        min-width: 0;
-        min-height: 0;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-      }
-      .video-stage > video {
-        display: block;
-        width: 100%;
-        height: 100%;
-        max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-        object-position: center center;
-      }
-      .video-controls-bar {
-        left: 0;
-        right: 0;
-        bottom: 0;
-        display: grid;
-        grid-template-columns: 38px 38px minmax(28px, 1fr) 38px 38px 38px;
-        grid-template-rows: 38px 38px;
-        grid-template-areas:
-          "play current seek seek seek duration"
-          "mute volume volume multiview pip fullscreen";
-        align-items: center;
-        justify-items: center;
-        gap: 6px;
-        width: 100%;
-        min-width: 0;
-        min-height: 0;
-        padding: 10px max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-        background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.94) 34%);
-      }
-      #videoPlayPause { grid-area: play; }
-      #videoCurrentTime { grid-area: current; }
-      #videoSeek { grid-area: seek; width: 100%; min-width: 0; }
-      #videoDuration { grid-area: duration; min-width: 0; font-size: 10px; }
-      #videoMute { grid-area: mute; }
-      #videoVolume { grid-area: volume; width: 100%; min-width: 0; max-width: none; }
-      #multiViewOverlayBtn { grid-area: multiview; }
-      #videoPip { grid-area: pip; }
-      #videoFullscreen { grid-area: fullscreen; }
-      .video-control-button {
-        width: 38px;
-        height: 38px;
-        min-height: 38px;
-        flex: none;
-        touch-action: manipulation;
-      }
-      .video-time { min-width: 0; font-size: 10px; white-space: nowrap; }
-      .status {
-        left: 10px;
-        right: 10px;
-        bottom: calc(108px + env(safe-area-inset-bottom));
-        max-width: none;
-        padding: 9px 11px;
-        font-size: 11px;
-      }
-      body.fullscreen .player-header { display: none; }
-      body.fullscreen .video-controls-bar {
-        padding-bottom: max(14px, env(safe-area-inset-bottom));
-      }
-      body.fullscreen .status {
-        bottom: calc(108px + env(safe-area-inset-bottom));
-      }
-      .cast-overlay {
-        top: max(10px, env(safe-area-inset-top));
-        right: max(10px, env(safe-area-inset-right));
-      }
-    }
-    @media screen and (max-width: 380px) and (orientation: portrait) {
-      .player-header { padding-left: 9px; padding-right: 9px; }
-      .video-controls-bar {
-        grid-template-columns: 34px 34px minmax(22px, 1fr) 34px 34px 34px;
-        column-gap: 3px;
-        padding-left: max(6px, env(safe-area-inset-left));
-        padding-right: max(6px, env(safe-area-inset-right));
-      }
-      .video-control-button { width: 34px; height: 34px; min-height: 34px; }
-      .controls button { font-size: 11px; }
+    dialog.nuvio-sheet::backdrop {
+      background: rgba(2, 3, 9, 0.72);
+      backdrop-filter: blur(10px);
     }
 
-
-    /* Mobile/tablet player layout: do not depend on orientation detection.
-       Some Android WebViews report a wide layout viewport even in portrait. */
-    @media screen and (max-width: 1100px), screen and (pointer: coarse) and (max-width: 1400px) {
-      html, body {
-        width: 100% !important;
-        max-width: 100% !important;
-        height: 100% !important;
-        height: 100dvh !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-        margin: 0 !important;
-        overflow: hidden !important;
-        overflow-x: clip !important;
-      }
-      body {
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: stretch !important;
-      }
-      .player-header {
-        position: relative !important;
-        display: grid !important;
-        grid-template-columns: minmax(0, 1fr) !important;
-        flex: 0 0 auto !important;
-        align-items: stretch !important;
-        justify-content: start !important;
-        gap: 7px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-        max-height: none !important;
-        padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)) !important;
-        overflow: hidden !important;
-        transform: none !important;
-      }
-      .brand {
-        display: flex !important;
-        flex-direction: column !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        gap: 2px !important;
-      }
-      .brand strong {
-        display: block !important;
-        max-width: 100% !important;
-        font-size: clamp(14px, 3.8vw, 18px) !important;
-        line-height: 1.2 !important;
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-      }
-      .brand span {
-        display: block !important;
-        max-width: 100% !important;
-        font-size: 12px !important;
-      }
-      .controls {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        align-items: stretch !important;
-        gap: 6px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        margin: 0 !important;
-      }
-      .controls > select {
-        display: block !important;
-        grid-column: 1 / -1 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        min-height: 38px !important;
-        box-sizing: border-box !important;
-        padding: 0 9px !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-      }
-      .controls > [hidden] { display: none !important; }
-      .controls > button {
-        display: block !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        min-height: 36px !important;
-        box-sizing: border-box !important;
-        padding: 0 6px !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        white-space: nowrap !important;
-        font-size: 11px !important;
-      }
-      .video-stage {
-        position: relative !important;
-        display: flex !important;
-        flex: 1 1 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-        height: auto !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-        align-items: center !important;
-        justify-content: center !important;
-      }
-      .video-stage > video {
-        position: relative !important;
-        display: block !important;
-        width: 100% !important;
-        height: 100% !important;
-        max-width: 100% !important;
-        max-height: 100% !important;
-        margin: auto !important;
-        object-fit: contain !important;
-        object-position: center center !important;
-      }
-      .video-controls-bar {
-        position: absolute !important;
-        z-index: 30 !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        display: grid !important;
-        grid-template-columns: 34px 36px minmax(20px,1fr) 36px 34px 34px 34px !important;
-        grid-template-rows: 36px 36px !important;
-        grid-template-areas:
-          "play current seek seek duration duration duration"
-          "mute volume volume multiview pip fullscreen fullscreen" !important;
-        align-items: center !important;
-        justify-items: center !important;
-        column-gap: 3px !important;
-        row-gap: 4px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        min-height: 0 !important;
-        box-sizing: border-box !important;
-        padding: 7px max(6px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)) !important;
-        background: linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.96) 38%) !important;
-      }
-      #videoPlayPause { grid-area: play !important; }
-      #videoCurrentTime { grid-area: current !important; }
-      #videoSeek { grid-area: seek !important; width: 100% !important; min-width: 0 !important; }
-      #videoDuration { grid-area: duration !important; min-width: 0 !important; font-size: 10px !important; }
-      #videoMute { grid-area: mute !important; }
-      #videoVolume { grid-area: volume !important; width: 100% !important; min-width: 0 !important; max-width: none !important; }
-      #multiViewOverlayBtn { grid-area: multiview !important; }
-      #videoPip { grid-area: pip !important; }
-      #videoFullscreen { grid-area: fullscreen !important; }
-      .video-controls-bar .video-control-button {
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        width: 34px !important;
-        height: 34px !important;
-        min-width: 34px !important;
-        min-height: 34px !important;
-        padding: 0 !important;
-        font-size: 15px !important;
-      }
-      .video-time { min-width: 0 !important; font-size: 10px !important; white-space: nowrap !important; }
-      .status {
-        left: 8px !important;
-        right: 8px !important;
-        bottom: calc(94px + env(safe-area-inset-bottom)) !important;
-        max-width: none !important;
-        font-size: 11px !important;
-      }
-      .cast-overlay {
-        top: max(8px,env(safe-area-inset-top)) !important;
-        right: max(8px,env(safe-area-inset-right)) !important;
-      }
-      body.fullscreen .player-header { display: none !important; }
-      body.fullscreen .video-stage {
-        flex: 1 1 auto !important;
-        width: 100% !important;
-        height: 100dvh !important;
-        max-width: 100% !important;
-      }
-    }
-    @media screen and (max-width: 390px) {
-      .video-controls-bar {
-        grid-template-columns: 30px 32px minmax(16px,1fr) 32px 30px 30px 30px !important;
-        column-gap: 2px !important;
-        padding-left: max(4px,env(safe-area-inset-left)) !important;
-        padding-right: max(4px,env(safe-area-inset-right)) !important;
-      }
-      .video-controls-bar .video-control-button {
-        width: 30px !important;
-        height: 30px !important;
-        min-width: 30px !important;
-        min-height: 30px !important;
-      }
-    }
-    @media screen and (max-height: 560px) and (pointer: coarse) {
-      .player-header { padding-top: 5px !important; padding-bottom: 5px !important; gap: 4px !important; }
-      .brand strong { font-size: 13px !important; }
-      .controls > select, .controls > button { min-height: 30px !important; }
-      .video-controls-bar { padding-bottom: max(5px,env(safe-area-inset-bottom)) !important; }
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 20px 22px 14px;
+      border-bottom: 1px solid var(--border-soft);
     }
 
-
-    /* Device-based mobile layout. This bypasses unreliable Android desktop-width
-       viewport reporting, which can leave phone controls in the desktop row. */
-    html.mobile-player-layout,
-    html.mobile-player-layout body {
-      width: 100% !important;
-      max-width: 100% !important;
-      height: 100% !important;
-      height: 100dvh !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      margin: 0 !important;
-      overflow: hidden !important;
-      overflow-x: clip !important;
-    }
-    html.mobile-player-layout body {
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: stretch !important;
-    }
-    html.mobile-player-layout .player-header {
-      position: relative !important;
-      display: grid !important;
-      grid-template-columns: minmax(0,1fr) !important;
-      align-items: stretch !important;
-      justify-content: start !important;
-      flex: 0 0 auto !important;
-      gap: 7px !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      max-height: none !important;
-      padding: max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left)) !important;
-      overflow: hidden !important;
-    }
-    html.mobile-player-layout .brand {
-      display: flex !important;
-      flex-direction: column !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      gap: 2px !important;
-    }
-    html.mobile-player-layout .brand strong {
-      display: block !important;
-      max-width: 100% !important;
-      font-size: 16px !important;
-      line-height: 1.2 !important;
-      white-space: nowrap !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-    }
-    html.mobile-player-layout .brand span {
-      display: block !important;
-      max-width: 100% !important;
-      font-size: 12px !important;
-    }
-    html.mobile-player-layout .controls {
-      display: grid !important;
-      grid-template-columns: repeat(2,minmax(0,1fr)) !important;
-      align-items: stretch !important;
-      gap: 6px !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      margin: 0 !important;
-    }
-    html.mobile-player-layout .controls > [hidden] { display: none !important; }
-    html.mobile-player-layout .controls > select {
-      display: block !important;
-      grid-column: 1 / -1 !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      min-height: 38px !important;
-      padding: 0 9px !important;
-      box-sizing: border-box !important;
-    }
-    html.mobile-player-layout .controls > button {
-      display: block !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      min-height: 36px !important;
-      padding: 0 6px !important;
-      box-sizing: border-box !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-      white-space: nowrap !important;
-      font-size: 11px !important;
-    }
-    html.mobile-player-layout .video-stage {
-      position: relative !important;
-      display: flex !important;
-      flex: 1 1 0 !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      height: auto !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      overflow: hidden !important;
-      align-items: center !important;
-      justify-content: center !important;
-    }
-    html.mobile-player-layout .video-stage > video {
-      position: relative !important;
-      display: block !important;
-      width: 100% !important;
-      height: 100% !important;
-      max-width: 100% !important;
-      max-height: 100% !important;
-      margin: auto !important;
-      object-fit: contain !important;
-      object-position: center center !important;
-    }
-    html.mobile-player-layout .video-controls-bar {
-      pointer-events: auto !important;
-      position: absolute !important;
-      z-index: 30 !important;
-      left: 0 !important;
-      right: 0 !important;
-      bottom: 0 !important;
-      display: grid !important;
-      grid-template-columns: 34px 36px minmax(18px,1fr) 34px 34px 34px 34px !important;
-      grid-template-rows: 36px 36px !important;
-      grid-template-areas:
-        "play current seek seek duration duration duration"
-        "mute volume volume multiview pip fullscreen fullscreen" !important;
-      align-items: center !important;
-      justify-items: center !important;
-      column-gap: 3px !important;
-      row-gap: 4px !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      padding: 7px max(6px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)) !important;
-      box-sizing: border-box !important;
-      background: linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.96) 38%) !important;
-    }
-    html.mobile-player-layout #videoPlayPause { grid-area: play !important; }
-    html.mobile-player-layout #videoCurrentTime { grid-area: current !important; }
-    html.mobile-player-layout #videoSeek { grid-area: seek !important; width: 100% !important; min-width: 0 !important; }
-    html.mobile-player-layout #videoDuration { grid-area: duration !important; min-width: 0 !important; font-size: 10px !important; }
-    html.mobile-player-layout #videoMute { grid-area: mute !important; }
-    html.mobile-player-layout #videoVolume { grid-area: volume !important; width: 100% !important; min-width: 0 !important; max-width: none !important; }
-    html.mobile-player-layout #multiViewOverlayBtn { grid-area: multiview !important; }
-    html.mobile-player-layout #videoPip { grid-area: pip !important; }
-    html.mobile-player-layout #videoFullscreen { grid-area: fullscreen !important; }
-    html.mobile-player-layout .video-controls-bar .video-control-button {
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      width: 34px !important;
-      height: 34px !important;
-      min-width: 34px !important;
-      min-height: 34px !important;
-      padding: 0 !important;
-      font-size: 15px !important;
-    }
-    html.mobile-player-layout .video-time {
-      min-width: 0 !important;
-      font-size: 10px !important;
-      white-space: nowrap !important;
-    }
-    html.mobile-player-layout .status {
-      left: 8px !important;
-      right: 8px !important;
-      bottom: calc(94px + env(safe-area-inset-bottom)) !important;
-      max-width: none !important;
-      font-size: 11px !important;
-    }
-    html.mobile-player-layout .cast-overlay {
-      top: max(8px,env(safe-area-inset-top)) !important;
-      right: max(8px,env(safe-area-inset-right)) !important;
-    }
-    html.mobile-player-layout body.fullscreen .player-header { display: none !important; }
-    html.mobile-player-layout body.fullscreen .video-stage {
-      flex: 1 1 auto !important;
-      width: 100% !important;
-      height: 100dvh !important;
-    }
-    @media screen and (max-width: 390px) {
-      html.mobile-player-layout .video-controls-bar {
-        grid-template-columns: 30px 32px minmax(14px,1fr) 32px 30px 30px 30px !important;
-        column-gap: 2px !important;
-        padding-left: max(4px,env(safe-area-inset-left)) !important;
-        padding-right: max(4px,env(safe-area-inset-right)) !important;
-      }
-      html.mobile-player-layout .video-controls-bar .video-control-button {
-        width: 30px !important;
-        height: 30px !important;
-        min-width: 30px !important;
-        min-height: 30px !important;
-      }
+    .sheet-head h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
     }
 
-
-    /* Mobile layout keeps the same inactivity-based chrome auto-hide behavior. */
-    html.mobile-player-layout .player-header {
-      transition: max-height .22s ease, min-height .22s ease, padding .22s ease, opacity .18s ease, transform .22s ease, border-width .22s ease;
-    }
-    html.mobile-player-layout .video-controls-bar {
-      pointer-events: auto !important;
-      transition: opacity .22s ease, transform .22s ease;
-    }
-    html.mobile-player-layout .video-controls-bar button,
-    html.mobile-player-layout .video-controls-bar input {
-      pointer-events: auto !important;
-      position: relative !important;
-      z-index: 31 !important;
-      touch-action: manipulation !important;
-    }
-    html.mobile-player-layout .video-stage > video {
-      pointer-events: auto !important;
+    .sheet-close {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-soft);
+      transition: background 0.18s var(--ease);
     }
 
+    .sheet-close:hover { background: var(--surface-hover); }
 
-    /* Tablet viewport correction: use the visible browser viewport, not the
-       layout viewport, which can be larger than the usable screen on Android. */
-    :root { --gs-visible-height: 100dvh; }
-    html.mobile-player-layout, html.mobile-player-layout body {
-      width: 100% !important;
-      max-width: 100% !important;
-      height: var(--gs-visible-height, 100dvh) !important;
-      min-height: 0 !important;
-      margin: 0 !important;
-      overflow: hidden !important;
+    .sheet-body {
+      padding: 14px 18px 20px;
+      overflow-y: auto;
+      max-height: calc(80dvh - 76px);
+      display: grid;
+      gap: 8px;
     }
-    html.mobile-player-layout body {
-      position: relative !important;
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: stretch !important;
+
+    .source-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid transparent;
+      text-align: left;
+      transition: background 0.16s var(--ease), border-color 0.16s var(--ease), transform 0.16s var(--ease);
     }
-    html.mobile-player-layout .video-stage {
-      position: relative !important;
-      flex: 1 1 0 !important;
-      width: 100% !important;
-      height: auto !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      max-height: none !important;
-      overflow: hidden !important;
-      padding: 0 !important;
-      margin: 0 !important;
+
+    .source-row:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: translateY(-1px);
     }
-    html.mobile-player-layout .video-stage > video {
-      display: block !important;
-      flex: 0 0 auto !important;
-      width: 100% !important;
-      height: 100% !important;
-      min-width: 0 !important;
-      min-height: 0 !important;
-      max-width: 100% !important;
-      max-height: 100% !important;
-      object-fit: contain !important;
-      object-position: center center !important;
+
+    .source-row.is-active {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.36);
     }
-    html.mobile-player-layout body.fullscreen,
-    html.mobile-player-layout:fullscreen body {
+
+    .source-row strong {
+      font-size: 14px;
+      font-weight: 700;
+      min-width: 56px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .source-row small {
+      color: var(--muted);
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1 1 auto;
+    }
+
+    .source-row .source-action {
+      margin-left: auto;
+      color: var(--text);
+      opacity: 0.78;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* MultiView overlay */
+    .player-multiview-overlay {
+      position: fixed;
+      z-index: 100000;
+      inset: 0;
+      display: flex;
+      background: #080b11;
+    }
+
+    .player-multiview-overlay iframe {
+      width: 100%;
+      height: 100%;
+      flex: 1 1 auto;
+      border: 0;
+      background: #080b11;
+    }
+
+    .player-multiview-close {
+      position: fixed;
+      z-index: 4;
+      top: max(12px, env(safe-area-inset-top));
+      right: max(12px, env(safe-area-inset-right));
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Fullscreen viewport lock */
+    html:fullscreen,
+    html:fullscreen body,
+    body.fullscreen {
       position: fixed !important;
       inset: 0 !important;
       width: 100vw !important;
-      height: var(--gs-visible-height, 100dvh) !important;
-      min-height: 0 !important;
-      max-height: none !important;
-      padding: 0 !important;
-      overflow: hidden !important;
+      height: 100dvh !important;
       background: #000 !important;
-    }
-    html.mobile-player-layout body.fullscreen .video-stage,
-    html.mobile-player-layout:fullscreen .video-stage {
-      position: absolute !important;
-      inset: 0 !important;
-      width: 100vw !important;
-      height: var(--gs-visible-height, 100dvh) !important;
-      min-height: 0 !important;
-      max-height: none !important;
-      flex: none !important;
       overflow: hidden !important;
     }
-    html.mobile-player-layout body.fullscreen .video-stage > video,
-    html.mobile-player-layout:fullscreen .video-stage > video {
-      width: 100% !important;
-      height: 100% !important;
-      max-width: 100% !important;
-      max-height: 100% !important;
-      object-fit: contain !important;
+
+    /* Responsive mobile refinements */
+    @media (max-width: 720px), (pointer: coarse) and (max-width: 900px) {
+      .player-header {
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+        gap: 10px;
+      }
+
+      .back-circle {
+        width: 38px;
+        height: 38px;
+        flex-basis: 38px;
+      }
+
+      .nav-pill-btn span.hide-sm { display: none; }
+      .nav-pill-btn { padding: 0 11px; height: 34px; font-size: 12px; }
+
+      .video-controls-bar {
+        width: calc(100% - 20px);
+        bottom: max(14px, env(safe-area-inset-bottom));
+        padding: 8px 10px;
+        gap: 6px;
+        border-radius: 24px;
+        display: grid;
+        grid-template-columns: 38px auto minmax(32px, 1fr) auto 36px 36px 36px;
+        grid-template-rows: auto;
+      }
+
+      .video-volume { display: none; }
+      .video-control-button { width: 36px; height: 36px; flex-basis: 36px; }
+      .video-time { min-width: 34px; font-size: 11px; }
+
+      .status {
+        bottom: calc(82px + env(safe-area-inset-bottom));
+        border-radius: 16px;
+        font-size: 12px;
+        padding: 9px 14px;
+      }
     }
-    html.mobile-player-layout .controls > #castButton {
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      min-width: 0 !important;
-      min-height: 38px !important;
-      width: auto !important;
-      padding: 0 10px !important;
-      white-space: nowrap !important;
+
+    @media (max-width: 440px) {
+      .video-controls-bar {
+        grid-template-columns: 36px auto minmax(24px, 1fr) auto 34px 34px;
+      }
+      #multiViewOverlayBtn { display: none; }
     }
-</style>
+
+    @media (prefers-reduced-motion: reduce) {
+      .player-header,
+      .video-controls-bar,
+      .scrim-top,
+      .scrim-bottom,
+      .cast-overlay {
+        transition: none !important;
+      }
+    }
+  </style>
 </head>
 <body>
-  <header class="player-header" id="playerHeader">
-    <div class="brand">
-      <strong>Glass Scores · Live Player</strong>
-      <span id="gameTitle">Connecting to stream…</span>
-    </div>
-    <div class="controls">
-      <select id="sourceSelect" aria-label="Stream source" disabled>
-        <option>Loading sources…</option>
-      </select>
-      <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
-      <button id="remotePlayPause" type="button" hidden>Pause TV</button>
-      <button id="castStop" type="button" hidden>Disconnect</button>
-      <button id="openMultiViewBtn" type="button" title="Open MultiView alongside this stream">▦ MultiView</button>
-      <button id="returnToScores" type="button">Back to Scores</button>
-
-
-    </div>
-  </header>
-  <main class="video-stage">
+  <main class="video-stage controls-visible">
     <video id="playerVideo" autoplay playsinline x-webkit-airplay="allow" airplay="allow"></video>
+    <div class="scrim-bottom" aria-hidden="true"></div>
+
     <div class="video-controls-bar" id="videoControlsBar" aria-label="Video controls">
-      <button class="video-control-button" id="videoPlayPause" type="button" aria-label="Play">▶</button>
+      <button class="video-control-button primary-play" id="videoPlayPause" type="button" aria-label="Play" data-state="paused">
+        <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/></svg>
+        <svg class="ico ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+
       <span class="video-time" id="videoCurrentTime">0:00</span>
       <input class="video-seek" id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="Seek video">
-      <span class="video-time" id="videoDuration">LIVE</span>
-      <button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute">🔊</button>
+
+      <span class="video-duration-wrap is-live" id="videoDurationWrap">
+        <span class="live-dot" id="liveDotIndicator" aria-hidden="true"></span>
+        <span class="video-time" id="videoDuration">LIVE</span>
+      </span>
+
+      <button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute" data-state="high">
+        <svg class="ico ico-high" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        <svg class="ico ico-low" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+        <svg class="ico ico-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+      </button>
       <input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
-      <button class="video-control-button" id="multiViewOverlayBtn" type="button" aria-label="Open MultiView" title="Open MultiView">▦</button>
-      <button class="video-control-button" id="videoPip" type="button" aria-label="Picture in Picture" title="Picture in Picture">▣</button>
-      <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
+
+      <button class="video-control-button" id="multiViewOverlayBtn" type="button" aria-label="Open MultiView" title="MultiView">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.8"/><rect x="13" y="3" width="8" height="8" rx="1.8"/><rect x="3" y="13" width="8" height="8" rx="1.8"/><rect x="13" y="13" width="8" height="8" rx="1.8"/></svg>
+      </button>
+
+      <button class="video-control-button" id="videoPip" type="button" aria-label="Picture in Picture" title="Picture in Picture">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+
+      <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen" data-state="inactive">
+        <svg class="ico ico-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/></svg>
+        <svg class="ico ico-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m8 0v-3a2 2 0 0 1 2-2h3"/></svg>
+      </button>
     </div>
+
     <button class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18v3h3a3 3 0 0 0-3-3Zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10Zm20-6H3a2 2 0 0 0-2 2v2h2V6h18v12h-9v2h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>
     </button>
-    <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing live stream…</div>
+
+    <div class="status" id="playerStatus" role="status" aria-live="polite">Preparing stream…</div>
   </main>
+
+  <div class="scrim-top" aria-hidden="true"></div>
+  <header class="player-header" id="playerHeader">
+    <div class="header-left">
+      <button id="returnToScores" class="back-circle pill-btn" type="button" aria-label="Back to Sports" title="Back">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+      </button>
+      <div class="brand">
+        <strong id="gameTitle">Connecting to stream…</strong>
+        <div class="brand-meta">
+          <span id="playerMetaLeague">Glass Scores</span>
+          <span aria-hidden="true">·</span>
+          <span id="playerMetaSource">Selecting source</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls pill-capsule">
+      <select id="sourceSelect" class="sr-select" aria-label="Stream source" disabled>
+        <option>Loading sources…</option>
+      </select>
+      <button id="sourcePickerBtn" class="nav-pill-btn" type="button" aria-haspopup="dialog" aria-controls="sourceSheet" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>
+        <span id="sourcePickerLabel" class="hide-sm">Sources</span>
+      </button>
+      <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+      <button id="remotePlayPause" class="nav-pill-btn" type="button" hidden>Pause TV</button>
+      <button id="castStop" class="nav-pill-btn danger" type="button" hidden>Disconnect</button>
+      <button id="openMultiViewBtn" class="nav-pill-btn" type="button" title="Open MultiView alongside this stream">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="8" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/><rect x="13" y="13" width="8" height="8" rx="1.6"/></svg>
+        <span class="hide-sm">MultiView</span>
+      </button>
+    </div>
+  </header>
+
+  <dialog id="sourceSheet" class="nuvio-sheet" aria-labelledby="sourceSheetTitle">
+    <div class="sheet-head">
+      <h2 id="sourceSheetTitle">Choose a source</h2>
+      <button type="button" class="sheet-close" id="closeSourceSheet" aria-label="Close sources">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="sourceSheetList"></div>
+  </dialog>
+
   <section id="playerMultiViewOverlay" class="player-multiview-overlay" hidden aria-label="MultiView">
-    <button type="button" id="closePlayerMultiView" class="player-multiview-close" aria-label="Close MultiView">×</button>
+    <button type="button" id="closePlayerMultiView" class="player-multiview-close" aria-label="Close MultiView">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
     <iframe id="playerMultiViewFrame" title="Scores and Streams MultiView" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
   </section>
+
   <script src="/analytics.js?v=ga4-activity-20261106-1"></script>
   <script src="/cast-bootstrap.js?v=buffer-status-recovery-20261210-1"></script>
   <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js"></script>
-  <script src="/discord-presence.js"></script>
-  <script src="/stream-player.js?v=stall-banner-clear-20261210-2"></script>
+  <script src="/stream-player.js?v=nuvio-cast-movies-20261231"></script>
 </body>
 </html>

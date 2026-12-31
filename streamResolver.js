@@ -245,7 +245,9 @@ function safeManifestUrl(value) {
   }
   if (url.protocol !== 'https:') throw new TypeError('The Sports Streams manifest must use HTTPS.');
   const host = url.hostname.toLowerCase();
-  if (host !== 'highfly.to' && !host.endsWith('.highfly.to')) {
+  const isHighfly = host === 'highfly.to' || host.endsWith('.highfly.to') ||
+    host === 'highfly.is' || host.endsWith('.highfly.is');
+  if (!isHighfly) {
     throw new TypeError('The manifest host is not a supported Sports Streams host.');
   }
   if (!url.pathname.toLowerCase().endsWith('/manifest.json')) {

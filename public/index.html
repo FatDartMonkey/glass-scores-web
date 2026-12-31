@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; img-src 'self' https://a.espncdn.com https://*.espncdn.com https://*.wikimedia.org https://www.google-analytics.com https://*.google-analytics.com data: blob:; media-src 'self' https: blob:; connect-src 'self' https: blob: https://*.highfly.to https://highfly.to https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com; frame-src 'self'; worker-src 'self' blob:; style-src 'self'; script-src 'self' https://www.googletagmanager.com; object-src 'none'; manifest-src 'self'; base-uri 'self'">
+        content="default-src 'none'; img-src 'self' https://a.espncdn.com https://*.espncdn.com https://*.wikimedia.org https://www.google-analytics.com https://*.google-analytics.com data: blob:; media-src 'self' https: blob:; connect-src 'self' https: blob: https://*.highfly.to https://highfly.to https://*.highfly.is https://highfly.is https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com; frame-src 'self'; worker-src 'self' blob:; style-src 'self'; script-src 'self' https://www.googletagmanager.com; object-src 'none'; manifest-src 'self'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#11151d">
+  <meta name="theme-color" content="#090a0e">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,8 +13,12 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <title>Glass Scores</title>
+  <meta name="description" content="Live sports scores, games, teams, players, standings, and streams.">
+  <meta property="og:title" content="Glass Scores">
+  <meta property="og:description" content="Live sports scores, games, teams, players, standings, and streams.">
   <link rel="stylesheet" href="/styles.css?v=f1-24x7-home-progressive-20261111-1">
-  <link rel="stylesheet" href="/sports-home.css">
+  <link rel="stylesheet" href="/sports-home.css?v=nuvio-consistent-20261231">
+  <link rel="stylesheet" href="/nuvio-theme.css?v=nuvio-consistent-20261231">
 </head>
 <body>
 <main class="shell">
@@ -305,7 +309,7 @@
   </main>
   <div id="statsDrawer" class="overlay no-drag" hidden aria-hidden="true">
     <div class="overlay-header">
-      <button id="closeStatsBtn" class="back-btn" type="button">‹ Scores</button>
+      <button id="closeStatsBtn" class="back-btn" type="button">‹ Sports</button>
       <span class="overlay-title">Match Details</span>
       <div class="overlay-header-actions"><button id="refreshStatsBtn" class="icon-btn" type="button" title="Refresh match details" aria-label="Refresh match details">↻</button></div>
     </div>
@@ -326,18 +330,20 @@
       <section class="pane pane-watch" data-pane="watch">
         <div class="watch-stage">
           <div class="watch-launcher">
-            <button id="watchPlayBtn" class="watch-launcher-icon" type="button" aria-label="Play selected stream" disabled>▶</button>
-            <div class="watch-launcher-title">Live streams open in a separate window</div>
+            <button id="watchPlayBtn" class="watch-launcher-icon" type="button" aria-label="Play selected stream" disabled>
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>
+            </button>
+            <div class="watch-launcher-title">Live stream · opens in the cinema player</div>
             <div id="watchStatus" class="watch-status" role="status" aria-live="polite">Select a game to check for available streams.</div>
           </div>
         </div>
         <div class="watch-source-row">
-          <label for="watchSourceSelect">Stream Source</label>
+          <label for="watchSourceSelect">Source</label>
           <select id="watchSourceSelect" class="watch-source-select" aria-label="Stream source" disabled>
             <option value="">No HLS sources found</option>
           </select>
-          <button id="watchRefreshSourcesBtn" class="watch-source-refresh" type="button" title="Search the addon again for stream sources">↻ REFRESH LIST</button>
-          <span class="watch-resolution-label">Resolution</span>
+          <button id="watchRefreshSourcesBtn" class="watch-source-refresh" type="button" title="Search the addon again for stream sources">↻ Refresh</button>
+          <span class="watch-resolution-label">Quality</span>
           <span id="watchSourceResolution" class="watch-resolution-badge">—</span>
         </div>
         <div id="watchProvider" class="watch-meta">Sports Streams · Waiting</div>
@@ -345,7 +351,7 @@
     </div>
   </div>
   <div id="playerModal" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closePlayerBtn" class="back-btn" type="button">‹ Back</button><span id="playerModalTitle" class="overlay-title">Player</span><span class="header-spacer"></span></div><div id="playerModalBody" class="overlay-body"></div></div>
-  <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Scores</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
+  <aside id="settingsDrawer" class="overlay no-drag" hidden aria-hidden="true"><div class="overlay-header"><button id="closeSettingsBtn" class="back-btn" type="button">‹ Sports</button><span class="overlay-title">Settings</span><span class="header-spacer"></span></div><div class="overlay-body"></div></aside>
 
   <div id="customDatePicker" class="custom-date-picker" hidden aria-hidden="true">
     <button class="custom-date-picker-backdrop" type="button" data-calendar-close aria-label="Close calendar"></button>
@@ -377,11 +383,11 @@
   </section>
   <script src="/vendor/hls.min.js"></script>
   <script src="/analytics.js?v=ga4-activity-20261106-1"></script>
-  <script src="/web-api.js?v=browser-direct-stremio-addon-20261212-1"></script>
+  <script src="/web-api.js?v=no-auth-20261231"></script>
   <script src="/pwa.js?v=resource-optimization-20261107-1"></script>
   <script src="/format.js?v=cbb-halves-20261107-1"></script>
-  <script src="/renderer.js?v=quality-sort-metadata-20261117-1"></script>
+  <script src="/renderer.js?v=nuvio-consistent-20261231"></script>
   <script src="/install-prompt.js?v=1" defer></script>
-  <script src="/sports-home.js"></script>
+  <script src="/sports-home.js?v=nuvio-consistent-20261231"></script>
 </body>
 </html>

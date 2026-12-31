@@ -57,8 +57,10 @@
       const url = mediaURL(s?.url);
       // Accept direct provider links only. Torrent-only results need a separate client.
       if (!url || s.behaviorHints?.proxyHeaders || seen.has(url)) continue;
-      const host = new URL(url).hostname;
-      if (host !== 'torrentio.strem.fun' && host !== 'torbox.app' && !host.endsWith('.torbox.app')) continue;
+      const parsedUrl = new URL(url);
+      const host = parsedUrl.hostname.toLowerCase();
+      if (host === 'localhost' || host.endsWith('.local') || host.includes(':') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
+      if (host !== 'torrentio.strem.fun' && host !== 'torbox.app' && !host.endsWith('.torbox.app') && !/(?:^|\.)tb-cdn\./.test(host)) continue;
       seen.add(url);
       const label = [s.name, s.title || s.description].filter(Boolean).join(' ').replace(/\s+/g, ' ');
       const quality = label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video';

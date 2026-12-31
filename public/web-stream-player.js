@@ -17,6 +17,12 @@
   const backButton = document.getElementById('returnToScores');
   if (backButton) {
     backButton.addEventListener('click', () => {
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ type: 'glass-scores-nuvio-player-close' }, location.origin);
+          return;
+        } catch (_) {}
+      }
       if (history.length > 1) history.back();
       else location.assign('/');
     });

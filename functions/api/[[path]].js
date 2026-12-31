@@ -55,7 +55,8 @@ function inspectManifestSetting(rawValue) {
   let parsed = null;
   try { parsed = new URL(normalized); } catch (_) {}
   const host = parsed ? parsed.hostname.toLowerCase() : "";
-  const supportedHost = host === "highfly.to" || host.endsWith(".highfly.to");
+  const supportedHost = host === "highfly.to" || host.endsWith(".highfly.to") ||
+    host === "highfly.is" || host.endsWith(".highfly.is");
   const validPath = !!(parsed && parsed.pathname.toLowerCase().endsWith("/manifest.json"));
   return {
     normalized,
@@ -226,60 +227,7 @@ async function aesKey(secret) {
   return keyPromises.get(cacheKey);
 }
 
-function accessRequired(env) {
-  return String(env.REQUIRE_ACCESS_PASSWORD || "").toLowerCase() === "true";
-}
 
-function accessPassword(env) {
-  return String(env.GLASS_SCORES_ACCESS_PASSWORD || "");
-}
-
-function accessSigningSecret(env) {
-  return String(env.GLASS_SCORES_SESSION_SECRET || "");
-}
-
-async function createAccessCookieToken(env) {
-  const secret = accessSigningSecret(env);
-  if (secret.length < 32) throw new Error("GLASS_SCORES_SESSION_SECRET must be set to a random secret of at least 32 characters.");
-  const payload = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({
-    exp: Date.now() + ACCESS_TTL_SECONDS * 1000,
-    nonce: bytesToBase64Url(crypto.getRandomValues(new Uint8Array(18)))
-  })));
-  const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), new TextEncoder().encode(payload));
-  return payload + "." + bytesToBase64Url(new Uint8Array(signature));
-}
-
-async function hasValidAccessSession(request, env) {
-  const value = cookieValue(request, "glass_scores_session");
-  if (!value || value.length > 2048) return false;
-  const parts = value.split(".");
-  if (parts.length !== 2) return false;
-  const secret = accessSigningSecret(env);
-  if (secret.length < 32) return false;
-  try {
-    const valid = await crypto.subtle.verify(
-      "HMAC", await hmacKey(secret), base64UrlToBytes(parts[1]), new TextEncoder().encode(parts[0])
-    );
-    if (!valid) return false;
-    const payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[0])));
-    return Number(payload.exp) > Date.now();
-  } catch (_) {
-    return false;
-  }
-}
-
-async function passwordMatches(candidate, expected) {
-  const left = await sha256(String(candidate || ""));
-  const right = await sha256(expected);
-  let mismatch = 0;
-  for (let i = 0; i < left.length; i += 1) mismatch |= left[i] ^ right[i];
-  return mismatch === 0 && String(candidate || "").length === expected.length;
-}
-
-function setSessionCookie(request, token, maxAge) {
-  const secure = new URL(request.url).protocol === "https:";
-  return "glass_scores_session=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + (secure ? "; Secure" : "");
-}
 
 async function digestKey(value) {
   return bytesToBase64Url(await sha256(value));
@@ -696,25 +644,39 @@ async function relayMedia(request, env) {
 async function sharedMovies(request, env, url) {
   const key = String(env.GLASS_MOVIE_TORBOX_KEY || "").trim();
   const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
-  const fail = status => jsonResponse(status, { ok: false });
-  if (request.headers.get("Sec-Fetch-Site") !== "same-origin") return fail(403);
+  const fail = (status, reason) => jsonResponse(status, reason ? { ok: false, reason } : { ok: false });
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  const reqOrigin = request.headers.get("Origin");
+  if (fetchSite && fetchSite !== "same-origin" && (!reqOrigin || reqOrigin !== url.origin)) {
+    return fail(403);
+  }
   if (url.pathname === "/api/movies/status") return jsonResponse(200, { enabled });
   if (!enabled) return fail(404);
   const tokenEnv = { CAST_RELAY_SECRET: "glass-movie-direct-v2:" + key };
   const base = "https://api.torbox.app/v1/api/torrents/";
-  const allowed = target => target.protocol === "https:" && !target.username &&
+  const allowedApi = target => target.protocol === "https:" && !target.username &&
     !target.password && !target.port && (target.hostname === "torbox.app" || target.hostname.endsWith(".torbox.app"));
+  const allowedMedia = target => target.protocol === "https:" && !target.username &&
+    !target.password && (!target.port || target.port === "443") && isSafeRelayUrl(target.href);
+  const isVideoExtension = pathname => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(pathname || "");
   async function provider(path, form) {
-    const res = await fetch(base + path, {
-      headers: { Authorization: "Bearer " + key, Accept: "application/json" },
-      method: form ? "POST" : "GET", body: form, redirect: "error", signal: AbortSignal.timeout(20000)
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
+    let res;
+    try {
+      res = await fetch(base + path, {
+        headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+        method: form ? "POST" : "GET", body: form, redirect: "manual", signal: AbortSignal.timeout(20000)
+      });
+    } catch {
+      throw { status: 502, reason: "Provider unreachable" };
+    }
+    if (!res.ok) throw { status: 502, reason: "TorBox HTTP " + res.status };
+    const body = await res.json().catch(() => null);
+    if (!body || typeof body !== "object") throw { status: 502, reason: "Unexpected provider response" };
     return body.success ? body.data : null;
   }
   if (request.method === "POST") {
-    if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type") !== "application/json") return fail(403);
+    const contentType = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if ((reqOrigin && reqOrigin !== url.origin) || contentType !== "application/json") return fail(403);
     if (!allowRequest(request, "movie-list", 20)) return fail(429);
     const input = await readJson(request);
     if (/^\/api\/movies\/sources\/tt\d{5,12}$/.test(url.pathname)) {
@@ -722,20 +684,28 @@ async function sharedMovies(request, env, url) {
           input.hashes.some(h => typeof h !== "string" || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
       const hashes = [...new Set(input.hashes)];
       if (!hashes.length) return jsonResponse(200, { streams: [] });
-      const response = await fetch(base + "checkcached?format=list", {
-        method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-        body: JSON.stringify({ hashes }), redirect: "manual", signal: AbortSignal.timeout(18000)
-      });
-      if (!response.ok) return jsonResponse(502, { reason: "TorBox HTTP " + response.status });
-      const body = await response.json();
-      if (!body.success) return fail(502);
+      let response;
+      try {
+        response = await fetch(base + "checkcached?format=list", {
+          method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+          body: JSON.stringify({ hashes }), redirect: "manual", signal: AbortSignal.timeout(18000)
+        });
+      } catch {
+        return fail(502, "Provider unreachable");
+      }
+      if (!response.ok) return fail(502, "TorBox HTTP " + response.status);
+      const body = await response.json().catch(() => null);
+      if (!body || !body.success) return fail(502, "Unexpected provider response");
       const cache = body.data || [];
       const streams = [];
       for (const hash of hashes) {
-        const item = Object.values(cache).find(m => m?.hash?.toLowerCase() === hash);
-        if (!item || !(item.size > 0 && item.size <= 4 * 1024 ** 3)) continue;
+        const entries = Array.isArray(cache) ? cache.map(m => [String(m?.hash || "").toLowerCase(), m]) : Object.entries(cache);
+        const matchEntry = entries.find(([k, m]) => (k && k.toLowerCase() === hash) || String(m?.hash || "").toLowerCase() === hash);
+        const item = matchEntry ? matchEntry[1] : null;
+        const size = Number(item?.size || 0);
+        if (!item || !(size > 0 && size <= 4 * 1024 ** 3)) continue;
         const ticket = await encryptRelayToken({ hash, expiresAt: Date.now() + 900000 }, tokenEnv);
-        streams.push({ hash, ticket, size: item.size });
+        streams.push({ hash, ticket, size });
       }
       return jsonResponse(200, { streams });
     }
@@ -752,13 +722,17 @@ async function sharedMovies(request, env, url) {
     if (!Number.isSafeInteger(id) || id <= 0) return fail(409);
     const record = await provider("mylist?bypass_cache=true&id=" + id);
     const torrent = Array.isArray(record) ? record.find(t => Number(t.id) === id) : record;
-    if (torrent?.hash?.toLowerCase() !== selected.hash) return fail(409);
-    const file = (torrent.files || []).filter(f => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(f.name) &&
-      f.size > 0 && f.size <= 4 * 1024 ** 3).sort((a,b) => b.size - a.size)[0];
+    if (String(torrent?.hash || "").toLowerCase() !== selected.hash) return fail(409);
+    const file = (torrent.files || []).filter(f => isVideoExtension(f.name) &&
+      Number(f.size) > 0 && Number(f.size) <= 4 * 1024 ** 3).sort((a, b) => Number(b.size) - Number(a.size))[0];
     if (!file || !Number.isInteger(file.id)) return fail(409);
-    const download = await provider("requestdl?token=" + encodeURIComponent(key) + "&torrent_id=" + id + "&file_id=" + file.id);
-    if (typeof download !== "string" || !allowed(new URL(download))) return fail(502);
-    const token = await encryptRelayToken({ url: download, expiresAt: Date.now() + 10800000 }, tokenEnv);
+    const download = await provider(
+      "requestdl?token=" + encodeURIComponent(key) + "&torrent_id=" + id + "&file_id=" + file.id + "&zip_link=false&redirect=false"
+    );
+    let downloadUrl;
+    try { downloadUrl = new URL(String(download || "")); } catch { return fail(502, "Unexpected provider response"); }
+    if (!allowedApi(downloadUrl) && !allowedMedia(downloadUrl)) return fail(502, "Unexpected provider response");
+    const token = await encryptRelayToken({ url: downloadUrl.href, expiresAt: Date.now() + 10800000 }, tokenEnv);
     return jsonResponse(200, { url: "/api/movies/play/" + token });
   }
   if (!["GET", "HEAD"].includes(request.method)) return fail(405);
@@ -771,20 +745,28 @@ async function sharedMovies(request, env, url) {
   if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
   let target = new URL(source.url);
   for (let n = 0; n < 5; n++) {
-    if (!allowed(target)) return fail(502);
-    const upstream = await fetch(target.href, { method: request.method, redirect: "manual",
-      headers: range ? { Range: range } : {} });
-    if ([301,302,303,307,308].includes(upstream.status)) {
+    if (!allowedApi(target) && !allowedMedia(target)) return fail(502, "Unexpected provider response");
+    let upstream;
+    try {
+      upstream = await fetch(target.href, { method: request.method, redirect: "manual",
+        headers: range ? { Range: range } : {}, signal: AbortSignal.timeout(25000) });
+    } catch {
+      return fail(502, "Provider unreachable");
+    }
+    if ([301, 302, 303, 307, 308].includes(upstream.status)) {
       await upstream.body?.cancel();
-      if (!upstream.headers.has("Location")) return fail(502);
-      target = new URL(upstream.headers.get("Location"), target);
+      const loc = upstream.headers.get("Location");
+      if (!loc) return fail(502, "Unexpected provider response");
+      target = new URL(loc, target);
       continue;
     }
-    const type = (upstream.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
-    if (![200,206].includes(upstream.status) || !/^(video\/[-+.\w]+|application\/octet-stream)$/.test(type)) {
+    const rawType = (upstream.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    const okType = !rawType || /^(video\/[-+.\w]+|application\/(octet-stream|mp4|x-matroska|force-download)|binary\/octet-stream)$/.test(rawType);
+    if (![200, 206].includes(upstream.status) || (!okType && !isVideoExtension(target.pathname))) {
       await upstream.body?.cancel();
-      return fail(upstream.status === 416 ? 416 : 502);
+      return fail(upstream.status === 416 ? 416 : 502, upstream.status === 416 ? undefined : "TorBox HTTP " + upstream.status);
     }
+    const type = rawType && rawType.startsWith("video/") ? rawType : "video/mp4";
     const headers = new Headers({ "Content-Type": type, "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
     for (const h of ["Accept-Ranges", "Content-Length", "Content-Range"]) {
@@ -792,7 +774,7 @@ async function sharedMovies(request, env, url) {
     }
     return new Response(upstream.body, { status: upstream.status, headers });
   }
-  return fail(502);
+  return fail(502, "Unexpected provider response");
 }
 
 async function handleApi(context) {
@@ -827,43 +809,20 @@ async function handleApi(context) {
   }
 
   if (url.pathname === "/api/auth/session" && method === "GET") {
-    const required = accessRequired(env);
-    return jsonResponse(200, {
-      ok: true,
-      required,
-      authenticated: !required || await hasValidAccessSession(request, env)
-    });
+    return jsonResponse(200, { ok: true, required: false, authenticated: true });
   }
 
-  if (url.pathname === "/api/auth/login" && method === "POST") {
-    if (!accessRequired(env)) return jsonResponse(200, { ok: true, required: false });
-    if (!allowRequest(request, "auth-login", 12)) return jsonResponse(429, { ok: false, error: "Too many sign-in attempts. Wait and try again." });
-    const expected = accessPassword(env);
-    if (expected.length < 16) return jsonResponse(500, { ok: false, error: "Access protection is enabled, but GLASS_SCORES_ACCESS_PASSWORD is not configured correctly in Cloudflare." });
-    const body = await readJson(request);
-    if (!await passwordMatches(body.password, expected)) return jsonResponse(401, { ok: false, error: "Incorrect Glass Scores access password." });
-    let token;
-    try {
-      token = await createAccessCookieToken(env);
-    } catch (error) {
-      return jsonResponse(500, { ok: false, error: String(error.message || "The Cloudflare session secret is missing.") });
-    }
-    return jsonResponse(200, { ok: true }, { "Set-Cookie": setSessionCookie(request, token, ACCESS_TTL_SECONDS) });
-  }
-
-  if (url.pathname === "/api/auth/logout" && method === "POST") {
-    return jsonResponse(200, { ok: true }, { "Set-Cookie": setSessionCookie(request, "", 0) });
-  }
-
-  if (url.pathname.startsWith("/api/") && accessRequired(env) &&
-      !["/api/health", "/api/auth/session", "/api/auth/login"].includes(url.pathname) &&
-      !await hasValidAccessSession(request, env)) {
-    return jsonResponse(401, { ok: false, error: "Sign in to use Scores and Streams." });
+  if ((url.pathname === "/api/auth/login" || url.pathname === "/api/auth/logout") && method === "POST") {
+    return jsonResponse(200, { ok: true, required: false });
   }
 
   if (url.pathname.startsWith("/api/movies/")) {
     try { return await sharedMovies(request, env, url); }
-    catch { return jsonResponse(502, { ok: false, error: "Movie service unavailable." }); }
+    catch (error) {
+      const status = Number(error?.status) || 502;
+      const reason = typeof error?.reason === "string" ? error.reason : "Provider unreachable";
+      return jsonResponse(status, { ok: false, reason, error: "Movie service unavailable." });
+    }
   }
 
   if (url.pathname === "/api/analytics/config" && method === "GET") {

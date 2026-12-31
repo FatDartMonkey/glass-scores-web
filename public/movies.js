@@ -95,7 +95,7 @@
   }
 
   async function choose(s, b, id) {
-    if (!s.ticket) return play(s.url);
+    if (!s.ticket) return play(s.url, s);
     if (b.disabled) return;
     b.disabled = true;
     $('streamStatus').textContent = 'Opening cached video…';
@@ -103,7 +103,7 @@
       const result = await sharedRequest('select', { ticket: s.ticket });
       if (id === loadID) {
         $('streamStatus').textContent = 'Choose a source.';
-        play(result.url);
+        play(result.url, s);
       }
     } catch (error) {
       const message = String(error?.message || '');
@@ -465,47 +465,60 @@
     $('sourcePanel').scrollIntoView({ block: 'nearest' });
   }
 
-  const video = $('video');
-  let lastSave = 0;
-  function saveProgress() {
-    if (!selected || !Number.isFinite(video.duration) || !video.duration || video.currentTime < 5) return;
-    history = history.filter(item => item.movie.id !== selected.id);
-    if (!video.ended && video.currentTime < video.duration * .96) {
-      history.unshift({ movie: selected, time: video.currentTime, duration: video.duration });
+  const cinemaFrame = $('cinemaFrame');
+  let playingMovie = null;
+  function saveProgress(time, duration, ended) {
+    if (!playingMovie || !Number.isFinite(duration) || !duration || time < 5) return;
+    history = history.filter(item => item.movie.id !== playingMovie.id);
+    if (!ended && time < duration * .96) {
+      history.unshift({ movie: playingMovie, time, duration });
     }
     history = history.slice(0, 20);
     persist();
-    lastSave = Date.now();
   }
-  function play(url) {
+  function closeCinema() {
+    if (cinemaFrame) cinemaFrame.src = 'about:blank';
+    if ($('cinema').open) $('cinema').close();
+  }
+  function play(url, meta) {
+    playingMovie = selected;
     const start = resume(selected)?.time || 0;
-    $('nowPlaying').textContent = selected.name;
-    $('videoStatus').textContent = 'Opening source…';
-    $('cinema').showModal();
-    video.onloadedmetadata = () => {
-      if (start > 0 && start < video.duration) video.currentTime = start;
+    const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    const label = [meta?.cached ? 'Cached' : '', meta?.info].filter(Boolean).join(' · ') || selected.name;
+    const payload = {
+      isMovie: true,
+      title: selected.name,
+      league: selected.year ? 'MOVIE · ' + selected.year : 'MOVIE',
+      startTime: start,
+      streams: [{
+        url,
+        name: label,
+        resolution: meta?.quality || 'HD',
+        type: 'video',
+        isLive: false,
+        streamType: 'BUFFERED'
+      }],
+      selectedIndex: 0
     };
-    video.src = url;
-    video.play().catch(error => {
-      if (error.name === 'NotAllowedError') $('videoStatus').textContent = 'Press play to begin.';
-    });
+    try { localStorage.setItem('glass-scores-stream-' + id, JSON.stringify(payload)); } catch {}
+    cinemaFrame.src = '/stream-player.html?session=' + encodeURIComponent(id);
+    if (!$('cinema').open) $('cinema').showModal();
   }
-  video.onplaying = () => { $('videoStatus').textContent = ''; };
-  video.onerror = () => {
-    $('videoStatus').textContent = 'This source could not play here. Close the player and try a different source or codec.';
-  };
-  video.ontimeupdate = () => { if (Date.now() - lastSave > 12000) saveProgress(); };
-  video.onended = saveProgress;
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || !event.data) return;
+    if (event.data.type === 'glass-scores-nuvio-player-close') {
+      closeCinema();
+    } else if (event.data.type === 'glass-scores-movie-progress') {
+      saveProgress(Number(event.data.time), Number(event.data.duration), Boolean(event.data.ended));
+    }
+  });
   $('cinema').onclose = () => {
-    saveProgress();
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
+    if (cinemaFrame) cinemaFrame.src = 'about:blank';
     recent();
     if (selected) drawButtons();
     if (selected?.id === spotlight[featureIndex]?.id) feature(featureIndex);
+    playingMovie = null;
   };
-  window.addEventListener('pagehide', () => { if ($('cinema').open) saveProgress(); });
   route();
   void home();
 })();

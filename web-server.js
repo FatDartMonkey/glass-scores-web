@@ -15,12 +15,18 @@ const {
   listAddonCatalogs,
   getAddonCatalogItems,
   resolveAddonCatalogItem,
+  buildAddonCatalogGroups,
+  normalizeAddonCatalogItems,
+  normalizeAddonStreams,
   clearResolverCache,
   getStreamResolverDiagnostics,
   withProviderRequestContext
 } = require('./streamResolver');
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(
+  process.env.DEFAULT_APP_PORT ||
+  (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT ? process.env.PORT : 3000)
+) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.resolve(process.env.GLASS_SCORES_DATA_DIR || path.join(__dirname, 'server-data'));
@@ -41,61 +47,6 @@ const MIME = {
 
 const allowedMethods = new Set(apiCore.channels);
 const rateLimits = new Map();
-/* GLASS_SCORES_SHARED_ACCESS_V1 */
-const ACCESS_REQUIRED =
-  String(process.env.REQUIRE_ACCESS_PASSWORD || '').toLowerCase() === 'true';
-
-const ACCESS_PASSWORD = String(process.env.GLASS_SCORES_ACCESS_PASSWORD || '');
-const ACCESS_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const accessSessions = new Map();
-
-if (ACCESS_REQUIRED && ACCESS_PASSWORD.length < 16) {
-  throw new Error('GLASS_SCORES_ACCESS_PASSWORD must be at least 16 characters.');
-}
-
-function getAccessCookie(req) {
-  for (const part of String(req.headers.cookie || '').split(';')) {
-    const item = part.trim();
-    if (item.startsWith('glass_scores_session=')) {
-      return item.slice('glass_scores_session='.length);
-    }
-  }
-  return '';
-}
-
-function setAccessCookie(req, res, id, maxAge) {
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
-    .split(',')[0].trim().toLowerCase();
-  const secure = !!req.socket?.encrypted || forwardedProto === 'https';
-
-  res.setHeader(
-    'Set-Cookie',
-    `glass_scores_session=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
-  );
-}
-
-function hasValidAccessSession(req) {
-  const id = getAccessCookie(req);
-  if (!id) return false;
-
-  const expiresAt = accessSessions.get(id);
-  if (!expiresAt) return false;
-
-  if (expiresAt <= Date.now()) {
-    accessSessions.delete(id);
-    return false;
-  }
-
-  return true;
-}
-
-function matchesAccessPassword(candidate) {
-  const expected = Buffer.from(ACCESS_PASSWORD, 'utf8');
-  const supplied = Buffer.from(String(candidate || ''), 'utf8');
-
-  if (expected.length !== supplied.length) return false;
-  return crypto.timingSafeEqual(expected, supplied);
-}
 
 function json(res, status, payload) {
   const body = Buffer.from(JSON.stringify(payload));
@@ -223,77 +174,13 @@ async function handleApi(req, res, url) {
     return true;
   }
 
-  // GLASS_SCORES_SHARED_ACCESS_V1
   if (url.pathname === '/api/auth/session' && req.method === 'GET') {
-    json(res, 200, {
-      ok: true,
-      required: ACCESS_REQUIRED,
-      authenticated: !ACCESS_REQUIRED || hasValidAccessSession(req)
-    });
+    json(res, 200, { ok: true, required: false, authenticated: true });
     return true;
   }
 
-  if (url.pathname === '/api/auth/login' && req.method === 'POST') {
-    if (!ACCESS_REQUIRED) {
-      json(res, 200, { ok: true, required: false });
-      return true;
-    }
-
-    if (!allowRequest(req, 'auth-login', 12)) {
-      json(res, 429, { ok: false, error: 'Too many sign-in attempts. Wait and try again.' });
-      return true;
-    }
-
-    const body = await readJson(req);
-
-    if (!matchesAccessPassword(body.password)) {
-      json(res, 401, { ok: false, error: 'Incorrect Glass Scores access password.' });
-      return true;
-    }
-
-    if (accessSessions.size >= 5000) {
-      const now = Date.now();
-      for (const [sessionId, expiresAt] of accessSessions) {
-        if (expiresAt <= now) accessSessions.delete(sessionId);
-      }
-      while (accessSessions.size >= 5000) {
-        const oldestSession = accessSessions.keys().next().value;
-        if (oldestSession === undefined) break;
-        accessSessions.delete(oldestSession);
-      }
-    }
-
-    const id = crypto.randomBytes(32).toString('hex');
-    accessSessions.set(id, Date.now() + ACCESS_SESSION_TTL_MS);
-
-    if (accessSessions.size > 5000) {
-      const now = Date.now();
-      for (const [key, expiresAt] of accessSessions) {
-        if (expiresAt <= now) accessSessions.delete(key);
-      }
-    }
-
-    setAccessCookie(req, res, id, Math.floor(ACCESS_SESSION_TTL_MS / 1000));
-    json(res, 200, { ok: true });
-    return true;
-  }
-
-  if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
-    accessSessions.delete(getAccessCookie(req));
-    setAccessCookie(req, res, '', 0);
-    json(res, 200, { ok: true });
-    return true;
-  }
-
-  if (
-    ACCESS_REQUIRED &&
-    url.pathname.startsWith('/api/') &&
-    url.pathname !== '/api/health' &&
-    url.pathname !== '/api/auth/session' &&
-    url.pathname !== '/api/auth/login' &&
-    !hasValidAccessSession(req)
-  ) {
-    json(res, 401, { ok: false, error: 'Sign in to use Glass Scores.' });
+  if ((url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') && req.method === 'POST') {
+    json(res, 200, { ok: true, required: false });
     return true;
   }
   if (url.pathname === '/api/stream/diagnostics' && req.method === 'GET') {
@@ -336,6 +223,126 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+
+  if (url.pathname.startsWith('/api/movies/')) {
+    return handleSharedMovies(req, res, url);
+  }
+
+  if (url.pathname === '/api/scores/batch' && req.method === 'POST') {
+    if (!allowRequest(req, 'scores-batch', 60)) {
+      json(res, 429, { ok: false, error: 'Too many scoreboard batches. Please wait a moment and try again.' });
+      return true;
+    }
+    const body = await readJson(req);
+    if (!Array.isArray(body.requests) || body.requests.length < 1 || body.requests.length > 20) {
+      json(res, 400, { ok: false, error: 'A batch must contain between 1 and 20 scoreboard requests.' });
+      return true;
+    }
+    const validLeagues = new Set(['NBA', 'NFL', 'CBB', 'CFB', 'MLB', 'SOCCER', 'UFC']);
+    const requests = [];
+    for (const item of body.requests) {
+      const league = String((item && item.league) || '').trim().toUpperCase();
+      const date = String((item && item.date) || '').trim();
+      if (!validLeagues.has(league) || !/^\d{8}$/.test(date)) {
+        json(res, 400, { ok: false, error: 'Each scoreboard request requires a supported league and YYYYMMDD date.' });
+        return true;
+      }
+      const competitionId = league === 'SOCCER'
+        ? String((item && item.competitionId) || '').trim().slice(0, 100)
+        : '';
+      requests.push({ league, date, competitionId });
+    }
+    const results = new Array(requests.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(6, requests.length) }, async () => {
+      while (cursor < requests.length) {
+        const index = cursor++;
+        const item = requests[index];
+        const args = [item.league, item.date, item.competitionId || undefined];
+        try {
+          const result = await apiCore.invoke('scores:fetch-league', args);
+          results[index] = { league: item.league, date: item.date, result };
+        } catch (error) {
+          results[index] = {
+            league: item.league,
+            date: item.date,
+            result: { ok: false, error: String((error && error.message) || 'Scoreboard request failed.') }
+          };
+        }
+      }
+    });
+    await Promise.all(workers);
+    json(res, 200, { ok: true, results });
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/browser-config' && req.method === 'GET') {
+    if (!allowRequest(req, 'stream-browser-config', 20)) {
+      json(res, 429, { ok: false, error: 'Too many Sports Streams configuration requests.' });
+      return true;
+    }
+    const raw = String(process.env.SPORTS_ADDON_MANIFEST_URL || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+    let parsed = null;
+    try { parsed = new URL(raw); } catch (_) {}
+    const host = parsed ? parsed.hostname.toLowerCase() : '';
+    const isHighfly = host === 'highfly.to' || host.endsWith('.highfly.to') ||
+      host === 'highfly.is' || host.endsWith('.highfly.is');
+    const valid = !!(parsed && parsed.protocol === 'https:' &&
+      isHighfly &&
+      parsed.pathname.toLowerCase().endsWith('/manifest.json'));
+    if (!raw) {
+      json(res, 503, { ok: false, error: 'Sports Streams is not configured. Set SPORTS_ADDON_MANIFEST_URL in environment secrets.' });
+      return true;
+    }
+    if (!valid) {
+      json(res, 503, { ok: false, error: 'Sports Streams manifest configuration is invalid.' });
+      return true;
+    }
+    json(res, 200, { ok: true, manifestUrl: raw });
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/browser/process-manifest' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-browser-manifest', 60)) {
+      json(res, 429, { ok: false, error: 'Too many manifest processing requests.' });
+      return true;
+    }
+    const body = await readJson(req);
+    const manifest = body.manifest;
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest) ||
+        !Array.isArray(manifest.resources) || !Array.isArray(manifest.catalogs)) {
+      json(res, 400, { ok: false, reason: 'INVALID_MANIFEST', message: 'The provider did not return a valid Stremio manifest.' });
+      return true;
+    }
+    const resources = manifest.resources.map((item) => typeof item === 'string' ? item : String((item && item.name) || ''));
+    if (!resources.includes('catalog') || !resources.includes('stream')) {
+      json(res, 422, { ok: false, reason: 'ADDON_UNSUPPORTED', message: 'The addon must expose both catalog and stream resources.' });
+      return true;
+    }
+    json(res, 200, { ok: true, ...buildAddonCatalogGroups(manifest) });
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/browser/process-catalog' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-browser-catalog', 120)) {
+      json(res, 429, { ok: false, error: 'Too many catalog processing requests.' });
+      return true;
+    }
+    const body = await readJson(req);
+    json(res, 200, normalizeAddonCatalogItems(body.catalog, body.skip, body.payload));
+    return true;
+  }
+
+  if (url.pathname === '/api/streams/browser/process-streams' && req.method === 'POST') {
+    if (!allowRequest(req, 'stream-browser-streams', 120)) {
+      json(res, 429, { ok: false, error: 'Too many stream processing requests.' });
+      return true;
+    }
+    const body = await readJson(req);
+    const processed = normalizeAddonStreams(body.catalog, body.metaId, body.payload);
+    json(res, 200, castRelay.registerSources(processed));
+    return true;
+  }
 
   const streamOptions = {
     configPath: CONFIG_PATH,
@@ -507,6 +514,216 @@ async function handleApi(req, res, url) {
     return true;
   }
   return false;
+}
+
+// Shared TorBox movie proxy (matches functions/api/[[path]].js)
+function isSafeMovieMediaUrl(rawUrl) {
+  let target;
+  try { target = new URL(String(rawUrl || '')); } catch (_) { return false; }
+  if (target.protocol !== 'https:' || target.username || target.password ||
+      (target.port && target.port !== '443') || !target.hostname) return false;
+  const host = target.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
+      host.endsWith('.example') || host.includes(':')) return false;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    const parts = host.split('.').map(Number);
+    if (parts.some((p) => p < 0 || p > 255)) return false;
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+        (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
+        (a === 192 && b === 88 && c === 99) || (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+        (a === 203 && b === 0 && c === 113)) return false;
+  }
+  return true;
+}
+
+function movieTokenKey(secret) {
+  return crypto.createHash('sha256').update('glass-movie-direct-v2:' + secret).digest();
+}
+
+function encryptMovieToken(payload, secret) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', movieTokenKey(secret), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, data]).toString('base64url');
+}
+
+function decryptMovieToken(token, secret) {
+  try {
+    const raw = Buffer.from(String(token || ''), 'base64url');
+    if (raw.length < 29) return null;
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(12, 28);
+    const data = raw.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', movieTokenKey(secret), iv);
+    decipher.setAuthTag(tag);
+    const parsed = JSON.parse(Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8'));
+    if (!parsed || Number(parsed.expiresAt) <= Date.now()) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function handleSharedMovies(req, res, url) {
+  const key = String(process.env.GLASS_MOVIE_TORBOX_KEY || '').trim();
+  const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
+  const fail = (status, reason) => {
+    json(res, status, reason ? { ok: false, reason } : { ok: false });
+    return true;
+  };
+  if (url.pathname === '/api/movies/status' && req.method === 'GET') {
+    json(res, 200, { enabled });
+    return true;
+  }
+  if (!enabled) return fail(404);
+  const base = 'https://api.torbox.app/v1/api/torrents/';
+  const isVideoExt = (name) => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(name || '');
+  const torboxCall = async (apiPath, form) => {
+    let response;
+    try {
+      response = await fetch(base + apiPath, {
+        headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
+        method: form ? 'POST' : 'GET',
+        body: form,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20000)
+      });
+    } catch (_) {
+      throw Object.assign(new Error('Provider unreachable'), { status: 502, reason: 'Provider unreachable' });
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error('TorBox HTTP ' + response.status), { status: 502, reason: 'TorBox HTTP ' + response.status });
+    }
+    const body = await response.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      throw Object.assign(new Error('Unexpected provider response'), { status: 502, reason: 'Unexpected provider response' });
+    }
+    return body.success ? body.data : null;
+  };
+
+  try {
+    if (req.method === 'POST') {
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (contentType !== 'application/json') return fail(403);
+      if (!allowRequest(req, 'movie-list', 20)) return fail(429);
+      const input = await readJson(req);
+      if (/^\/api\/movies\/sources\/tt\d{5,12}$/.test(url.pathname)) {
+        if (!Array.isArray(input.hashes) || input.hashes.length > 50 ||
+            input.hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
+        const hashes = [...new Set(input.hashes)];
+        if (!hashes.length) { json(res, 200, { streams: [] }); return true; }
+        let response;
+        try {
+          response = await fetch(base + 'checkcached?format=list', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hashes }),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(18000)
+          });
+        } catch (_) {
+          return fail(502, 'Provider unreachable');
+        }
+        if (!response.ok) return fail(502, 'TorBox HTTP ' + response.status);
+        const body = await response.json().catch(() => null);
+        if (!body || !body.success) return fail(502, 'Unexpected provider response');
+        const cache = body.data || [];
+        const entries = Array.isArray(cache)
+          ? cache.map((m) => [String((m && m.hash) || '').toLowerCase(), m])
+          : Object.entries(cache);
+        const streams = [];
+        for (const hash of hashes) {
+          const hit = entries.find(([k, m]) => (k && k.toLowerCase() === hash) || String((m && m.hash) || '').toLowerCase() === hash);
+          const item = hit ? hit[1] : null;
+          const size = Number((item && item.size) || 0);
+          if (!item || !(size > 0 && size <= 4 * 1024 ** 3)) continue;
+          const ticket = encryptMovieToken({ hash, expiresAt: Date.now() + 900000 }, key);
+          streams.push({ hash, ticket, size });
+        }
+        json(res, 200, { streams });
+        return true;
+      }
+      if (url.pathname !== '/api/movies/select') return fail(404);
+      const selected = decryptMovieToken(String(input.ticket || ''), key);
+      if (!selected || !selected.hash || !/^[0-9a-f]{40}$/.test(selected.hash)) return fail(403);
+      const form = new FormData();
+      form.set('magnet', 'magnet:?xt=urn:btih:' + selected.hash);
+      form.set('add_only_if_cached', 'true');
+      form.set('seed', '3');
+      form.set('allow_zip', 'false');
+      const added = await torboxCall('createtorrent', form);
+      const id = Number(added && added.torrent_id);
+      if (!Number.isSafeInteger(id) || id <= 0) return fail(409);
+      const record = await torboxCall('mylist?bypass_cache=true&id=' + id);
+      const torrent = Array.isArray(record) ? record.find((t) => Number(t.id) === id) : record;
+      if (String((torrent && torrent.hash) || '').toLowerCase() !== selected.hash) return fail(409);
+      const file = ((torrent && torrent.files) || [])
+        .filter((f) => isVideoExt(f.name) && Number(f.size) > 0 && Number(f.size) <= 4 * 1024 ** 3)
+        .sort((a, b) => Number(b.size) - Number(a.size))[0];
+      if (!file || !Number.isInteger(file.id)) return fail(409);
+      const dl = await torboxCall(
+        'requestdl?token=' + encodeURIComponent(key) + '&torrent_id=' + id + '&file_id=' + file.id + '&zip_link=false&redirect=false'
+      );
+      if (typeof dl !== 'string' || !isSafeMovieMediaUrl(dl)) return fail(502, 'Unexpected provider response');
+      const token = encryptMovieToken({ url: dl, expiresAt: Date.now() + 10800000 }, key);
+      json(res, 200, { url: '/api/movies/play/' + token });
+      return true;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405);
+    const match = /^\/api\/movies\/play\/([\w-]+)$/.exec(url.pathname);
+    if (!match) return fail(404);
+    if (!allowRequest(req, 'movie-play', 180)) return fail(429);
+    const source = decryptMovieToken(match[1], key);
+    if (!source || !source.url) return fail(403);
+    const range = req.headers.range;
+    if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
+    let target = new URL(source.url);
+    for (let n = 0; n < 5; n++) {
+      if (!isSafeMovieMediaUrl(target.href)) return fail(502, 'Unexpected provider response');
+      const upstream = await fetch(target.href, {
+        method: req.method,
+        redirect: 'manual',
+        headers: range ? { Range: range } : {},
+        signal: AbortSignal.timeout(25000)
+      });
+      if ([301, 302, 303, 307, 308].includes(upstream.status)) {
+        await upstream.body?.cancel().catch(() => {});
+        const loc = upstream.headers.get('location');
+        if (!loc) return fail(502, 'Unexpected provider response');
+        target = new URL(loc, target);
+        continue;
+      }
+      const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const okType = !rawType || /^(video\/[-+.\w]+|application\/(octet-stream|mp4|x-matroska|force-download)|binary\/octet-stream)$/.test(rawType);
+      if (![200, 206].includes(upstream.status) || (!okType && !isVideoExt(target.pathname))) {
+        await upstream.body?.cancel().catch(() => {});
+        return fail(upstream.status === 416 ? 416 : 502, upstream.status === 416 ? undefined : 'TorBox HTTP ' + upstream.status);
+      }
+      const headers = {
+        'Content-Type': rawType && rawType.startsWith('video/') ? rawType : 'video/mp4',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin'
+      };
+      for (const h of ['accept-ranges', 'content-length', 'content-range']) {
+        const value = upstream.headers.get(h);
+        if (value) headers[h] = value;
+      }
+      res.writeHead(upstream.status, headers);
+      if (req.method === 'HEAD' || !upstream.body) { res.end(); return true; }
+      const { Readable } = require('node:stream');
+      Readable.fromWeb(upstream.body).pipe(res);
+      return true;
+    }
+    return fail(502, 'Unexpected provider response');
+  } catch (error) {
+    return fail(Number(error && error.status) || 502, (error && error.reason) || 'Provider unreachable');
+  }
 }
 
 function resolvePublicPath(pathname) {

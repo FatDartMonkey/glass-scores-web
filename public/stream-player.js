@@ -469,10 +469,10 @@
 
   if (pipButton) pipButton.addEventListener('click', togglePictureInPicture);
   video.addEventListener('enterpictureinpicture', () => {
-    if (pipButton) pipButton.textContent = '▣';
+    if (pipButton) pipButton.setAttribute('aria-pressed', 'true');
   });
   video.addEventListener('leavepictureinpicture', () => {
-    if (pipButton) pipButton.textContent = '▣';
+    if (pipButton) pipButton.setAttribute('aria-pressed', 'false');
   });
   video.addEventListener('loadedmetadata', updatePictureInPictureControl);
   video.addEventListener('emptied', updatePictureInPictureControl);
@@ -691,12 +691,18 @@
         ? chrome.cast.media.StreamType.BUFFERED
         : chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
-      metadata.title = title.textContent || 'Scores and Streams';
-      metadata.subtitle = source.name || 'Sports stream';
+      metadata.title = title.textContent || 'Glass Scores';
+      metadata.subtitle = source.name || (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Movie' : 'Sports stream');
       mediaInfo.metadata = metadata;
 
       const request = new chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
+      const resumeAt = isVod
+        ? (Number.isFinite(video.currentTime) && video.currentTime > 5
+          ? video.currentTime
+          : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
+        : 0;
+      if (resumeAt > 0) request.currentTime = resumeAt;
       const castResult = await castContext.getCurrentSession().loadMedia(request);
       stopPlayback();
       showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…');
@@ -1024,8 +1030,14 @@
     video.dataset.errorMessage =
       'Chromium could not play this direct media URL. It may be expired, unsupported, or a webpage rather than a video stream.';
 
+    let didSeekStart = false;
     video.onloadedmetadata = () => {
-      showStatus('Direct media source loaded. Starting playback…');
+      const startAt = Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0;
+      if (!didSeekStart && currentPlayerPayload && currentPlayerPayload.isMovie && startAt > 0 && Number.isFinite(video.duration) && startAt < video.duration) {
+        didSeekStart = true;
+        try { video.currentTime = startAt; } catch (_) {}
+      }
+      showStatus(currentPlayerPayload && currentPlayerPayload.isMovie ? 'Starting movie…' : 'Direct media source loaded. Starting playback…');
 
       video.play().catch(() => {
         showStatus('The source loaded. Press Play to start playback.');
@@ -1044,7 +1056,17 @@
     }
 
     currentPlayerPayload = payload;
-    title.textContent = payload.title || 'Live game';
+    title.textContent = payload.title || (payload.isMovie ? 'Movie' : 'Live game');
+
+    const isMovie = payload.isMovie === true;
+    const backBtn = document.getElementById('returnToScores');
+    if (backBtn) backBtn.setAttribute('aria-label', isMovie ? 'Back to Movies' : 'Back to Sports');
+    multiViewButtons.forEach((btn) => { btn.hidden = isMovie; });
+    const liveDotEl = document.getElementById('liveDotIndicator');
+    if (liveDotEl) liveDotEl.hidden = isMovie;
+    const durationWrap = document.getElementById('videoDurationWrap');
+    if (durationWrap && isMovie) durationWrap.classList.remove('is-live');
+    if (durationLabel && isMovie) durationLabel.textContent = '0:00';
 
     // Remember the requested source before sorting or removing duplicate URLs.
     // The selectedIndex comes from the source selector in the game/catalog view.
@@ -1072,6 +1094,53 @@
       showStatus('No playable stream sources were supplied for this game. Return to Scores and try again later.');
       return;
     }
+    const sourceSheet = document.getElementById('sourceSheet');
+    const sourceSheetList = document.getElementById('sourceSheetList');
+    const sourcePickerBtn = document.getElementById('sourcePickerBtn');
+    const sourcePickerLabel = document.getElementById('sourcePickerLabel');
+    const playerMetaLeague = document.getElementById('playerMetaLeague');
+    const playerMetaSource = document.getElementById('playerMetaSource');
+
+    if (playerMetaLeague) {
+      playerMetaLeague.textContent = payload.league ? String(payload.league).toUpperCase() : 'Glass Scores';
+    }
+
+    const syncSourceUi = (activeIdx) => {
+      const current = streams[activeIdx];
+      const label = current
+        ? `${current.resolution || 'HD'} · ${current.name || `Stream ${activeIdx + 1}`}`
+        : 'Selecting source';
+      if (playerMetaSource) playerMetaSource.textContent = label;
+      if (sourcePickerLabel) {
+        sourcePickerLabel.textContent = current && current.resolution
+          ? `${current.resolution}`
+          : 'Sources';
+      }
+      if (sourcePickerBtn) sourcePickerBtn.disabled = streams.length < 1;
+      if (sourceSheetList) {
+        sourceSheetList.replaceChildren();
+        streams.forEach((stream, idx) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'source-row' + (idx === activeIdx ? ' is-active' : '');
+          const qual = document.createElement('strong');
+          qual.textContent = stream.resolution || 'Auto';
+          const nameEl = document.createElement('small');
+          nameEl.textContent = stream.name || `Stream ${idx + 1}`;
+          const action = document.createElement('span');
+          action.className = 'source-action';
+          action.textContent = idx === activeIdx ? 'Playing' : 'Play';
+          row.append(qual, nameEl, action);
+          row.addEventListener('click', () => {
+            sourceSelect.value = String(idx);
+            sourceSelect.dispatchEvent(new Event('change'));
+            if (sourceSheet && sourceSheet.open) sourceSheet.close();
+          });
+          sourceSheetList.append(row);
+        });
+      }
+    };
+
     sourceSelect.replaceChildren();
     streams.forEach((stream, index) => {
       const option = document.createElement('option');
@@ -1082,13 +1151,13 @@
     sourceSelect.disabled = streams.length < 2;
     attemptedSourceIndexes.clear();
 
-    // Preserve the user's selected source after quality sorting and URL deduping.
-    // Fall back to the top-ranked source only when no matching selection was sent.
     const matchingRequestedIndex = requestedUrl
       ? streams.findIndex(stream => String(stream && stream.url || '').trim() === requestedUrl)
       : -1;
     const initial = matchingRequestedIndex >= 0 ? matchingRequestedIndex : 0;
     sourceSelect.value = String(initial);
+    syncSourceUi(initial);
+    window.__nuvioSyncSourceUi = syncSourceUi;
 
     if (payload.fullscreen) {
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
@@ -1103,9 +1172,31 @@
     sourceSelectionWasManual = true;
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
+    if (typeof window.__nuvioSyncSourceUi === 'function') window.__nuvioSyncSourceUi(index);
     attemptedSourceIndexes.clear();
     if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
+
+  const sourcePickerBtnEl = document.getElementById('sourcePickerBtn');
+  const sourceSheetEl = document.getElementById('sourceSheet');
+  const closeSourceSheetEl = document.getElementById('closeSourceSheet');
+  if (sourcePickerBtnEl && sourceSheetEl) {
+    sourcePickerBtnEl.addEventListener('click', () => {
+      if (typeof window.__nuvioSyncSourceUi === 'function') {
+        window.__nuvioSyncSourceUi(Number(sourceSelect.value || 0));
+      }
+      sourceSheetEl.showModal();
+    });
+  }
+  if (closeSourceSheetEl && sourceSheetEl) {
+    closeSourceSheetEl.addEventListener('click', () => sourceSheetEl.close());
+  }
+  if (sourceSheetEl) {
+    sourceSheetEl.addEventListener('click', (event) => {
+      if (event.target === sourceSheetEl) sourceSheetEl.close();
+    });
+  }
+
   function formatPlayerTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const whole = Math.floor(seconds);
@@ -1116,7 +1207,7 @@
     if (volumeControl) volumeControl.value = video.muted ? '0' : String(video.volume);
     if (muteButton) {
       const muted = video.muted || video.volume === 0;
-      muteButton.textContent = muted ? '🔇' : (video.volume < 0.5 ? '🔉' : '🔊');
+      muteButton.dataset.state = muted ? 'muted' : (video.volume < 0.5 ? 'low' : 'high');
       muteButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
       muteButton.title = muted ? 'Unmute' : 'Mute';
     }
@@ -1138,17 +1229,20 @@
 
   function updatePlayerControls() {
     if (playPauseButton) {
-      playPauseButton.textContent = video.paused ? '▶' : 'Ⅱ';
+      playPauseButton.dataset.state = video.paused ? 'paused' : 'playing';
       playPauseButton.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
     }
+    const isLive = !(Number.isFinite(video.duration) && video.duration > 0);
+    const durationWrap = document.getElementById('videoDurationWrap');
+    const liveDot = document.getElementById('liveDotIndicator');
+    if (durationWrap) durationWrap.classList.toggle('is-live', isLive);
+    if (liveDot) liveDot.hidden = !isLive;
     if (durationLabel) {
-      durationLabel.textContent = Number.isFinite(video.duration) && video.duration > 0
-        ? formatPlayerTime(video.duration)
-        : 'LIVE';
+      durationLabel.textContent = isLive ? 'LIVE' : formatPlayerTime(video.duration);
     }
     if (currentTimeLabel) currentTimeLabel.textContent = formatPlayerTime(video.currentTime);
     if (seekControl && !seekingFromControl) {
-      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const duration = isLive ? 0 : video.duration;
       seekControl.disabled = !duration;
       seekControl.value = duration ? String(Math.round(video.currentTime / duration * 1000)) : '0';
     }
@@ -1272,21 +1366,44 @@
   document.addEventListener('fullscreenchange', () => {
     const active = !!document.fullscreenElement;
     if (fullscreenButton) {
+      fullscreenButton.dataset.state = active ? 'active' : 'inactive';
       fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
       fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
-      fullscreenButton.textContent = active ? '⤢' : '⛶';
     }
   });
 
   video.addEventListener('playing', markPlaybackStarted);
   video.addEventListener('canplay', clearBufferStatus);
+  let lastMovieProgressPost = 0;
+  function postMovieProgress(force) {
+    if (!currentPlayerPayload || !currentPlayerPayload.isMovie) return;
+    if (!window.parent || window.parent === window) return;
+    const duration = Number(video.duration);
+    const time = Number(video.currentTime);
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(time) || time < 5) return;
+    const now = Date.now();
+    if (!force && now - lastMovieProgressPost < 8000) return;
+    lastMovieProgressPost = now;
+    try {
+      window.parent.postMessage({
+        type: 'glass-scores-movie-progress',
+        time,
+        duration,
+        ended: !!video.ended
+      }, location.origin);
+    } catch (_) {}
+  }
+
   video.addEventListener('timeupdate', () => {
     // A number of live feeds briefly emit "stalled" while buffered video keeps
     // playing. Clear only buffering notices once the media clock advances.
     if (!video.paused && !video.ended && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
       clearBufferStatus();
     }
+    postMovieProgress(false);
   });
+  video.addEventListener('ended', () => postMovieProgress(true));
+  window.addEventListener('pagehide', () => postMovieProgress(true));
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
     scheduleBufferStatus(playbackStarted
@@ -1319,8 +1436,20 @@
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.target && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return;
     if (event.key === 'Escape' && document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    if (event.key === ' ' || event.key === 'k' || event.key === 'K') {
+      event.preventDefault();
+      playPauseButton?.click();
+    } else if (event.key === 'm' || event.key === 'M') {
+      muteButton?.click();
+    } else if (event.key === 'f' || event.key === 'F') {
+      fullscreenButton?.click();
+    } else if ((event.key === 's' || event.key === 'S') && sourcePickerBtnEl && !sourcePickerBtnEl.disabled) {
+      sourcePickerBtnEl.click();
     }
   });
 

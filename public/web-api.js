@@ -19,58 +19,8 @@
     return next;
   }
 
-  // GLASS_SCORES_SHARED_ACCESS_V1
-  let accessFlow = null;
-
   async function ensureAccess() {
-    if (accessFlow) return accessFlow;
-
-    accessFlow = (async () => {
-      const response = await fetch('/api/auth/session', {
-        credentials: 'same-origin',
-        cache: 'no-store'
-      });
-
-      let session;
-      try { session = await response.json(); }
-      catch (_) { throw new Error('Could not verify Glass Scores access.'); }
-
-      if (!response.ok) {
-        throw new Error(session.error || 'Could not verify Glass Scores access.');
-      }
-
-      if (!session.required || session.authenticated) return true;
-
-      const password = window.prompt('Enter the Glass Scores access password:');
-
-      if (password === null || !password.trim()) {
-        throw new Error('Glass Scores requires an access password.');
-      }
-
-      const loginResponse = await fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({ password })
-      });
-
-      let login;
-      try { login = await loginResponse.json(); }
-      catch (_) { throw new Error('Invalid sign-in response from Glass Scores.'); }
-
-      if (!loginResponse.ok || !login.ok) {
-        window.alert(login.error || 'Glass Scores sign-in failed.');
-        throw new Error(login.error || 'Glass Scores sign-in failed.');
-      }
-
-      return true;
-    })();
-
-    try { return await accessFlow; }
-    finally { accessFlow = null; }
+    return true;
   }
 
   let streamClientId = '';
@@ -120,14 +70,7 @@
       return fetch(url, requestOptions);
     };
 
-    let response = await send();
-
-    if (response.status === 401) {
-      await ensureAccess();
-      response = await send();
-    }
-
-    return response;
+    return send();
   }
   async function callApi(method, args = []) {
     const response = await fetchWithAccess('/api/call', {
@@ -227,6 +170,28 @@
   }
 
   async function resolveLiveStream(game, options = {}) {
+    try {
+      const response = await fetchWithAccess('/api/stream/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ game, forceRefresh: options.forceRefresh === true })
+      });
+      if (response.status !== 404) {
+        const payload = await response.json().catch(() => null);
+        if (response.ok && payload && typeof payload === 'object') {
+          if (payload.ok && Array.isArray(payload.streams) && payload.streams.length) {
+            return payload;
+          }
+          // If the server explicitly resolved a terminal reason (finished, no match, rate limit), return it.
+          if (payload.reason && payload.reason !== 'CONFIG_REQUIRED' && payload.reason !== 'RESOLVE_ERROR') {
+            return payload;
+          }
+          const browserResult = await resolveBrowserLiveStream(game, options);
+          if (browserResult && browserResult.ok) return browserResult;
+          return payload;
+        }
+      }
+    } catch (_) {}
     return resolveBrowserLiveStream(game, options);
   }
 
@@ -531,6 +496,10 @@
   }
 
   function openStreamWindow(payload) {
+    if (typeof window.__openNuvioStreamOverlay === 'function') {
+      return Promise.resolve(window.__openNuvioStreamOverlay(payload || {}));
+    }
+
     const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     localStorage.setItem(STREAM_KEY_PREFIX + id, JSON.stringify(payload || {}));
     const url = `/stream-player.html?session=${encodeURIComponent(id)}`;
@@ -587,6 +556,10 @@
     resolveGameRecap,
     fetchStreamCatalogs: async (forceRefresh = false) => {
       try {
+        const payload = await callStreamApi('/api/streams/catalogs' + (forceRefresh ? '?force=1' : ''));
+        if (payload && payload.ok) return payload;
+      } catch (_) {}
+      try {
         const context = await getBrowserAddonContext(forceRefresh === true);
         return await processBrowserProviderPayload('/api/streams/browser/process-manifest', { manifest: context.manifest });
       } catch (error) {
@@ -594,6 +567,10 @@
       }
     },
     fetchStreamCatalog: async (catalogId, catalogType, skip = 0, search = '') => {
+      try {
+        const payload = await callStreamApi('/api/streams/catalog', { catalogId, catalogType, skip, search });
+        if (payload && payload.ok) return payload;
+      } catch (_) {}
       try {
         const context = await getBrowserAddonContext(false);
         const catalog = context.manifest.catalogs.find((item) => String(item && item.id || '') === String(catalogId || '') && String(item && item.type || 'sport') === String(catalogType || 'sport'));
@@ -605,6 +582,10 @@
       }
     },
     resolveCatalogStreams: async (catalogId, catalogType, metaId) => {
+      try {
+        const payload = await callStreamApi('/api/streams/resolve', { catalogId, catalogType, metaId });
+        if (payload && payload.ok) return payload;
+      } catch (_) {}
       try {
         const context = await getBrowserAddonContext(false);
         const catalog = context.manifest.catalogs.find((item) => String(item && item.id || '') === String(catalogId || '') && String(item && item.type || 'sport') === String(catalogType || 'sport'));

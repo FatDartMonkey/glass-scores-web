@@ -1,88 +1,765 @@
 #sportsHomeReturn{background:#243041;color:white;border-radius:9px;border:0;padding:6px 10px;cursor:pointer;white-space:nowrap}
+
+/* Hide redundant non-Nuvio featured banner (replaced by Nuvio Sports Cinema hero) */
+#featuredGame{display:none!important}
+
+/* Restyle Box Score Watch Live pane to match the Nuvio cinema aesthetic */
+#statsDrawer .pane-watch{display:grid;gap:14px;padding:16px 20px 24px}
+#statsDrawer .pane-watch .watch-stage{background:radial-gradient(ellipse at 50% 0%,rgba(51,101,174,.28),transparent 65%),#0b0d14;border:1px solid #ffffff1a;border-radius:18px;padding:34px 20px;min-height:220px;display:flex;align-items:center;justify-content:center}
+#statsDrawer .pane-watch .watch-launcher{display:grid;justify-items:center;gap:12px;text-align:center}
+#statsDrawer .pane-watch .watch-launcher-icon{width:64px;height:64px;border-radius:50%;border:0;background:#fafafa;color:#0e1015;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 12px 32px rgba(0,0,0,.45);transition:transform .18s,background .18s,opacity .18s}
+#statsDrawer .pane-watch .watch-launcher-icon:hover:not(:disabled){background:#dde7ff;transform:scale(1.05)}
+#statsDrawer .pane-watch .watch-launcher-icon:disabled{background:#ffffff1a;color:#9aa3b5;box-shadow:none;cursor:not-allowed}
+#statsDrawer .pane-watch .watch-launcher-title{font-size:17px;font-weight:700;letter-spacing:-.02em;color:#f8f9fb}
+#statsDrawer .pane-watch .watch-status{font-size:13px;color:#aeb4c2;max-width:440px}
+#statsDrawer .pane-watch .watch-source-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#151821;border:1px solid #ffffff17}
+#statsDrawer .pane-watch .watch-source-row label,#statsDrawer .pane-watch .watch-resolution-label{font-size:12px;font-weight:600;color:#9fa7b8}
+#statsDrawer .pane-watch .watch-source-select{flex:1 1 200px;min-width:0;border-radius:10px;border:1px solid #ffffff20;background:#0e1118;color:#f8f9fb;padding:9px 12px;font-size:13px}
+#statsDrawer .pane-watch .watch-source-refresh{border-radius:10px;border:1px solid #ffffff20;background:#ffffff14;color:#f8f9fb;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:background .16s}
+#statsDrawer .pane-watch .watch-source-refresh:hover{background:#ffffff29}
+#statsDrawer .pane-watch .watch-resolution-badge{border-radius:999px;background:#ffffff14;color:#dde7ff;padding:4px 10px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+#statsDrawer .pane-watch .watch-meta{font-size:12px;color:#8e97aa;padding:0 4px}
+
+/* Full-bleed Nuvio Cinema Sports Experience (aligned with movies.css) */
 #sportsCinema[hidden]{display:none!important}
-#sportsCinema{--edge:clamp(20px,4vw,90px);--visitor:#194584;--host:#ac4834;position:fixed;inset:0;z-index:2147483600;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;background:#090a0e;color:#fafbfd;font:16px/1.4 "Segoe UI",Arial,sans-serif;letter-spacing:normal;user-select:none;-webkit-app-region:no-drag;scrollbar-width:thin;color-scheme:dark}
+#sportsCinema{
+  --bg:#090a0e;
+  --soft:#aeb2bd;
+  --edge:clamp(20px,4vw,88px);
+  --gap:clamp(12px,1.1vw,24px);
+  --sport-card:clamp(158px,12.8vw,236px);
+  --visitor:#1d4e89;
+  --host:#9d3d2f;
+  position:fixed;
+  inset:0;
+  z-index:2147483600;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  touch-action:pan-x pan-y;
+  background:var(--bg);
+  color:#f8f9fb;
+  font:16px/1.45 "Segoe UI",Arial,sans-serif;
+  letter-spacing:normal;
+  color-scheme:dark;
+  scrollbar-width:thin;
+  -webkit-app-region:no-drag;
+}
 #sportsCinema *{box-sizing:border-box}
-#sportsCinema :is(h1,h2,p){margin:0;color:inherit}
-#sportsCinema :is(button,a){display:inline-flex;justify-content:center;align-items:center;border:none;text-decoration:none;background:transparent;color:inherit;cursor:pointer;padding:0;font:600 15px/1.3 "Segoe UI",Arial,sans-serif;transition:background .18s,transform .18s}
-#sportsCinema :focus-visible{outline:3px solid #80cfff;outline-offset:3px}
-#sportsCinema .stadium{position:relative;isolation:isolate;min-height:clamp(450px,59vh,770px);display:grid;align-items:center;overflow:hidden;background:radial-gradient(ellipse at 94% 45%,var(--host),transparent 43%),radial-gradient(ellipse at 56% 33%,var(--visitor),transparent 58%),#141824}
-#sportsCinema .stadium::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#090a0e 0%,transparent 39%,#02040a5c),linear-gradient(90deg,#090a0ee8,transparent 70%)}
-#sportsCinema .field{position:absolute;z-index:-2;width:80%;height:160%;top:-30%;left:32%;transform:skew(-16deg);background:repeating-linear-gradient(90deg,transparent 0 85px,#fff1 86px 87px),linear-gradient(90deg,transparent 49.8%,#ffffff3b 50%,transparent 50.2%)}
-#sportsCinema .field::after{content:"";position:absolute;inset:50% auto auto 50%;width:34vw;height:34vw;transform:translate(-50%,-50%);border:2px solid #fff3;border-radius:50%;box-shadow:0 0 0 45px #fff1,0 0 0 95px #ffffff07}
-#sportsCinema header{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:24px var(--edge);gap:14px;z-index:2}
-#sportsCinema .wordmark{font-weight:900;letter-spacing:-1px;font-size:19px;font-style:italic}
-#sportsCinema .wordmark span{color:#a7b6d1}
-#sportsCinema header nav,#sportsCinema #sportMulti,#sportsCinema .sportHead button{display:flex;background:#181c27af;border:1px solid #ffffff24;backdrop-filter:blur(20px);border-radius:40px;padding:5px;gap:4px}
-#sportsCinema header nav :is(button,a),#sportsCinema #sportMulti{padding:10px 21px;border-radius:32px}
-#sportsCinema #sportMulti{justify-self:end}
-#sportsCinema nav [aria-current],#sportsCinema :is(button,a):hover{background:#ffffff29}
-#sportHero{padding:108px var(--edge) 50px;position:relative;display:flex;align-items:center;min-height:inherit}
-#sportsCinema .spotText{width:49%;z-index:1;position:relative}
-#sportsCinema small{font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#d8deeb;line-height:1.5}
-#sportsCinema .onAir::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:9px;background:#ff646b;box-shadow:0 0 12px #ff4048aa}
-#sportsCinema h1{display:grid;font-size:clamp(38px,3.85vw,84px);font-weight:750;letter-spacing:-.055em;line-height:1.04;margin:14px 0 18px;text-wrap:balance;text-shadow:0 3px 18px #06112055}
-#sportsCinema h1 span+span{color:#d5dce8}
-#sportsCinema .spotText p{font-size:20px;font-weight:650;white-space:pre-wrap}
-#sportsCinema .spotActions{display:flex;gap:12px}
-#sportsCinema .spotText button{background:#ffffff20;backdrop-filter:blur(14px);border-radius:12px;padding:14px 23px;margin-top:24px}
-#sportsCinema .spotText button.whiteAction,#sportsCinema #sportFilters [aria-pressed=true]{background:white;color:#080b10}
-#sportsCinema .spotText button:hover{transform:translateY(-2px)}
-#sportsCinema .matchArt{position:absolute;display:flex;align-items:center;justify-content:space-evenly;right:3%;width:49%;top:51%;transform:translateY(-50%);gap:1vw}
-#sportsCinema .matchArt img{width:min(18vw,32vh);height:min(18vw,32vh);object-fit:contain;filter:drop-shadow(0 20px 23px #06081280)}
-#sportsCinema .matchArt b{font-size:5vw}
-#sportsCinema .matchArt i{font-weight:900;font-size:clamp(20px,3vw,70px);color:#fff9;letter-spacing:-.06em}
-#sportDots{position:absolute;bottom:39px;right:var(--edge);display:flex}
-#sportsCinema #sportDots button{padding:9px 6px;border-radius:30px}
-#sportDots button::after{content:"";width:7px;height:7px;border-radius:30px;background:#fff6}
-#sportDots button[aria-pressed=true]::after{width:25px;background:#fff}
-#sportsCinema #sportFilters,#sportsCinema .gameTrack{display:flex;gap:12px;overflow-x:auto;padding:10px var(--edge);scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-inline:var(--edge);touch-action:pan-x pan-y}
-#sportsCinema #sportFilters button{border-radius:30px;padding:10px 19px;flex:none;font-size:14px;background:#1b1e27;scroll-snap-align:start}
-#sportsCinema .sportHead{display:flex;gap:7px;align-items:center;padding:0 var(--edge);margin:23px 0 5px}
-#sportsCinema h2{font-size:clamp(21px,1.6vw,32px);font-weight:650;letter-spacing:-.035em;margin-right:auto}
-#sportsCinema .sportHead button{width:33px;height:33px;font-size:21px;line-height:1}
-#sportsCinema .gamePoster{display:grid;gap:13px;flex:0 0 clamp(285px,21vw,430px);padding:21px;scroll-snap-align:start;text-align:left;justify-content:stretch;border-radius:17px;border:1px solid #ffffff17;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--team) 40%,transparent),transparent 80%),#171a22}
-#sportsCinema .gamePoster:hover{transform:translateY(-3px);border-color:#ffffffac}
-#sportsCinema .sideLine{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:12px}
-#sportsCinema .sideLine img{width:40px;height:40px;object-fit:contain}
-#sportsCinema .sideLine strong{font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#sportsCinema .sideLine b{font-size:24px;font-variant-numeric:tabular-nums}
-#sportsCinema .gameFoot{padding-top:13px;border-top:1px solid #ffffff1a;color:#bbc2d1;font-size:13px;white-space:pre}
-#sportsCinema #sportMore{margin:28px var(--edge) 65px;color:#c2d3ed}
-@media(max-width:760px){
- #sportsCinema header{grid-template-columns:1fr auto;padding-top:15px;gap:12px}
- #sportsCinema header nav{grid-row:2;grid-column:1/-1;justify-self:center}
- #sportsCinema header nav :is(button,a),#sportsCinema #sportMulti{font-size:13px;padding:8px 16px}
- #sportsCinema .stadium{min-height:540px}
- #sportHero{padding-top:300px;padding-bottom:55px}
- #sportsCinema .matchArt{width:90%;right:5%;top:210px}
- #sportsCinema .matchArt img{width:clamp(102px,32vw,144px);height:clamp(102px,32vw,144px)}
- #sportsCinema .matchArt i{font-size:27px}
- #sportsCinema .spotText{width:100%;text-align:center}
- #sportsCinema h1{font-size:clamp(26px,7.2vw,36px);margin:8px 0 10px}
- #sportsCinema .spotText p{font-size:17px}
- #sportsCinema .spotActions,#sportDots{justify-content:center}
- #sportsCinema .spotText button{padding:11px 14px;font-size:14px;margin-top:16px}
- #sportDots{inset:auto 0 13px}
- #sportsCinema .sportHead button{display:none}
- #sportsCinema .gamePoster{flex-basis:78vw}
- #sportsCinema .wordmark{font-size:16px}
+#sportsCinema [hidden]{display:none!important}
+#sportsCinema :is(h1,h2,h3,p){margin:0;color:inherit}
+#sportsCinema :is(button,a){
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  border:0;
+  text-decoration:none;
+  background:none;
+  color:inherit;
+  cursor:pointer;
+  padding:0;
+  font:600 15px/1.25 "Segoe UI",Arial,sans-serif;
+  transition:background .18s,transform .18s,color .18s,border-color .18s;
+  -webkit-tap-highlight-color:transparent;
+}
+#sportsCinema svg{
+  width:19px;
+  height:19px;
+  stroke:currentColor;
+  stroke-width:1.9;
+  fill:none;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+  flex:none;
+}
+#sportsCinema :focus-visible{outline:3px solid #8ddcff;outline-offset:3px}
+
+/* Floating translucent Nuvio header */
+#sportsCinema header{
+  position:absolute;
+  inset:0 0 auto;
+  z-index:6;
+  display:grid;
+  grid-template-columns:1fr auto 1fr;
+  align-items:center;
+  padding:24px var(--edge);
+  gap:12px;
+  font-size:15px;
+  font-weight:600;
+}
+#sportsCinema .sc-brand{
+  justify-self:start;
+  font-weight:900;
+  letter-spacing:-.8px;
+  font-size:17px;
+  font-style:italic;
+  text-shadow:0 1px 6px #000b;
+  white-space:nowrap;
+}
+#sportsCinema .sc-brand span{color:#aeb9cf}
+#sportsCinema header nav,
+#sportsCinema #sportMulti,
+#sportsCinema .sc-arrows button{
+  background:#171922aa;
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+  border:1px solid #ffffff20;
+  border-radius:40px;
+  box-shadow:0 5px 18px #0002;
+}
+#sportsCinema header nav{
+  display:flex;
+  padding:5px;
+  gap:4px;
+}
+#sportsCinema header nav :is(button,a){
+  height:38px;
+  padding:0 17px;
+  border-radius:40px;
+  font-size:15px;
+  white-space:nowrap;
+}
+#sportsCinema header nav :is(button,a)[aria-current="page"]{background:#ffffff26}
+#sportsCinema header nav :is(button,a):hover,
+#sportsCinema #sportMulti:hover,
+#sportsCinema .sc-arrows button:hover{background:#ffffff35}
+#sportsCinema #sportMulti{
+  justify-self:end;
+  height:42px;
+  padding:0 16px;
+  font-size:14px;
+}
+#sportsCinema .sc-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#979aa3;
+}
+#sportsCinema .sc-dot.live{
+  background:#75ecbb;
+  box-shadow:0 0 9px #75ecbb99;
 }
 
-/* Cinema shelf styling, aligned with the movie homepage. */
-#sportsCinema{--edge:clamp(20px,4vw,88px);--gap:clamp(12px,1.1vw,24px);--sport-card:clamp(240px,19vw,350px)}
-#sportsCinema .stadium{min-height:clamp(470px,60vh,790px)}
-#sportHero{align-items:flex-end;padding-bottom:46px}
-#sportsCinema .spotText{width:min(570px,55vw)}
-#sportsCinema h1{font-size:clamp(38px,5vw,90px);line-height:.99}
-#sportsCinema .spotText button{border-radius:11px;padding:13px 22px}
-#sportsCinema .sportRow{margin-bottom:24px}
-#sportsCinema .sportHead{margin:0;padding-top:12px}
-#sportsCinema .gameTrack{gap:var(--gap);padding-top:15px;padding-bottom:10px}
-#sportsCinema .gamePoster{display:block;flex:0 0 var(--sport-card);min-width:0;padding:0;border:0;background:none;border-radius:11px;text-align:left}
-#sportsCinema .gamePoster:hover{background:none;transform:none}
-#sportsCinema .sportCover{display:grid;align-content:center;gap:12px;aspect-ratio:4/3;padding:18px;border:1px solid #ffffff17;border-radius:11px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--team) 45%,transparent),transparent 85%),#171a22;transition:transform .2s,box-shadow .2s}
-#sportsCinema .gamePoster:hover .sportCover,#sportsCinema .gamePoster:focus-visible .sportCover{transform:translateY(-4px);box-shadow:0 0 0 2.5px white}
-#sportsCinema .gameTitle,#sportsCinema .gameFoot{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;margin-top:10px}
-#sportsCinema .gameFoot{border:0;padding:0;margin-top:2px;color:#aeb2bd;font-size:13px;font-weight:400}
-@media(max-width:760px){#sportsCinema{--sport-card:clamp(210px,64vw,290px);--gap:12px}#sportsCinema .stadium{min-height:540px}#sportHero{padding-bottom:55px}#sportsCinema .spotText{width:100%}#sportsCinema h1{font-size:clamp(26px,7.2vw,36px)}#sportsCinema .spotText button{padding:11px 15px}#sportsCinema .sportCover{padding:14px}}
+/* Full-bleed atmospheric hero matching movies.html */
+#sportsCinema .sc-hero{
+  position:relative;
+  isolation:isolate;
+  display:flex;
+  align-items:flex-end;
+  min-height:clamp(460px,60vh,760px);
+  padding:116px var(--edge) 48px;
+  overflow:hidden;
+  background:
+    radial-gradient(ellipse at 86% 42%,var(--host),transparent 48%),
+    radial-gradient(ellipse at 52% 28%,var(--visitor),transparent 62%),
+    #111520;
+}
+#sportsCinema .sc-hero::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:
+    linear-gradient(0deg,var(--bg) 0%,#090a0ed9 12%,transparent 58%,#090a0e66),
+    linear-gradient(90deg,#07080ce8,#08091099 38%,#08090b10 78%);
+}
+#sportsCinema .sc-field{
+  position:absolute;
+  z-index:-2;
+  width:78%;
+  height:165%;
+  top:-32%;
+  left:32%;
+  transform:skew(-16deg);
+  background:
+    repeating-linear-gradient(90deg,transparent 0 88px,#ffffff0e 89px 90px),
+    linear-gradient(90deg,transparent 49.7%,#ffffff2b 50%,transparent 50.3%);
+  opacity:.72;
+}
+#sportsCinema .sc-field::after{
+  content:"";
+  position:absolute;
+  inset:50% auto auto 50%;
+  width:34vw;
+  height:34vw;
+  transform:translate(-50%,-50%);
+  border:2px solid #ffffff24;
+  border-radius:50%;
+  box-shadow:0 0 0 46px #ffffff0b,0 0 0 96px #ffffff05;
+}
+#sportsCinema .sc-match-art{
+  position:absolute;
+  right:var(--edge);
+  top:50%;
+  transform:translateY(-48%);
+  width:min(46vw,620px);
+  display:flex;
+  align-items:center;
+  justify-content:space-evenly;
+  gap:clamp(10px,2vw,28px);
+  z-index:-1;
+  pointer-events:none;
+}
+#sportsCinema .sc-match-art img{
+  width:min(16vw,230px);
+  height:min(16vw,230px);
+  object-fit:contain;
+  filter:drop-shadow(0 22px 28px #000a);
+}
+#sportsCinema .sc-match-art b{
+  font-size:clamp(34px,4.5vw,72px);
+  font-weight:850;
+  letter-spacing:-.05em;
+  color:#ffffffdd;
+}
+#sportsCinema .sc-match-art i{
+  font-style:normal;
+  font-weight:900;
+  font-size:clamp(22px,2.8vw,54px);
+  color:#ffffff70;
+  letter-spacing:-.04em;
+}
+#sportsCinema .sc-feature{
+  width:min(600px,56vw);
+  display:grid;
+  justify-items:start;
+  gap:13px;
+  text-shadow:0 1px 6px #0009;
+  z-index:2;
+}
+#sportsCinema .sc-feature h1{
+  font-size:clamp(36px,4.7vw,82px);
+  font-weight:780;
+  line-height:1.01;
+  letter-spacing:-.05em;
+  text-wrap:balance;
+}
+#sportsCinema .sc-facts{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  font-size:14px;
+  font-weight:600;
+  color:#e5e6eb;
+}
+#sportsCinema .sc-live-tag{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:#ffdb86;
+}
+#sportsCinema .sc-live-tag::before{
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#ff5b62;
+  box-shadow:0 0 10px #ff4048cc;
+}
+#sportsCinema .sc-feature p{
+  color:#e0e1e8;
+  font-size:clamp(14px,1.05vw,17px);
+  line-height:1.5;
+  max-width:54ch;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+#sportsCinema .sc-actions{
+  display:flex;
+  gap:10px;
+  margin-top:6px;
+  flex-wrap:wrap;
+}
+#sportsCinema .sc-actions button{
+  border-radius:11px;
+  background:#ffffff20;
+  color:#f8f9fb;
+  font-weight:650;
+  padding:13px 22px;
+  backdrop-filter:blur(15px);
+  -webkit-backdrop-filter:blur(15px);
+  font-size:15px;
+}
+#sportsCinema .sc-actions button:hover{background:#ffffff35;transform:translateY(-1px)}
+#sportsCinema .sc-actions button.primary{
+  background:#fafafa;
+  color:#101115;
+}
+#sportsCinema .sc-actions button.primary:hover{background:#dae5fd}
+#sportsCinema .sc-actions svg{width:17px;height:17px}
+#sportsCinema #sportDots{
+  position:absolute;
+  bottom:52px;
+  right:var(--edge);
+  display:flex;
+  align-items:center;
+  z-index:2;
+}
+#sportsCinema #sportDots button{
+  height:32px;
+  min-width:21px;
+  padding:0 5px;
+}
+#sportsCinema #sportDots button::before{
+  content:"";
+  width:7px;
+  height:7px;
+  background:#ffffff59;
+  border-radius:9px;
+  transition:width .25s;
+}
+#sportsCinema #sportDots button[aria-pressed="true"]::before{
+  width:26px;
+  background:#fff;
+}
+
+/* Status banner for auth/network errors */
+#sportsCinema .sc-alert{
+  margin:0 var(--edge) 18px;
+  padding:14px 18px;
+  border-radius:14px;
+  background:#1c1619cc;
+  border:1px solid #ff7d7d44;
+  color:#ffd5d5;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  font-size:14px;
+}
+#sportsCinema .sc-alert button{
+  background:#fafafa;
+  color:#101115;
+  border-radius:10px;
+  padding:8px 14px;
+  font-size:13px;
+  font-weight:700;
+}
+
+/* Subtle horizontal filter + date strip */
+#sportsCinema .sc-toolbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:8px var(--edge) 18px;
+  flex-wrap:wrap;
+}
+#sportsCinema #sportFilters{
+  display:flex;
+  gap:8px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  min-width:0;
+  flex:1 1 auto;
+}
+#sportsCinema #sportFilters::-webkit-scrollbar{display:none}
+#sportsCinema #sportFilters button{
+  flex:none;
+  height:34px;
+  padding:0 15px;
+  border-radius:40px;
+  font-size:13px;
+  font-weight:600;
+  background:#161922;
+  border:1px solid #ffffff14;
+  color:#c8cdd8;
+}
+#sportsCinema #sportFilters button:hover{background:#242938;color:#fff}
+#sportsCinema #sportFilters button[aria-pressed="true"]{
+  background:#fafafa;
+  color:#0f1116;
+  border-color:#fafafa;
+}
+#sportsCinema .sc-datebar{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  background:#161922;
+  border:1px solid #ffffff14;
+  border-radius:40px;
+  padding:3px;
+  flex:none;
+}
+#sportsCinema .sc-datebar button{
+  height:28px;
+  min-width:28px;
+  padding:0 8px;
+  border-radius:40px;
+  font-size:13px;
+  color:#dfe3ec;
+}
+#sportsCinema .sc-datebar button:hover{background:#ffffff1f}
+#sportsCinema .sc-datebar .sc-date-label{
+  padding:0 8px;
+  font-size:13px;
+  font-weight:600;
+  color:#f8f9fb;
+  white-space:nowrap;
+}
+
+/* Nuvio horizontal poster shelves */
+#sportsCinema #sportRows{padding-bottom:44px}
+#sportsCinema .sc-shelf{margin-bottom:26px}
+#sportsCinema .sc-row-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 var(--edge);
+  gap:15px;
+}
+#sportsCinema .sc-row-head h2{
+  font-size:clamp(20px,1.55vw,30px);
+  font-weight:650;
+  letter-spacing:-.035em;
+  line-height:1.2;
+}
+#sportsCinema .sc-arrows{display:flex;gap:6px}
+#sportsCinema .sc-arrows button{width:31px;height:31px}
+#sportsCinema .sc-arrows svg{width:16px;height:16px}
+#sportsCinema .sc-track{
+  display:flex;
+  gap:var(--gap);
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  padding:15px var(--edge) 10px;
+  scroll-snap-type:x proximity;
+  scroll-padding:0 var(--edge);
+  scrollbar-width:none;
+}
+#sportsCinema .sc-track::-webkit-scrollbar{display:none}
+
+/* Tall Nuvio Matchup Poster Cards */
+#sportsCinema .sc-card{
+  flex:0 0 var(--sport-card);
+  display:block;
+  min-width:0;
+  scroll-snap-align:start;
+  border-radius:11px;
+  text-align:left;
+}
+#sportsCinema .sc-cover{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  align-items:center;
+  aspect-ratio:3/4;
+  padding:16px 14px;
+  border-radius:11px;
+  overflow:hidden;
+  background:
+    radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--away,#3365ae) 65%,transparent),transparent 62%),
+    radial-gradient(ellipse at 50% 100%,color-mix(in srgb,var(--home,#a44030) 68%,transparent),transparent 66%),
+    linear-gradient(160deg,#1a1f2c,#101219);
+  transition:box-shadow .2s,transform .2s;
+  text-align:center;
+}
+#sportsCinema .sc-cover::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  border:1px solid #ffffff1a;
+  pointer-events:none;
+}
+#sportsCinema .sc-card:hover .sc-cover,
+#sportsCinema .sc-card:focus-visible .sc-cover{
+  box-shadow:0 0 0 2.5px #fff;
+  transform:translateY(-4px);
+}
+#sportsCinema .sc-cover-top{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:#dbe2f0cc;
+}
+#sportsCinema .sc-cover-teams{
+  display:grid;
+  gap:10px;
+  width:100%;
+  justify-items:center;
+  margin:auto 0;
+}
+#sportsCinema .sc-cover-team{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  width:100%;
+}
+#sportsCinema .sc-cover-team img{
+  width:clamp(34px,3.1vw,48px);
+  height:clamp(34px,3.1vw,48px);
+  object-fit:contain;
+  filter:drop-shadow(0 6px 12px #0008);
+  flex:none;
+}
+#sportsCinema .sc-cover-team b{
+  font-size:18px;
+  font-weight:800;
+  letter-spacing:-.02em;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#sportsCinema .sc-cover-score{
+  font-size:24px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;
+  color:#fff;
+  text-shadow:0 2px 10px #0009;
+}
+#sportsCinema .sc-cover-vs{
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.14em;
+  color:#ffffff99;
+}
+#sportsCinema .sc-cover-status{
+  font-size:12px;
+  font-weight:700;
+  color:#eef2fb;
+  background:#090a0ea8;
+  padding:4px 10px;
+  border-radius:999px;
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#sportsCinema .sc-cover-status.live{
+  color:#ffdb86;
+}
+#sportsCinema .sc-cover-status.live::before{
+  content:"";
+  display:inline-block;
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:#ff5b62;
+  margin-right:6px;
+  vertical-align:middle;
+}
+#sportsCinema .sc-card strong{
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  font-size:14px;
+  font-weight:600;
+  margin-top:10px;
+}
+#sportsCinema .sc-card small{
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  color:var(--soft);
+  margin-top:2px;
+  font-size:13px;
+  font-weight:400;
+}
+
+/* Search & My list Browse View (matching #browse in movies.css) */
+#sportsCinema #sportBrowse{
+  padding:112px var(--edge) 56px;
+  min-height:100%;
+}
+#sportsCinema #sportBrowse h1{
+  font-size:clamp(28px,2.8vw,42px);
+  font-weight:750;
+  letter-spacing:-.04em;
+  margin-bottom:18px;
+}
+#sportsCinema #sportQuery{
+  border:1px solid #ffffff26;
+  padding:14px 16px;
+  width:100%;
+  max-width:660px;
+  border-radius:12px;
+  background:#ffffff0d;
+  color:#f8f9fb;
+  font:inherit;
+  display:block;
+}
+#sportsCinema #sportBrowseMsg{
+  margin:18px 0;
+  color:var(--soft);
+  font-size:14px;
+}
+#sportsCinema #sportResults{
+  display:grid;
+  gap:24px var(--gap);
+  grid-template-columns:repeat(auto-fill,minmax(var(--sport-card),1fr));
+}
+#sportsCinema .sc-footer-link{
+  margin:8px var(--edge) 48px;
+  padding:10px 18px;
+  border-radius:11px;
+  background:#161922;
+  border:1px solid #ffffff16;
+  color:#d7deec;
+  font-size:13px;
+}
+#sportsCinema .sc-footer-link:hover{background:#242938;color:#fff}
+
+/* Nuvio-style Match Details, Auth & Cinema Player Dialogs */
+dialog.nuvio-dialog{
+  padding:0;
+  color:#f8f9fb;
+  background:#15171e;
+  border:1px solid #ffffff1c;
+  border-radius:23px;
+  width:min(700px,92vw);
+  max-height:88dvh;
+  overscroll-behavior:contain;
+  box-shadow:0 24px 90px #000b;
+  font:16px/1.45 "Segoe UI",Arial,sans-serif;
+  overflow-x:hidden;
+  overflow-y:auto;
+}
+dialog.nuvio-dialog::backdrop{
+  background:#020309c8;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+dialog.nuvio-dialog *{box-sizing:border-box}
+dialog.nuvio-dialog [hidden]{display:none!important}
+.nuvio-dialog-close{
+  position:absolute;
+  right:16px;
+  top:16px;
+  z-index:4;
+  width:38px;
+  height:38px;
+  border-radius:50%;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  background:#101219cc;
+  border:1px solid #ffffff24;
+  color:#fff;
+  cursor:pointer;
+  backdrop-filter:blur(16px);
+  transition:background .18s;
+}
+.nuvio-dialog-close:hover{background:#ffffff30}
+.nuvio-dialog-close svg{width:18px;height:18px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+.nuvio-match-art{
+  position:relative;
+  height:clamp(180px,28vh,270px);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:clamp(20px,5vw,56px);
+  background:
+    radial-gradient(ellipse at 85% 30%,var(--host,#b55236),transparent 58%),
+    radial-gradient(ellipse at 18% 30%,var(--visitor,#3365ae),transparent 62%),
+    #141824;
+  mask-image:linear-gradient(black 62%,transparent);
+  -webkit-mask-image:linear-gradient(black 62%,transparent);
+  padding-bottom:32px;
+}
+.nuvio-match-art img{width:clamp(76px,12vw,124px);height:clamp(76px,12vw,124px);object-fit:contain;filter:drop-shadow(0 12px 22px #0009)}
+.nuvio-match-art b{font-size:32px;font-weight:800;letter-spacing:-.04em}
+.nuvio-match-art i{font-style:normal;font-weight:800;font-size:18px;color:#ffffffaa;letter-spacing:.08em}
+.nuvio-match-body{position:relative;margin-top:-52px;padding:0 28px 28px}
+.nuvio-match-kicker{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#c9cfdc;margin-bottom:8px}
+.nuvio-match-kicker .dot{width:7px;height:7px;border-radius:50%;background:#ff5b62;display:inline-block}
+.nuvio-match-body h2{margin:0 0 10px;font-size:clamp(24px,3vw,32px);font-weight:750;letter-spacing:-.035em;line-height:1.1;padding-right:36px}
+.nuvio-match-score{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff;margin-bottom:10px}
+.nuvio-match-desc{margin:0 0 18px;color:#aeb4c2;font-size:14px}
+.nuvio-match-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.nuvio-match-actions button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  border:0;
+  border-radius:11px;
+  padding:12px 20px;
+  font:650 14px/1.2 "Segoe UI",Arial,sans-serif;
+  cursor:pointer;
+  background:#ffffff1e;
+  color:#f8f9fb;
+  backdrop-filter:blur(14px);
+  transition:background .18s,transform .18s;
+}
+.nuvio-match-actions button:hover{background:#ffffff33;transform:translateY(-1px)}
+.nuvio-match-actions button.primary{background:#fafafa;color:#0e1015}
+.nuvio-match-actions button.primary:hover{background:#dde7ff}
+.nuvio-match-actions button:disabled{opacity:.5;cursor:wait}
+.nuvio-source-panel{margin-top:24px;padding-top:20px;border-top:1px solid #ffffff14}
+.nuvio-source-panel h3{margin:0 0 6px;font-size:18px;font-weight:700;letter-spacing:-.02em}
+.nuvio-source-status{margin:0 0 14px;font-size:13px;color:#a5e5d3}
+.nuvio-source-status.error{color:#ff9f9b}
+.nuvio-sources-list{display:grid;gap:8px}
+.nuvio-source-btn{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:14px;
+  padding:15px 16px;
+  border-radius:12px;
+  border:1px solid transparent;
+  background:#ffffff0d;
+  color:#f8f9fb;
+  font:inherit;
+  cursor:pointer;
+  text-align:left;
+  transition:background .16s,border-color .16s,transform .16s;
+}
+.nuvio-source-btn:hover{background:#ffffff1f;border-color:#ffffff2e;transform:translateY(-1px)}
+.nuvio-source-btn strong{font-size:14px;font-weight:700;min-width:58px;font-variant-numeric:tabular-nums}
+.nuvio-source-btn small{color:#c4c9d4;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+.nuvio-source-btn svg{width:18px;height:18px;margin-left:auto;flex:none;fill:currentColor;opacity:.85}
+
+/* Embedded Nuvio Cinema Player Dialog */
+dialog.nuvio-player-dialog{padding:0;border:0;border-radius:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;background:#050608;overflow:hidden}
+dialog.nuvio-player-dialog::backdrop{background:#000}
+dialog.nuvio-player-dialog iframe{display:block;width:100%;height:100%;border:0;background:#050608}
+
+@media(max-width:760px){
+  #sportsCinema{--sport-card:clamp(132px,39vw,180px);--gap:12px}
+  #sportsCinema header{grid-template-columns:1fr auto;padding-top:15px;font-size:14px}
+  #sportsCinema header nav{grid-row:2;grid-column:1/-1;justify-self:center;gap:1px;padding:4px}
+  #sportsCinema header nav :is(button,a){height:34px;padding:0 11px;gap:5px;font-size:13px}
+  #sportsCinema header nav svg,#sportsCinema #sportMulti svg{width:16px;height:16px}
+  #sportsCinema #sportMulti{height:36px;padding:0 12px;font-size:13px}
+  #sportsCinema .sc-hero{min-height:clamp(500px,68svh,640px);padding-top:215px;padding-bottom:58px}
+  #sportsCinema .sc-hero::after{
+    background:
+      linear-gradient(0deg,var(--bg) 0%,#090a0ee0 26%,#090a0e30 72%,#090a0e9c);
+  }
+  #sportsCinema .sc-match-art{
+    width:88%;
+    right:6%;
+    top:160px;
+    transform:none;
+  }
+  #sportsCinema .sc-match-art img{width:clamp(74px,24vw,116px);height:clamp(74px,24vw,116px)}
+  #sportsCinema .sc-feature{width:100%;gap:10px}
+  #sportsCinema .sc-feature h1{font-size:clamp(28px,7.5vw,40px)}
+  #sportsCinema #sportDots{bottom:16px;right:auto;left:calc(var(--edge) - 4px)}
+  #sportsCinema .sc-actions button{padding:11px 15px;font-size:14px}
+  #sportsCinema .sc-arrows{display:none}
+  #sportsCinema #sportBrowse{padding-top:142px}
+  #sportsCinema #sportResults{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nuvio-match-body{padding:0 20px 22px}
+  .nuvio-match-actions button{padding:11px 15px;font-size:13px}
+}
 @media(prefers-reduced-motion:reduce){#sportsCinema *{transition:none!important}}
