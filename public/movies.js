@@ -50,11 +50,20 @@
 
   let secret = '';
   let shared = false;
+  let retryAt = 0;
+  function cooldownText() {
+    return 'Torrentio is limiting requests. Try again in ' + Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)) + ' seconds.';
+  }
   async function sharedRequest(path) {
+    if (path.startsWith("sources/") && Date.now() < retryAt) throw Error(cooldownText());
     const response = await fetch('/api/movies/' + path, { credentials: 'same-origin',
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25000) });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
+      if (response.status === 429 && Number(data.wait) > 0) {
+        retryAt = Date.now() + Number(data.wait) * 1000;
+        throw Error(cooldownText());
+      }
       const reason = String(data.reason || '');
       const msg = /^(Torrentio HTTP [0-9]{3}|Unexpected provider response|Provider unreachable)$/.test(reason) ? reason : 'Shared playback HTTP ' + response.status;
       throw Error(msg);
