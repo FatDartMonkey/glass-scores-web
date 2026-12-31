@@ -1256,7 +1256,7 @@
   function hidePlayerControls(force = false) {
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
-    if (!force && (video.paused || video.ended)) return;
+    if (!force && (video.paused || video.ended || seekingFromControl)) return;
 
     videoStage?.classList.add('controls-hidden');
     videoStage?.classList.remove('controls-visible');
@@ -1268,7 +1268,7 @@
   function scheduleControlsHide() {
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
-    if (video.paused || video.ended) return;
+    if (video.paused || video.ended || seekingFromControl) return;
     // Start the inactivity countdown from the most recent user interaction.
     controlsHideTimer = window.setTimeout(() => hidePlayerControls(false), 3200);
   }
@@ -1298,7 +1298,7 @@
     // finger is down. Only real mouse/pen movement should continually reset the
     // timer; a tap reveals controls and touchend restarts the inactivity timer.
     document.addEventListener('pointermove', (event) => {
-      if (!isTouchLayout || event.pointerType !== 'touch') showPlayerControls();
+      if (!isTouchLayout && event.pointerType !== 'touch') showPlayerControls();
     }, { passive: true });
     document.addEventListener('pointerdown', showPlayerControls, { passive: true });
     document.addEventListener('touchstart', showPlayerControls, { passive: true });
@@ -1306,14 +1306,25 @@
       if (isTouchLayout) scheduleControlsHide();
     }, { passive: true });
     if (!isTouchLayout) document.addEventListener('mousemove', showPlayerControls, { passive: true });
-    videoStage.addEventListener('pointerleave', () => hidePlayerControls(true));
-    playerHeader?.addEventListener('pointerleave', () => hidePlayerControls(true));
-    window.addEventListener('blur', () => hidePlayerControls(true));
+    // CRITICAL: On touchscreens, lifting a finger fires pointerleave BEFORE the
+    // synthetic click event. Hiding controls with pointer-events: none there
+    // cancels Play/Pause, Mute, PiP, Fullscreen, Back, Cast, and Sources taps.
+    const handlePointerLeave = (event) => {
+      if (isTouchLayout || (event && event.pointerType !== 'mouse')) return;
+      const related = event && event.relatedTarget;
+      if (related && (videoStage.contains(related) || playerHeader?.contains(related))) return;
+      hidePlayerControls(false);
+    };
+    videoStage.addEventListener('pointerleave', handlePointerLeave);
+    playerHeader?.addEventListener('pointerleave', handlePointerLeave);
+    window.addEventListener('blur', () => {
+      if (!isTouchLayout) hidePlayerControls(false);
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) hidePlayerControls(true);
     });
     document.addEventListener('pointerdown', (event) => {
-      if (!videoStage.contains(event.target) && !playerHeader?.contains(event.target)) hidePlayerControls(true);
+      if (!videoStage.contains(event.target) && !playerHeader?.contains(event.target)) hidePlayerControls(false);
     }, true);
     videoStage.addEventListener('focusin', showPlayerControls);
     playerHeader?.addEventListener('focusin', showPlayerControls);
