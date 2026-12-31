@@ -691,6 +691,83 @@ async function relayMedia(request, env) {
   }
 }
 
+// Shared movie credentials stay in Pages secrets. Only opaque, expiring
+// same-origin playback URLs leave this function.
+async function sharedMovies(request, env, url) {
+  const key = String(env.GLASS_MOVIE_TORBOX_KEY || "").trim();
+  const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
+  const fail = status => jsonResponse(status, { ok: false });
+  if (!["GET", "HEAD"].includes(request.method)) return fail(405);
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin") return fail(403);
+  if (url.pathname === "/api/movies/status") return jsonResponse(200, { enabled });
+  if (!enabled) return fail(404);
+  // Domain separation prevents these tokens from ever being accepted by the cast relay.
+  const tokenEnv = { CAST_RELAY_SECRET: "glass-movie-v1:" + key };
+  const allowed = target => target.protocol === "https:" && !target.username &&
+    !target.password && !target.port && (target.hostname === "torrentio.strem.fun" ||
+    target.hostname === "torbox.app" || target.hostname.endsWith(".torbox.app"));
+  const list = /^\/api\/movies\/sources\/(tt\d{5,12})$/.exec(url.pathname);
+  if (list) {
+    if (!allowRequest(request, "movie-list", 20)) return fail(429);
+    const endpoint = "https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=" +
+      key + "/stream/movie/" + list[1] + ".json";
+    const response = await fetch(endpoint, { redirect: "error", signal: AbortSignal.timeout(20000),
+      headers: { Accept: "application/json", "Cache-Control": "no-store" } });
+    if (!response.ok) return fail(502);
+    const data = await response.json();
+    if (!Array.isArray(data.streams)) return fail(502);
+    const streams = [];
+    const seen = new Set();
+    for (const item of data.streams.slice(0, 80)) {
+      if (!item?.url || item.behaviorHints?.proxyHeaders || seen.has(item.url)) continue;
+      let target;
+      try { target = new URL(item.url); } catch { continue; }
+      if (!allowed(target) || target.href.length > 3500) continue;
+      seen.add(item.url);
+      const label = [item.name, item.title, item.description].join(" ");
+      const quality = label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || "Video";
+      const size = label.match(/\b\d+(?:[.,]\d+)?\s*[GM]B\b/i)?.[0];
+      const tags = label.match(/\b(?:HEVC|H[. ]?26[45]|x26[45]|AV1|DV|HDR10|HDR|BluRay|WEB-DL|MP4|MKV|AAC|Atmos)\b/ig) || [];
+      const token = await encryptRelayToken({ url: target.href, expiresAt: Date.now() + 6 * 3600000 }, tokenEnv);
+      streams.push({ quality, cached: /\[TB\+\]/i.test(label), url: "/api/movies/play/" + token,
+        info: [size, ...new Set(tags.map(tag => tag.toUpperCase()))].filter(Boolean).join(" · ") || "TorBox" });
+    }
+    return jsonResponse(200, { streams });
+  }
+  const match = /^\/api\/movies\/play\/([\w-]+)$/.exec(url.pathname);
+  if (!match) return fail(404);
+  if (!allowRequest(request, "movie-play", 180)) return fail(429);
+  const source = await decryptRelayToken(match[1], tokenEnv);
+  if (!source) return fail(403);
+  const range = request.headers.get("Range");
+  if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
+  let target = new URL(source.url);
+  for (let n = 0; n < 5; n++) {
+    if (!allowed(target)) return fail(502);
+    const upstream = await fetch(target.href, { method: request.method, redirect: "manual",
+      headers: range ? { Range: range } : {} });
+    if ([301,302,303,307,308].includes(upstream.status)) {
+      await upstream.body?.cancel();
+      if (!upstream.headers.has("Location")) return fail(502);
+      target = new URL(upstream.headers.get("Location"), target);
+      continue;
+    }
+    const type = (upstream.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+    if (![200,206].includes(upstream.status) || !/^(video\/[-+.\w]+|application\/octet-stream)$/.test(type)) {
+      await upstream.body?.cancel();
+      return fail(upstream.status === 416 ? 416 : 502);
+    }
+    const headers = new Headers({ "Content-Type": type, "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
+    for (const h of ["Accept-Ranges", "Content-Length", "Content-Range"]) {
+      if (upstream.headers.has(h)) headers.set(h, upstream.headers.get(h));
+    }
+    return new Response(upstream.body, { status: upstream.status, headers });
+  }
+  return fail(502);
+}
+
 async function handleApi(context) {
   const request = context.request;
   const env = context.env || {};
@@ -755,6 +832,11 @@ async function handleApi(context) {
       !["/api/health", "/api/auth/session", "/api/auth/login"].includes(url.pathname) &&
       !await hasValidAccessSession(request, env)) {
     return jsonResponse(401, { ok: false, error: "Sign in to use Scores and Streams." });
+  }
+
+  if (url.pathname.startsWith("/api/movies/")) {
+    try { return await sharedMovies(request, env, url); }
+    catch { return jsonResponse(502, { ok: false, error: "Movie service unavailable." }); }
   }
 
   if (url.pathname === "/api/analytics/config" && method === "GET") {
