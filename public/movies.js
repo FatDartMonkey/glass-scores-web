@@ -26,7 +26,7 @@
   }
   async function json(url, timeout = 13000) {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeout), credentials: 'omit',
-      redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer' });
+      redirect: url.startsWith('https://v3-cinemeta.strem.io/') ? 'follow' : 'error', cache: 'no-store', referrerPolicy: 'no-referrer' });
     if (!res.ok) throw Error('Unavailable');
     return res.json();
   }
@@ -62,7 +62,7 @@
     catch { notice('Your browser could not save the movie list and progress.'); }
   }
   function notice(text, retry) {
-    $('notice').hidden = !text;
+    $('notice').hidden = !text || $('home').hidden;
     $('notice').textContent = text;
     if (retry) $('notice').append(button('Retry', null, retry));
   }
@@ -286,6 +286,7 @@
     }
     $('home').hidden = view !== '#home';
     $('browse').hidden = view === '#home';
+    $('notice').hidden = view !== '#home' || !$('notice').textContent;
     $('query').hidden = view !== '#search';
     $('viewName').textContent = view === '#library' ? 'My list' : 'Search';
     if (view === '#library') library();
