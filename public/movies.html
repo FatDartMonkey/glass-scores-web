@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#090a0e">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://torrentio.strem.fun https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io https://*.strem.io; img-src 'self' https:; media-src https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Movies · Glass Scores</title>
+  <link rel="stylesheet" href="/movies.css">
+  <script defer src="/movie-addon.js"></script>
+  <script defer src="/movies.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="homeIcon" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></symbol>
+    <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <header>
+    <a class="scores" href="/"><svg><use href="#back"/></svg>Scores</a>
+    <nav aria-label="Movies">
+      <a href="#home" aria-current="page"><svg><use href="#homeIcon"/></svg>Home</a>
+      <a href="#search"><svg><use href="#magnify"/></svg>Search</a>
+      <a href="#library"><svg><use href="#bookmark"/></svg>My list</a>
+    </nav>
+    <button id="settings"><svg><use href="#sliders"/></svg>Add-on<span id="light"></span></button>
+  </header>
+  <main>
+    <div id="home">
+      <section id="hero" aria-label="Featured films">
+        <img id="backdrop" alt="" fetchpriority="high" hidden>
+        <div id="feature"></div>
+        <div id="dots" aria-label="Featured movie selection"></div>
+      </section>
+      <div id="shelves"></div>
+    </div>
+    <section id="browse" hidden>
+      <h1 id="viewName">Search</h1>
+      <input id="query" type="search" autocomplete="off" placeholder="Search for a movie" aria-label="Search movies" maxlength="100">
+      <p id="message" role="status"></p>
+      <div id="results"></div>
+    </section>
+    <p id="notice" role="status">Loading movies…</p>
+  </main>
+  <dialog id="config" aria-labelledby="settingsTitle">
+    <button class="close" aria-label="Close"><svg><use href="#cross"/></svg></button>
+    <h2 id="settingsTitle">Torrentio + TorBox</h2>
+    <p>Sorted by seeders with a 4 GB size limit. Your key goes directly to Torrentio when you connect or check sources.</p>
+    <label for="key">TorBox API key or Torrentio manifest</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your key or manifest URL">
+    <label class="remember"><input id="remember" type="checkbox" checked> Remember on this device</label>
+    <p class="small">Use only on a trusted device. Other people with this browser profile can use your account. Nothing is saved to the Glass Scores server.</p>
+    <p id="connection" role="status"></p>
+    <div class="actions"><button id="connect" class="primary">Connect</button><button id="forget" hidden>Disconnect</button></div>
+  </dialog>
+  <dialog id="details" aria-labelledby="detailTitle">
+    <button class="close" aria-label="Close movie"><svg><use href="#cross"/></svg></button>
+    <img id="detailArt" alt="">
+    <div class="detailBody">
+      <h2 id="detailTitle"></h2>
+      <div id="facts"></div>
+      <p id="description"></p>
+      <div class="actions" id="detailButtons"></div>
+      <section id="sourcePanel" hidden>
+        <h3>Choose a source</h3>
+        <p id="streamStatus" role="status"></p>
+        <div id="sources"></div>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="cinema" aria-labelledby="nowPlaying">
+    <button class="close" aria-label="Close video"><svg><use href="#cross"/></svg></button>
+    <h2 id="nowPlaying"></h2>
+    <video id="video" controls playsinline preload="none"></video>
+    <p id="videoStatus" role="status"></p>
+  </dialog>
+</body>
+</html>

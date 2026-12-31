@@ -12,6 +12,32 @@ This is a separate web/PWA build. It does not replace or modify the Windows Elec
 
 The app shell can be tested on localhost. A deployed installable app must be served over HTTPS.
 
+## Discord Rich Presence (optional)
+
+On desktop, open a live player and select **Discord** in the video controls. In MultiView the button is next to **Stop all**. Sharing is off by default. Turning it on saves the preference for this browser and site, including other open player tabs.
+
+1. Start the Discord desktop app, sign in, and allow activity sharing in Discord.
+2. Install [Node.js](https://nodejs.org/) 20 or later. Download the helper from **Set up the desktop helper** in the player.
+3. In that download folder, run the command shown in the panel. For a local site, use `node glass-scores-discord.cjs http://localhost:3000`. Leave it running. For a preview or production site, use that exact HTTPS origin instead.
+4. Click **Share games**, allow the browser's local network prompt if shown, and play a game. The Discord button changes to **Sharing** when Discord acknowledges the activity. Choose **Turn off** to stop or press Ctrl+C to exit the helper.
+
+The helper runs on the viewer's machine, never on Cloudflare. It listens on `127.0.0.1:37653` and accepts only the configured origin. The public application ID belongs to Glass Scores. No bot token, developer credentials, or site login details are needed by the helper. It publishes the visible game label and elapsed time via Discord IPC. It does not read the stream URL, provider data or browser session. Only local video playback is tracked. Browsing scores and remote-only casting do not produce a presence.
+
+### Verification
+
+Run `node --test test/discord-presence.test.js` for automated checks with a mock Discord client. On desktop, check the profile for a matchup such as **SAC vs LAL · NBA**. Pause, resume, switch matchups and close the player. In MultiView, change the audio owner and then mute every tile. The first playing tile becomes the fallback. The latest active player wins across tabs. A lost tab expires after roughly 75–80 seconds. If the status stays disconnected, check that Discord desktop is open and the helper command matches this site's address. Stop the previous helper before switching between preview and production.
+
+## Movies
+
+Use the Movies link on the desktop rail or in the mobile sports menu. The catalog uses Cinemeta. Search and My list work without connecting a provider. Opening a result loads extra metadata when available.
+
+To watch, open **Add-on**, enter your own TorBox API key or HTTPS Torrentio manifest and select **Connect**. The client uses the seeder sort and 4 GB filter. The manifest check confirms that Torrentio advertises movie streams. It does not verify a subscription or guarantee playback. Select **Watch now** to see available direct sources.
+
+- The key is sent to Torrentio directly. **Remember on this device** saves it in this browser profile's IndexedDB for this exact origin. Keep this off on a shared computer. Use **Disconnect** to remove the stored key and close other open movie tabs to discard their in-memory copies.
+- The scores access password does not protect static site files. Never put a key or a configured manifest in source files. The preview, a custom domain and localhost each have separate storage.
+- Saved titles and resume positions are local to the browser. Discord sharing is limited to sports. Movie playback uses the browser's video codecs. Unsupported codecs, torrent-only results and sources that require custom request headers need a compatible external player.
+- Run `node --test test/movie-addon.test.js` for provider, URL and data filtering tests. No real credentials are used in the tests.
+
 ## Hosting configuration
 
 The production web app is deployed on Cloudflare Pages from the GitHub `main` branch. The `public/` directory contains the static app shell. Pages Functions run the API and stream/casting backend; the deployed app does not need the Render Node service.

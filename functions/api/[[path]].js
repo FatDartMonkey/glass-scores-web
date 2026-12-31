@@ -691,6 +691,110 @@ async function relayMedia(request, env) {
   }
 }
 
+// Only the viewer requests public Torrentio metadata. Validate every reported hash
+// against TorBox and authorize cached video files only. Never accept arbitrary URLs.
+async function sharedMovies(request, env, url) {
+  const key = String(env.GLASS_MOVIE_TORBOX_KEY || "").trim();
+  const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
+  const fail = status => jsonResponse(status, { ok: false });
+  if (request.headers.get("Sec-Fetch-Site") !== "same-origin") return fail(403);
+  if (url.pathname === "/api/movies/status") return jsonResponse(200, { enabled });
+  if (!enabled) return fail(404);
+  const tokenEnv = { CAST_RELAY_SECRET: "glass-movie-direct-v2:" + key };
+  const base = "https://api.torbox.app/v1/api/torrents/";
+  const allowed = target => target.protocol === "https:" && !target.username &&
+    !target.password && !target.port && (target.hostname === "torbox.app" || target.hostname.endsWith(".torbox.app"));
+  async function provider(path, form) {
+    const res = await fetch(base + path, {
+      headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+      method: form ? "POST" : "GET", body: form, redirect: "error", signal: AbortSignal.timeout(20000)
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body.success ? body.data : null;
+  }
+  if (request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type") !== "application/json") return fail(403);
+    if (!allowRequest(request, "movie-list", 20)) return fail(429);
+    const input = await readJson(request);
+    if (/^\/api\/movies\/sources\/tt\d{5,12}$/.test(url.pathname)) {
+      if (!Array.isArray(input.hashes) || input.hashes.length > 50 ||
+          input.hashes.some(h => typeof h !== "string" || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
+      const hashes = [...new Set(input.hashes)];
+      if (!hashes.length) return jsonResponse(200, { streams: [] });
+      const response = await fetch(base + "checkcached?format=list", {
+        method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ hashes }), redirect: "manual", signal: AbortSignal.timeout(18000)
+      });
+      if (!response.ok) return jsonResponse(502, { reason: "TorBox HTTP " + response.status });
+      const body = await response.json();
+      if (!body.success) return fail(502);
+      const cache = body.data || [];
+      const streams = [];
+      for (const hash of hashes) {
+        const item = Object.values(cache).find(m => m?.hash?.toLowerCase() === hash);
+        if (!item || !(item.size > 0 && item.size <= 4 * 1024 ** 3)) continue;
+        const ticket = await encryptRelayToken({ hash, expiresAt: Date.now() + 900000 }, tokenEnv);
+        streams.push({ hash, ticket, size: item.size });
+      }
+      return jsonResponse(200, { streams });
+    }
+    if (url.pathname !== "/api/movies/select") return fail(404);
+    const selected = await decryptRelayToken(String(input.ticket || ""), tokenEnv);
+    if (!selected?.hash || !/^[0-9a-f]{40}$/.test(selected.hash)) return fail(403);
+    const form = new FormData();
+    form.set("magnet", "magnet:?xt=urn:btih:" + selected.hash);
+    form.set("add_only_if_cached", "true");
+    form.set("seed", "3");
+    form.set("allow_zip", "false");
+    const added = await provider("createtorrent", form);
+    const id = Number(added?.torrent_id);
+    if (!Number.isSafeInteger(id) || id <= 0) return fail(409);
+    const record = await provider("mylist?bypass_cache=true&id=" + id);
+    const torrent = Array.isArray(record) ? record.find(t => Number(t.id) === id) : record;
+    if (torrent?.hash?.toLowerCase() !== selected.hash) return fail(409);
+    const file = (torrent.files || []).filter(f => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(f.name) &&
+      f.size > 0 && f.size <= 4 * 1024 ** 3).sort((a,b) => b.size - a.size)[0];
+    if (!file || !Number.isInteger(file.id)) return fail(409);
+    const download = await provider("requestdl?token=" + encodeURIComponent(key) + "&torrent_id=" + id + "&file_id=" + file.id);
+    if (typeof download !== "string" || !allowed(new URL(download))) return fail(502);
+    const token = await encryptRelayToken({ url: download, expiresAt: Date.now() + 10800000 }, tokenEnv);
+    return jsonResponse(200, { url: "/api/movies/play/" + token });
+  }
+  if (!["GET", "HEAD"].includes(request.method)) return fail(405);
+  const match = /^\/api\/movies\/play\/([\w-]+)$/.exec(url.pathname);
+  if (!match) return fail(404);
+  if (!allowRequest(request, "movie-play", 180)) return fail(429);
+  const source = await decryptRelayToken(match[1], tokenEnv);
+  if (!source?.url) return fail(403);
+  const range = request.headers.get("Range");
+  if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
+  let target = new URL(source.url);
+  for (let n = 0; n < 5; n++) {
+    if (!allowed(target)) return fail(502);
+    const upstream = await fetch(target.href, { method: request.method, redirect: "manual",
+      headers: range ? { Range: range } : {} });
+    if ([301,302,303,307,308].includes(upstream.status)) {
+      await upstream.body?.cancel();
+      if (!upstream.headers.has("Location")) return fail(502);
+      target = new URL(upstream.headers.get("Location"), target);
+      continue;
+    }
+    const type = (upstream.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+    if (![200,206].includes(upstream.status) || !/^(video\/[-+.\w]+|application\/octet-stream)$/.test(type)) {
+      await upstream.body?.cancel();
+      return fail(upstream.status === 416 ? 416 : 502);
+    }
+    const headers = new Headers({ "Content-Type": type, "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
+    for (const h of ["Accept-Ranges", "Content-Length", "Content-Range"]) {
+      if (upstream.headers.has(h)) headers.set(h, upstream.headers.get(h));
+    }
+    return new Response(upstream.body, { status: upstream.status, headers });
+  }
+  return fail(502);
+}
+
 async function handleApi(context) {
   const request = context.request;
   const env = context.env || {};
@@ -755,6 +859,11 @@ async function handleApi(context) {
       !["/api/health", "/api/auth/session", "/api/auth/login"].includes(url.pathname) &&
       !await hasValidAccessSession(request, env)) {
     return jsonResponse(401, { ok: false, error: "Sign in to use Scores and Streams." });
+  }
+
+  if (url.pathname.startsWith("/api/movies/")) {
+    try { return await sharedMovies(request, env, url); }
+    catch { return jsonResponse(502, { ok: false, error: "Movie service unavailable." }); }
   }
 
   if (url.pathname === "/api/analytics/config" && method === "GET") {
