@@ -149,13 +149,43 @@
   }
   document.addEventListener('fullscreenchange', updateVisiblePlayerHeight);
 
-  function showStatus(message) {
-    status.textContent = message;
+  const statusTextEl = document.getElementById('playerStatusText');
+  const statusSwitchSourceBtn = document.getElementById('statusSwitchSource');
+  function hasAlternateSources() {
+    const movieSources = currentPlayerPayload && Array.isArray(currentPlayerPayload.movieSources)
+      ? currentPlayerPayload.movieSources
+      : [];
+    return movieSources.length > 1 || streams.length > 1;
+  }
+  function showStatus(message, offerSourceSwitch = null) {
+    const text = String(message || '');
+    if (statusTextEl) statusTextEl.textContent = text;
+    else status.textContent = text;
+    const autoOffer = offerSourceSwitch === null
+      ? hasAlternateSources() && /(could not|did not start|failed|unsupported|expired|all available sources|try another|switch source)/i.test(text)
+      : !!offerSourceSwitch && hasAlternateSources();
+    if (statusSwitchSourceBtn) statusSwitchSourceBtn.hidden = !autoOffer;
+    status.classList.toggle('has-action', autoOffer);
     status.hidden = false;
   }
 
   function hideStatus() {
+    if (statusSwitchSourceBtn) statusSwitchSourceBtn.hidden = true;
+    status.classList.remove('has-action');
     status.hidden = true;
+  }
+
+  if (statusSwitchSourceBtn) {
+    statusSwitchSourceBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const sheet = document.getElementById('sourceSheet');
+      if (sheet && typeof sheet.showModal === 'function') {
+        if (typeof window.__nuvioSyncSourceUi === 'function') {
+          window.__nuvioSyncSourceUi(Number(sourceSelect.value || 0));
+        }
+        if (!sheet.open) sheet.showModal();
+      }
+    });
   }
 
   function clearBufferStatus() {
@@ -165,7 +195,7 @@
     // HLS fatal-error recovery notices can outlive the actual interruption:
     // a live feed may resume from its buffer without firing another "playing"
     // event. Clear those notices as soon as the media clock/buffer recovers.
-    const message = String(status.textContent || '');
+    const message = String((statusTextEl || status).textContent || '');
     if (/^(Buffering live stream|The stream connection paused|The stream stalled\. Reconnecting video segments|A stream segment is delayed|Playlist loaded\. Waiting for video segments|Waiting for the first video segments)/i.test(message)) {
       hideStatus();
     }
@@ -254,7 +284,10 @@
       break;
     }
     if (nextIndex < 0) {
-      showStatus('This stream did not start. All available sources have been tried. Choose another source from the list.');
+      const msg = hasAlternateSources()
+        ? 'This source did not start. Tap Switch source to try another one.'
+        : 'This stream did not start. Try another source or go back to retry.';
+      showStatus(msg, hasAlternateSources());
       console.warn('[stream-player] All unique sources were tried.', { attempted: Array.from(attemptedSourceIndexes), reason });
       return false;
     }
@@ -552,7 +585,7 @@
       }
     }
 
-    showStatus('Chromecast is unavailable in this browser session. Open Glass Scores in Chrome, then try again.');
+    showStatus('Chromecast is unavailable in this browser session. Open Glass Streams in Chrome, then try again.');
     console.warn('[stream-player] No Cast picker is available.', {
       castApi: !!window.cast,
       framework: !!(window.cast && window.cast.framework),
@@ -618,14 +651,18 @@
       showStatus('Select a valid stream before casting.');
       return;
     }
-    if (!/^https?:\/\//i.test(source.url)) {
+    let resolvedSourceUrl = '';
+    try {
+      resolvedSourceUrl = new URL(String(source.url || '').trim(), location.origin).href;
+    } catch (_) {}
+    if (!/^https?:\/\//i.test(resolvedSourceUrl)) {
       showStatus('This source does not have a web media URL and cannot be cast.');
       return;
     }
 
     const type = String(source.type || '').toLowerCase();
-    const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(source.url);
-    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(source.url) ||
+    const isDash = type === 'dash' || /\.mpd(?:$|[?#])/i.test(resolvedSourceUrl);
+    const isHls = type === 'hls' || /\.m3u8(?:$|[?#])/i.test(resolvedSourceUrl) ||
       /mpegurl|x-mpegurl/i.test(source.mimeType || '');
     let contentType = source.mimeType || '';
     if (isHls) contentType = 'application/x-mpegurl';
@@ -649,7 +686,7 @@
       phonePlaybackStopped = true;
       await new Promise(resolve => window.setTimeout(resolve, 1200));
 
-      let mediaUrl = source.url;
+      let mediaUrl = resolvedSourceUrl;
       if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
         const response = await fetch('/api/cast/session', {
@@ -696,7 +733,7 @@
         ? chrome.cast.media.StreamType.BUFFERED
         : chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
-      metadata.title = title.textContent || 'Glass Scores';
+      metadata.title = title.textContent || 'Glass Streams';
       metadata.subtitle = source.name || (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Movie' : 'Sports stream');
       mediaInfo.metadata = metadata;
 
@@ -1042,7 +1079,7 @@
         didSeekStart = true;
         try { video.currentTime = startAt; } catch (_) {}
       }
-      showStatus(currentPlayerPayload && currentPlayerPayload.isMovie ? 'Starting movie…' : 'Direct media source loaded. Starting playback…');
+      showStatus(currentPlayerPayload && currentPlayerPayload.isSeries ? 'Starting episode…' : (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Starting movie…' : 'Direct media source loaded. Starting playback…'));
 
       video.play().catch(() => {
         showStatus('The source loaded. Press Play to start playback.');
@@ -1053,6 +1090,81 @@
     video.load();
   }
 
+  let nextEpCountdownTimer = null;
+  let nextEpCountdownLeft = 0;
+  let nextEpDismissed = false;
+  let nextEpTriggered = false;
+  const nextEpCard = document.getElementById('nextEpisodeCard');
+  const nextEpThumb = document.getElementById('nextEpThumb');
+  const nextEpKicker = document.getElementById('nextEpKicker');
+  const nextEpTitle = document.getElementById('nextEpTitle');
+  const nextEpSub = document.getElementById('nextEpSub');
+  const nextEpPlayBtn = document.getElementById('nextEpPlayBtn');
+  const nextEpCancelBtn = document.getElementById('nextEpCancelBtn');
+  const nextEpHeaderBtn = document.getElementById('nextEpisodeHeaderBtn');
+
+  function clearNextEpisodeTimer() {
+    if (nextEpCountdownTimer) {
+      window.clearInterval(nextEpCountdownTimer);
+      nextEpCountdownTimer = null;
+    }
+  }
+
+  function hideNextEpisodeCard(dismiss = false) {
+    clearNextEpisodeTimer();
+    if (dismiss) nextEpDismissed = true;
+    if (nextEpCard) nextEpCard.hidden = true;
+  }
+
+  function triggerNextEpisode() {
+    if (nextEpTriggered) return;
+    if (!currentPlayerPayload || !currentPlayerPayload.nextEpisode) return;
+    nextEpTriggered = true;
+    clearNextEpisodeTimer();
+    if (nextEpCard) nextEpCard.hidden = true;
+    showStatus('Loading ' + (currentPlayerPayload.nextEpisode.label || 'next episode') + '…', false);
+    try {
+      window.parent.postMessage({ type: 'glass-scores-series-next-episode' }, location.origin);
+    } catch (_) {}
+  }
+
+  function showNextEpisodeCard(withCountdown) {
+    const next = currentPlayerPayload && currentPlayerPayload.nextEpisode;
+    if (!next || !nextEpCard || nextEpDismissed || nextEpTriggered) return;
+    if (nextEpKicker) nextEpKicker.textContent = 'Up next · ' + (next.label || 'Next episode');
+    if (nextEpTitle) nextEpTitle.textContent = next.title || 'Next episode';
+    if (nextEpThumb) {
+      if (next.thumbnail) {
+        nextEpThumb.hidden = false;
+        nextEpThumb.src = next.thumbnail;
+        nextEpThumb.onerror = () => { nextEpThumb.hidden = true; };
+      } else {
+        nextEpThumb.hidden = true;
+      }
+    }
+    nextEpCard.hidden = false;
+    if (withCountdown) {
+      clearNextEpisodeTimer();
+      nextEpCountdownLeft = 5;
+      if (nextEpSub) nextEpSub.textContent = 'Playing automatically in ' + nextEpCountdownLeft + 's…';
+      if (nextEpPlayBtn) nextEpPlayBtn.textContent = 'Play now';
+      nextEpCountdownTimer = window.setInterval(() => {
+        nextEpCountdownLeft -= 1;
+        if (nextEpCountdownLeft <= 0) {
+          triggerNextEpisode();
+          return;
+        }
+        if (nextEpSub) nextEpSub.textContent = 'Playing automatically in ' + nextEpCountdownLeft + 's…';
+      }, 1000);
+    } else if (!nextEpCountdownTimer) {
+      if (nextEpSub) nextEpSub.textContent = 'Skip credits and start now';
+      if (nextEpPlayBtn) nextEpPlayBtn.textContent = 'Play next';
+    }
+  }
+
+  if (nextEpPlayBtn) nextEpPlayBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerNextEpisode(); });
+  if (nextEpCancelBtn) nextEpCancelBtn.addEventListener('click', (e) => { e.stopPropagation(); hideNextEpisodeCard(true); });
+  if (nextEpHeaderBtn) nextEpHeaderBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerNextEpisode(); });
 
   function receivePayload(payload) {
     if (!payload || !Array.isArray(payload.streams)) {
@@ -1061,11 +1173,20 @@
     }
 
     currentPlayerPayload = payload;
-    title.textContent = payload.title || (payload.isMovie ? 'Movie' : 'Live game');
+    nextEpDismissed = false;
+    nextEpTriggered = false;
+    hideNextEpisodeCard(false);
+    title.textContent = payload.title || (payload.isSeries ? 'Show' : (payload.isMovie ? 'Movie' : 'Live game'));
 
     const isMovie = payload.isMovie === true;
+    const isSeries = payload.isSeries === true;
     const backBtn = document.getElementById('returnToScores');
-    if (backBtn) backBtn.setAttribute('aria-label', isMovie ? 'Back to Movies' : 'Back to Sports');
+    if (backBtn) backBtn.setAttribute('aria-label', isMovie ? 'Back to Movies & Shows' : 'Back to Sports');
+    if (nextEpHeaderBtn) {
+      const hasNext = isSeries && Boolean(payload.nextEpisode);
+      nextEpHeaderBtn.hidden = !hasNext;
+      if (hasNext) nextEpHeaderBtn.title = 'Next: ' + (payload.nextEpisode.label || 'Episode') + (payload.nextEpisode.title ? ' — ' + payload.nextEpisode.title : '');
+    }
     multiViewButtons.forEach((btn) => { btn.hidden = isMovie; });
     const liveDotEl = document.getElementById('liveDotIndicator');
     if (liveDotEl) liveDotEl.hidden = isMovie;
@@ -1107,11 +1228,14 @@
     const playerMetaSource = document.getElementById('playerMetaSource');
 
     if (playerMetaLeague) {
-      playerMetaLeague.textContent = payload.league ? String(payload.league).toUpperCase() : 'Glass Scores';
+      playerMetaLeague.textContent = payload.league ? String(payload.league).toUpperCase() : 'Glass Streams';
     }
 
+    const movieSources = isMovie && Array.isArray(payload.movieSources) ? payload.movieSources : [];
+    const activeMovieIdx = Number.isInteger(Number(payload.activeMovieSourceIndex)) ? Number(payload.activeMovieSourceIndex) : 0;
+
     const syncSourceUi = (activeIdx) => {
-      const current = streams[activeIdx];
+      const current = movieSources.length ? movieSources[activeMovieIdx] : streams[activeIdx];
       const label = current
         ? `${current.resolution || 'HD'} · ${current.name || `Stream ${activeIdx + 1}`}`
         : 'Selecting source';
@@ -1121,9 +1245,38 @@
           ? `${current.resolution}`
           : 'Sources';
       }
-      if (sourcePickerBtn) sourcePickerBtn.disabled = streams.length < 1;
+      if (sourcePickerBtn) sourcePickerBtn.disabled = movieSources.length < 1 && streams.length < 1;
       if (sourceSheetList) {
         sourceSheetList.replaceChildren();
+        if (movieSources.length) {
+          movieSources.forEach((src, idx) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'source-row' + (idx === activeMovieIdx ? ' is-active' : '');
+            const qual = document.createElement('strong');
+            qual.textContent = src.resolution || 'HD';
+            const nameEl = document.createElement('small');
+            nameEl.textContent = src.name || `Source ${idx + 1}`;
+            const action = document.createElement('span');
+            action.className = 'source-action';
+            action.textContent = idx === activeMovieIdx ? 'Playing' : 'Switch';
+            row.append(qual, nameEl, action);
+            row.addEventListener('click', () => {
+              if (sourceSheet && sourceSheet.open) sourceSheet.close();
+              if (idx === activeMovieIdx) return;
+              showStatus('Switching movie source…', false);
+              try {
+                window.parent.postMessage({
+                  type: 'glass-scores-movie-select-source',
+                  index: idx,
+                  startTime: Number(video.currentTime) || 0
+                }, location.origin);
+              } catch (_) {}
+            });
+            sourceSheetList.append(row);
+          });
+          return;
+        }
         streams.forEach((stream, idx) => {
           const row = document.createElement('button');
           row.type = 'button';
@@ -1425,8 +1578,22 @@
       clearBufferStatus();
     }
     postMovieProgress(false);
+    if (currentPlayerPayload && currentPlayerPayload.isSeries && currentPlayerPayload.nextEpisode &&
+        Number.isFinite(video.duration) && video.duration > 60 && !video.ended) {
+      const remaining = video.duration - video.currentTime;
+      if (remaining <= 15 && remaining > 0) {
+        showNextEpisodeCard(false);
+      } else if (remaining > 20 && nextEpCard && !nextEpCard.hidden && !nextEpCountdownTimer) {
+        hideNextEpisodeCard(false);
+      }
+    }
   });
-  video.addEventListener('ended', () => postMovieProgress(true));
+  video.addEventListener('ended', () => {
+    postMovieProgress(true);
+    if (currentPlayerPayload && currentPlayerPayload.isSeries && currentPlayerPayload.nextEpisode) {
+      showNextEpisodeCard(true);
+    }
+  });
   window.addEventListener('pagehide', () => postMovieProgress(true));
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;

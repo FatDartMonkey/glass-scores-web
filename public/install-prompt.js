@@ -15,8 +15,8 @@
   'use strict';
 
   const CONFIG = {
-    appName: 'Scores and Streams',
-    iconSrc: '/icons/icon-192.png',
+    appName: 'Glass Streams',
+    iconSrc: '/icons/icon-192.png?v=glass-streams-1',
     snoozeDays: 7,        // hide after "Not now" / dismissing the native prompt
     iosDelayMs: 2500,     // let the app paint before showing iOS instructions
     storageKey: 'installPromptSnoozedUntil'

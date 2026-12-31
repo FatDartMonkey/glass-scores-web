@@ -35,7 +35,7 @@
       if (payload) callback(payload);
       else {
         const status = document.getElementById('playerStatus');
-        if (status) status.textContent = 'The stream session expired. Return to Glass Scores and try again.';
+        if (status) status.textContent = 'The stream session expired. Return to Glass Streams and try again.';
       }
     },
     async toggleFullscreen(value) {

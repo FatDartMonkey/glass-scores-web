@@ -46,7 +46,7 @@
   home.setAttribute('aria-label', 'Sports home');
   home.innerHTML = `
     <header>
-      <strong class="sc-brand" aria-label="Glass Scores">GLASS <span>SCORES</span></strong>
+      <strong class="sc-brand" aria-label="Glass Streams">GLASS <span>STREAMS</span></strong>
       <nav aria-label="Sports navigation">
         <button type="button" id="scNavHome" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>
@@ -129,7 +129,7 @@
   cinemaDialog.setAttribute('aria-label', 'Live stream player');
   const cinemaFrame = document.createElement('iframe');
   cinemaFrame.id = 'sportCinemaFrame';
-  cinemaFrame.title = 'Glass Scores Live Player';
+  cinemaFrame.title = 'Glass Streams Live Player';
   cinemaFrame.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
   cinemaFrame.allowFullscreen = true;
   cinemaDialog.append(cinemaFrame);
@@ -166,7 +166,7 @@
   // Style the Box Score header with the shared Nuvio GLASS SCORES brand mark
   const statsTitle = document.querySelector('#statsDrawer .overlay-header .overlay-title');
   if (statsTitle) {
-    statsTitle.innerHTML = '<span class="nuvio-header-brand">GLASS <span>SCORES</span></span>';
+    statsTitle.innerHTML = '<span class="nuvio-header-brand">GLASS <span>STREAMS</span></span>';
   }
   const closeStatsBtn = byId('closeStatsBtn');
   if (closeStatsBtn) closeStatsBtn.textContent = '‹ Sports';
@@ -178,7 +178,7 @@
     standingsHeader.className = 'nuvio-standings-header';
     standingsHeader.innerHTML = `
       <button type="button" class="back-btn" id="closeNuvioStandingsBtn">‹ Sports</button>
-      <span class="overlay-title"><span class="nuvio-header-brand">GLASS <span>SCORES</span></span></span>
+      <span class="overlay-title"><span class="nuvio-header-brand">GLASS <span>STREAMS</span></span></span>
       <span class="nuvio-header-right"></span>
     `;
     standingsPanel.prepend(standingsHeader);
@@ -320,7 +320,7 @@
     return /^[a-f0-9]{6}$/i.test(hex) && !/^(0{6}|f{6})$/i.test(hex) ? '#' + hex : fallback;
   }
 
-  async function resolveGameSources(g, isRecap) {
+  async function resolveGameSources(g, isRecap, autoPlayFirst = false) {
     const seq = ++detailLoadSeq;
     const panel = byId('sportSourcePanel');
     const statusEl = byId('sportSourceStatus');
@@ -330,6 +330,17 @@
     statusEl.textContent = isRecap ? 'Checking for game recaps…' : 'Searching for live streams…';
     listEl.replaceChildren();
     panel.scrollIntoView({ block: 'nearest' });
+    const launchStream = (streamList, idx) => {
+      openCinemaPlayer({
+        title: `${teamName(g.away)} vs ${teamName(g.home)}`,
+        gameId: String(g.id),
+        league: g.league,
+        streams: streamList,
+        selectedIndex: idx,
+        multiViewGame: g,
+        multiViewGames: games
+      });
+    };
     try {
       const result = isRecap && typeof window.widget.resolveGameRecap === 'function'
         ? await window.widget.resolveGameRecap(g, { forceRefresh: false })
@@ -351,19 +362,12 @@
           el('small', stream.name || stream.title || `Stream ${idx + 1}`),
           iconSvg('M7 5v14l11-7z', true)
         );
-        rowBtn.onclick = () => {
-          openCinemaPlayer({
-            title: `${teamName(g.away)} vs ${teamName(g.home)}`,
-            gameId: String(g.id),
-            league: g.league,
-            streams: streamList,
-            selectedIndex: idx,
-            multiViewGame: g,
-            multiViewGames: games
-          });
-        };
+        rowBtn.onclick = () => launchStream(streamList, idx);
         listEl.append(rowBtn);
       });
+      if (autoPlayFirst) {
+        launchStream(streamList, 0);
+      }
     } catch (error) {
       if (seq !== detailLoadSeq) return;
       statusEl.className = 'nuvio-source-status error';
@@ -406,7 +410,7 @@
     const syncActions = () => {
       const saved = inMyList(g);
       byId('sportDetailActions').replaceChildren(
-        btn(isFinished ? 'Check recaps' : 'Watch now', () => resolveGameSources(g, isFinished), 'primary', iconSvg('M6 4v16l14-8z', true)),
+        btn(isFinished ? 'Check recaps' : 'Watch now', () => resolveGameSources(g, isFinished, true), 'primary', iconSvg('M6 4v16l14-8z', true)),
         btn(saved ? 'In my list' : 'My list', () => { toggleMyList(g); syncActions(); }, '', iconSvg(saved ? 'm4 12 5 5L20 6' : 'M5 12h14M12 5v14')),
         btn('Box score', () => openClassicGameDetails(g))
       );
@@ -418,7 +422,7 @@
     if (!detailDialog.open) detailDialog.showModal();
     detailDialog.scrollTop = 0;
 
-    if (autoWatch) resolveGameSources(g, isFinished);
+    if (autoWatch) resolveGameSources(g, isFinished, true);
   }
 
   function renderHero() {

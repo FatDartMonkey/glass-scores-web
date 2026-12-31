@@ -19,15 +19,28 @@
     return key;
   }
 
-  function endpoint(key, id) {
-    if (!keyPattern.test(key) || (id !== undefined && !idOK(id))) throw Error('Invalid input');
+  const typeOK = t => t === 'movie' || t === 'series';
+
+  function endpoint(key, id, type = 'movie', season, episode) {
+    if (!keyPattern.test(key)) throw Error('Invalid input');
     const base = provider + '/sort=seeders|sizefilter=4GB|torbox=' + key;
-    return base + (id === undefined ? '/manifest.json' : '/stream/movie/' + id + '.json');
+    if (id === undefined) return base + '/manifest.json';
+    if (!idOK(id) || !typeOK(type)) throw Error('Invalid input');
+    if (type === 'series') {
+      const s = Number(season);
+      const e = Number(episode);
+      if (!Number.isInteger(s) || s < 0 || s > 200 || !Number.isInteger(e) || e < 1 || e > 5000) {
+        throw Error('Invalid episode');
+      }
+      return base + '/stream/series/' + id + ':' + s + ':' + e + '.json';
+    }
+    return base + '/stream/movie/' + id + '.json';
   }
 
-  function catalogURL(search, genre) {
+  function catalogURL(search, genre, type = 'movie') {
+    const safeType = typeOK(type) ? type : 'movie';
     const extra = search ? 'search=' + encodeURIComponent(search) : genre ? 'genre=' + encodeURIComponent(genre) : '';
-    return catalog + '/catalog/movie/top' + (extra ? '/' + extra : '') + '.json';
+    return catalog + '/catalog/' + safeType + '/top' + (extra ? '/' + extra : '') + '.json';
   }
 
   function mediaURL(value) {
@@ -38,16 +51,80 @@
     return '';
   }
 
-  function movie(m) {
-    if (!m || !idOK(m.id) || !m.name || (m.type && m.type !== 'movie')) return null;
+  function cleanYear(m, type) {
+    const raw = String(m.releaseInfo || m.year || m.released || '').trim();
+    if (type === 'series') {
+      const range = raw.match(/^\d{4}(?:\s*[–-]\s*(?:\d{4})?)?/);
+      if (range) return range[0].replace(/\s+/g, '');
+    }
+    return raw.slice(0, 4);
+  }
+
+  function mediaItem(m, fallbackType = 'movie') {
+    if (!m || !idOK(m.id) || !m.name) return null;
+    const rawType = m.type ? String(m.type).toLowerCase() : fallbackType;
+    if (!typeOK(rawType)) return null;
     return {
-      id: m.id, name: String(m.name).slice(0, 160),
-      poster: mediaURL(m.poster), background: mediaURL(m.background), logo: mediaURL(m.logo),
-      year: String(m.releaseInfo || m.year || m.released || '').slice(0, 4),
+      id: m.id,
+      type: rawType,
+      name: String(m.name).slice(0, 160),
+      poster: mediaURL(m.poster),
+      background: mediaURL(m.background),
+      logo: mediaURL(m.logo),
+      year: cleanYear(m, rawType),
+      status: rawType === 'series' ? String(m.status || '').slice(0, 40) : '',
       genres: Array.isArray(m.genres) ? m.genres.slice(0, 4).map(String) : [],
-      runtime: String(m.runtime || ''), rating: String(m.imdbRating || ''),
+      runtime: String(m.runtime || ''),
+      rating: String(m.imdbRating || ''),
       description: String(m.description || '').slice(0, 1500)
     };
+  }
+
+  function movie(m) {
+    if (!m || (m.type && m.type !== 'movie')) return null;
+    return mediaItem(m, 'movie');
+  }
+
+  function series(m) {
+    if (!m || (m.type && m.type !== 'series')) return null;
+    return mediaItem(m, 'series');
+  }
+
+  function normalizeEpisodes(meta) {
+    const list = Array.isArray(meta?.videos) ? meta.videos : [];
+    const seen = new Set();
+    const seasonsMap = new Map();
+    for (const v of list) {
+      if (!v) continue;
+      const season = Number(v.season);
+      const episode = Number(v.episode ?? v.number);
+      if (!Number.isInteger(season) || season < 0 || season > 200 || !Number.isInteger(episode) || episode < 1 || episode > 5000) continue;
+      const key = season + ':' + episode;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!seasonsMap.has(season)) seasonsMap.set(season, []);
+      const releasedRaw = String(v.released || v.firstAired || '');
+      seasonsMap.get(season).push({
+        season,
+        episode,
+        id: meta.id + ':' + season + ':' + episode,
+        title: String(v.name || v.title || ('Episode ' + episode)).slice(0, 180),
+        overview: String(v.overview || v.description || '').slice(0, 900),
+        thumbnail: mediaURL(v.thumbnail),
+        released: releasedRaw,
+        rating: v.rating && String(v.rating) !== '0' ? String(v.rating) : ''
+      });
+    }
+    const seasonNumbers = [...seasonsMap.keys()].sort((a, b) => {
+      if (a === 0 && b !== 0) return 1;
+      if (b === 0 && a !== 0) return -1;
+      return a - b;
+    });
+    return seasonNumbers.map(num => ({
+      season: num,
+      label: num === 0 ? 'Specials' : 'Season ' + num,
+      episodes: seasonsMap.get(num).sort((a, b) => a.episode - b.episode)
+    }));
   }
 
   function sources(list) {
@@ -72,7 +149,7 @@
     return results;
   }
 
-  const api = { keyFrom, endpoint, catalogURL, movie, sources };
+  const api = { keyFrom, endpoint, catalogURL, mediaItem, movie, series, normalizeEpisodes, sources };
   if (typeof module !== 'undefined') module.exports = api;
   else window.MovieAddon = api;
 })();

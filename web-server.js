@@ -594,6 +594,86 @@ function extractTorboxKeyFromEnv(envObj) {
   return '';
 }
 
+const MOVIE_RATINGS_CACHE = new Map();
+const MOVIE_RATINGS_TTL_MS = 24 * 60 * 60 * 1000;
+const MOVIE_RATINGS_MISS_TTL_MS = 2 * 60 * 60 * 1000;
+
+async function fetchRottenTomatoesScores(rawIds, omdbKey) {
+  const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).filter((id) => typeof id === 'string' && /^tt\d{5,12}$/.test(id)))].slice(0, 40);
+  const now = Date.now();
+  const ratings = {};
+  const missing = [];
+  for (const id of ids) {
+    const cached = MOVIE_RATINGS_CACHE.get(id);
+    if (cached && cached.expiresAt > now) {
+      if (cached.data) ratings[id] = cached.data;
+    } else {
+      missing.push(id);
+    }
+  }
+  if (!missing.length) return ratings;
+
+  const setCache = (id, data) => {
+    if (MOVIE_RATINGS_CACHE.size > 4000) MOVIE_RATINGS_CACHE.clear();
+    MOVIE_RATINGS_CACHE.set(id, { data, expiresAt: now + (data ? MOVIE_RATINGS_TTL_MS : MOVIE_RATINGS_MISS_TTL_MS) });
+    if (data) ratings[id] = data;
+  };
+
+  if (omdbKey && missing.length <= 12) {
+    await Promise.allSettled(missing.map(async (id) => {
+      try {
+        const res = await fetch('https://www.omdbapi.com/?i=' + encodeURIComponent(id) + '&apikey=' + encodeURIComponent(omdbKey), {
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!res.ok) return;
+        const body = await res.json().catch(() => null);
+        const rtEntry = Array.isArray(body && body.Ratings) ? body.Ratings.find((r) => r && r.Source === 'Rotten Tomatoes') : null;
+        const match = rtEntry && /^(\d{1,3})%$/.exec(String(rtEntry.Value || '').trim());
+        const score = match ? Number(match[1]) : NaN;
+        if (Number.isInteger(score) && score >= 0 && score <= 100) {
+          setCache(id, { rt: score, fresh: score >= 60 });
+          return;
+        }
+      } catch (_) {}
+    }));
+  }
+
+  const stillMissing = missing.filter((id) => !ratings[id]);
+  if (stillMissing.length) {
+    try {
+      const values = stillMissing.map((id) => `"${id}"`).join(' ');
+      const sparql = `SELECT ?imdb ?rt WHERE { VALUES ?imdb { ${values} } ?item wdt:P345 ?imdb . ?item p:P444 ?stmt . ?stmt ps:P444 ?rt ; pq:P459 wd:Q108403393 . }`;
+      const res = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), {
+        headers: {
+          Accept: 'application/sparql-results+json',
+          'User-Agent': 'GlassStreams/1.0 (https://glass-scores-web)'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (res.ok) {
+        const body = await res.json().catch(() => null);
+        const rows = Array.isArray(body && body.results && body.results.bindings) ? body.results.bindings : [];
+        const found = new Map();
+        for (const row of rows) {
+          const imdb = String(row && row.imdb && row.imdb.value || '').trim();
+          const rawScore = String(row && row.rt && row.rt.value || '').trim();
+          const m = /^(\d{1,3})%$/.exec(rawScore);
+          if (!/^tt\d{5,12}$/.test(imdb) || !m) continue;
+          const score = Number(m[1]);
+          if (Number.isInteger(score) && score >= 0 && score <= 100 && !found.has(imdb)) {
+            found.set(imdb, { rt: score, fresh: score >= 60 });
+          }
+        }
+        for (const id of stillMissing) {
+          setCache(id, found.get(id) || null);
+        }
+      }
+    } catch (_) {}
+  }
+
+  return ratings;
+}
+
 async function handleSharedMovies(req, res, url) {
   const key = extractTorboxKeyFromEnv(process.env);
   const enabled = Boolean(key);
@@ -605,9 +685,49 @@ async function handleSharedMovies(req, res, url) {
     json(res, 200, { enabled });
     return true;
   }
+  if (url.pathname === '/api/movies/ratings' && req.method === 'POST') {
+    const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (contentType !== 'application/json') return fail(403);
+    if (!allowRequest(req, 'movie-ratings', 60)) return fail(429);
+    const input = await readJson(req).catch(() => ({}));
+    const ratings = await fetchRottenTomatoesScores(input && input.ids, process.env.OMDB_API_KEY || '');
+    json(res, 200, { ratings });
+    return true;
+  }
   if (!enabled) return fail(404);
   const base = 'https://api.torbox.app/v1/api/torrents/';
   const isVideoExt = (name) => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(name || '');
+  const MAX_EPISODE_BYTES = 4 * 1024 ** 3;
+  const MAX_SERIES_PACK_BYTES = 40 * 1024 ** 3;
+  const baseName = (name) => String(name || '').split(/[\\/]/).pop() || '';
+  const pickEpisodeFile = (files, season, episode) => {
+    const videos = (Array.isArray(files) ? files : [])
+      .filter((f) => isVideoExt(f && (f.name || f.short_name)) && Number(f.size) > 0 && Number(f.size) <= MAX_EPISODE_BYTES);
+    if (!videos.length) return null;
+    if (season == null || episode == null) {
+      return videos.sort((a, b) => Number(b.size) - Number(a.size))[0];
+    }
+    const s = Number(season);
+    const e = Number(episode);
+    const sRe = new RegExp(`(?:^|[^\\d])s0*${s}[._\\s-]*e(?:p)?0*${e}(?:[^\\d]|$)`, 'i');
+    const sRangeRe = new RegExp(`(?:^|[^\\d])s0*${s}[._\\s-]*e(?:p)?\\d{1,3}[\\s._-]*(?:-|e)\\s*0*${e}(?:[^\\d]|$)`, 'i');
+    const xRe = new RegExp(`(?:^|[^\\d])0*${s}x0*${e}(?:[^\\d]|$)`, 'i');
+    const anySeasonRe = /(?:^|[^\d])s0*(\d{1,3})[._\s-]*e(?:p)?\d+/i;
+    const epOnlyRe = new RegExp(`(?:^|[^\\d])(?:ep?|episode)[._\\s-]*0*${e}(?:[^\\d]|$)`, 'i');
+    const bySizeDesc = (a, b) => Number(b.size) - Number(a.size);
+    const matchBy = (fn) => videos.filter((f) => fn(baseName(f.short_name || f.name))).sort(bySizeDesc)[0];
+    return (
+      matchBy((n) => sRe.test(n)) ||
+      matchBy((n) => xRe.test(n)) ||
+      matchBy((n) => sRangeRe.test(n)) ||
+      matchBy((n) => {
+        const sm = anySeasonRe.exec(n);
+        if (sm && Number(sm[1]) !== s) return false;
+        return epOnlyRe.test(n);
+      }) ||
+      (videos.length === 1 ? videos[0] : null)
+    );
+  };
   const torboxCall = async (apiPath, form) => {
     let response;
     try {
@@ -637,14 +757,21 @@ async function handleSharedMovies(req, res, url) {
       if (contentType !== 'application/json') return fail(403);
       if (!allowRequest(req, 'movie-list', 20)) return fail(429);
       const input = await readJson(req);
-      if (/^\/api\/movies\/sources\/tt\d{5,12}$/.test(url.pathname)) {
+      const sourceMatch = /^\/api\/movies\/sources\/(tt\d{5,12})(?::(\d{1,3}):(\d{1,4}))?$/.exec(url.pathname);
+      if (sourceMatch) {
+        const isSeries = sourceMatch[2] !== undefined && sourceMatch[3] !== undefined;
+        const season = isSeries ? Number(sourceMatch[2]) : null;
+        const episode = isSeries ? Number(sourceMatch[3]) : null;
+        if (isSeries && (!Number.isInteger(season) || season < 0 || season > 200 || !Number.isInteger(episode) || episode < 1 || episode > 5000)) {
+          return fail(400);
+        }
         if (!Array.isArray(input.hashes) || input.hashes.length > 50 ||
             input.hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
         const hashes = [...new Set(input.hashes)];
         if (!hashes.length) { json(res, 200, { streams: [] }); return true; }
         let response;
         try {
-          response = await fetch(base + 'checkcached?format=list', {
+          response = await fetch(base + 'checkcached?format=list&list_files=true', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
             body: JSON.stringify({ hashes }),
@@ -665,10 +792,24 @@ async function handleSharedMovies(req, res, url) {
         for (const hash of hashes) {
           const hit = entries.find(([k, m]) => (k && k.toLowerCase() === hash) || String((m && m.hash) || '').toLowerCase() === hash);
           const item = hit ? hit[1] : null;
-          const size = Number((item && item.size) || 0);
-          if (!item || !(size > 0 && size <= 4 * 1024 ** 3)) continue;
-          const ticket = encryptMovieToken({ hash, expiresAt: Date.now() + 900000 }, key);
-          streams.push({ hash, ticket, size });
+          if (!item) continue;
+          let size = Number(item.size || 0);
+          if (isSeries) {
+            if (Array.isArray(item.files) && item.files.length) {
+              const epFile = pickEpisodeFile(item.files, season, episode);
+              if (!epFile) continue;
+              size = Number(epFile.size || 0);
+            } else if (!(size > 0 && size <= MAX_SERIES_PACK_BYTES)) {
+              continue;
+            }
+          } else if (!(size > 0 && size <= MAX_EPISODE_BYTES)) {
+            continue;
+          }
+          const payload = isSeries
+            ? { hash, season, episode, expiresAt: Date.now() + 900000 }
+            : { hash, expiresAt: Date.now() + 900000 };
+          const ticket = encryptMovieToken(payload, key);
+          streams.push({ hash, ticket, size, isPack: isSeries && Number(item.size || 0) > size * 1.35 });
         }
         json(res, 200, { streams });
         return true;
@@ -676,6 +817,8 @@ async function handleSharedMovies(req, res, url) {
       if (url.pathname !== '/api/movies/select') return fail(404);
       const selected = decryptMovieToken(String(input.ticket || ''), key);
       if (!selected || !selected.hash || !/^[0-9a-f]{40}$/.test(selected.hash)) return fail(403);
+      const selSeason = selected.season != null ? Number(selected.season) : null;
+      const selEpisode = selected.episode != null ? Number(selected.episode) : null;
       const form = new FormData();
       form.set('magnet', 'magnet:?xt=urn:btih:' + selected.hash);
       form.set('add_only_if_cached', 'true');
@@ -687,10 +830,8 @@ async function handleSharedMovies(req, res, url) {
       const record = await torboxCall('mylist?bypass_cache=true&id=' + id);
       const torrent = Array.isArray(record) ? record.find((t) => Number(t.id) === id) : record;
       if (String((torrent && torrent.hash) || '').toLowerCase() !== selected.hash) return fail(409);
-      const file = ((torrent && torrent.files) || [])
-        .filter((f) => isVideoExt(f.name) && Number(f.size) > 0 && Number(f.size) <= 4 * 1024 ** 3)
-        .sort((a, b) => Number(b.size) - Number(a.size))[0];
-      if (!file || !Number.isInteger(file.id)) return fail(409);
+      const file = pickEpisodeFile(torrent && torrent.files, selSeason, selEpisode);
+      if (!file || !Number.isInteger(file.id)) return fail(409, selSeason != null ? 'Episode not found in pack' : undefined);
       const dl = await torboxCall(
         'requestdl?token=' + encodeURIComponent(key) + '&torrent_id=' + id + '&file_id=' + file.id + '&zip_link=false&redirect=false'
       );
@@ -700,6 +841,16 @@ async function handleSharedMovies(req, res, url) {
       return true;
     }
 
+    if (req.method === 'OPTIONS' && /^\/api\/movies\/play\/([\w-]+)$/.test(url.pathname)) {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Allow-Headers': 'Range, Accept, Origin, Content-Type, If-Range',
+        'Access-Control-Max-Age': '86400'
+      });
+      res.end();
+      return true;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405);
     const match = /^\/api\/movies\/play\/([\w-]+)$/.exec(url.pathname);
     if (!match) return fail(404);
@@ -734,7 +885,9 @@ async function handleSharedMovies(req, res, url) {
         'Content-Type': rawType && rawType.startsWith('video/') ? rawType : 'video/mp4',
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
-        'Cross-Origin-Resource-Policy': 'same-origin'
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range'
       };
       for (const h of ['accept-ranges', 'content-length', 'content-range']) {
         const value = upstream.headers.get(h);

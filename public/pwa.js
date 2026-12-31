@@ -24,7 +24,7 @@
     let panel=document.getElementById('pwaInstallHelp');
     if(!panel){
       panel=document.createElement('div');panel.id='pwaInstallHelp';panel.className='pwa-install-help';
-      panel.innerHTML='<div class="pwa-install-help-card" role="dialog" aria-modal="true" aria-labelledby="pwaInstallHelpTitle"><button type="button" class="pwa-install-help-close" aria-label="Close">×</button><strong id="pwaInstallHelpTitle">Install Scores and Streams</strong><p class="pwa-install-help-message"></p></div>';
+      panel.innerHTML='<div class="pwa-install-help-card" role="dialog" aria-modal="true" aria-labelledby="pwaInstallHelpTitle"><button type="button" class="pwa-install-help-close" aria-label="Close">×</button><strong id="pwaInstallHelpTitle">Install Glass Streams</strong><p class="pwa-install-help-message"></p></div>';
       document.body.append(panel);
       panel.addEventListener('click',e=>{if(e.target===panel||e.target.closest('.pwa-install-help-close'))panel.hidden=true;});
     }
@@ -47,7 +47,7 @@
   }
   window.addEventListener('beforeinstallprompt',event=>{
     event.preventDefault();deferredInstallPrompt=event;window.scoresStreamsInstallPrompt=event;
-    bindInstallButton();const button=installButton();if(button){button.hidden=isStandalone();button.title='Install Scores and Streams';}
+    bindInstallButton();const button=installButton();if(button){button.hidden=isStandalone();button.title='Install Glass Streams';}
     window.dispatchEvent(new CustomEvent('scores-streams-install-ready'));
   });
   window.addEventListener('appinstalled',()=>{

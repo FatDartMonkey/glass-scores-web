@@ -6,12 +6,18 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090a0e">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://torrentio.strem.fun https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io https://*.strem.io; img-src 'self' https:; media-src 'self' https:; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <title>Movies · Glass Scores</title>
-  <link rel="stylesheet" href="/movies.css?v=nuvio-cast-20261231">
-  <script defer src="/movie-addon.js"></script>
-  <script defer src="/movies.js?v=nuvio-cast-20261231"></script>
+  <title>Movies & Shows · Glass Streams</title>
+  <link rel="icon" type="image/png" href="/icons/icon-192.png?v=glass-streams-1">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png?v=glass-streams-1">
+  <link rel="stylesheet" href="/movies.css?v=glass-streams-shows-rt-20261231">
+  <script defer src="/movie-addon.js?v=glass-streams-shows-20261231"></script>
+  <script defer src="/movies.js?v=glass-streams-shows-rt-20261231"></script>
 </head>
 <body>
+  <div id="ambientBackdrop" aria-hidden="true">
+    <img id="ambientImgA" alt="">
+    <img id="ambientImgB" alt="">
+  </div>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
     <symbol id="homeIcon" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></symbol>
     <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
@@ -23,9 +29,11 @@
     <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="sports" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10h2m-2 4h2m6-4h2m-2 4h2"/></symbol>
+    <symbol id="rtFresh" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" fill="#fa320a" stroke="none"/><path d="M12 6c0-1.6 1-2.8 2.2-3.2M12 6.5 9.2 4.8l1.6 2.8-2.8.6 3 .9L12 11l1-1.9 3-.9-2.8-.6 1.6-2.8Z" fill="#2db43e" stroke="none"/></symbol>
+    <symbol id="rtRotten" viewBox="0 0 24 24"><path d="m12 3 2.1 4.4 4.9-1.2-2.2 4.3 4.2 2.9-4.7 1.3.7 4.9-4.3-2.5L9.2 21l.2-4.9-4.8-.9 3.6-3.4-2.1-4.5 4.7 1.6Z" fill="#46be4f" stroke="none"/></symbol>
   </svg>
   <header>
-    <a class="scores brand" href="/" aria-label="Glass Scores home">GLASS <span>SCORES</span></a>
+    <a class="scores brand" href="/" aria-label="Glass Streams home">GLASS <span>STREAMS</span></a>
     <nav aria-label="Browse">
       <a href="#home" aria-current="page"><svg><use href="#homeIcon"/></svg>Home</a>
       <a href="#search"><svg><use href="#magnify"/></svg>Search</a>
@@ -36,34 +44,51 @@
   </header>
   <main>
     <div id="home">
-      <section id="hero" aria-label="Featured films">
-        <img id="backdrop" alt="" fetchpriority="high" hidden>
+      <section id="hero" aria-label="Featured movies and shows">
+        <div class="heroMedia" aria-hidden="true">
+          <img id="backdrop" alt="" fetchpriority="high" hidden>
+          <img id="backdropAlt" alt="" hidden>
+        </div>
         <div id="feature"></div>
-        <div id="dots" aria-label="Featured movie selection"></div>
+        <div id="dots" aria-label="Featured title selection"></div>
       </section>
+      <div class="filterRow">
+        <div class="typeFilter" id="homeTypeFilter" role="tablist" aria-label="Filter home by type">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
+          <button type="button" data-filter="series" aria-pressed="false">Shows</button>
+        </div>
+      </div>
       <div id="shelves"></div>
     </div>
     <section id="browse" hidden>
-      <h1 id="viewName">Search</h1>
-      <input id="query" type="search" autocomplete="off" placeholder="Search for a movie" aria-label="Search movies" maxlength="100">
+      <div class="browseHead">
+        <h1 id="viewName">Search</h1>
+        <div class="typeFilter" id="browseTypeFilter" role="tablist" aria-label="Filter results by type">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
+          <button type="button" data-filter="series" aria-pressed="false">Shows</button>
+        </div>
+      </div>
+      <input id="query" type="search" autocomplete="off" placeholder="Search movies or shows" aria-label="Search movies or shows" maxlength="100">
       <p id="message" role="status"></p>
       <div id="results"></div>
     </section>
-    <p id="notice" role="status">Loading movies…</p>
+    <p id="notice" role="status">Loading movies and shows…</p>
   </main>
   <dialog id="config" aria-labelledby="settingsTitle">
     <button class="close" aria-label="Close"><svg><use href="#cross"/></svg></button>
     <h2 id="settingsTitle">Torrentio + TorBox</h2>
-    <p>Sorted by seeders with a 4 GB size limit. Your key goes directly to Torrentio when you connect or check sources.</p>
+    <p>Sorted by seeders with a 4 GB size limit per video. Your key goes directly to Torrentio when you connect or check sources.</p>
     <label for="key">TorBox API key or Torrentio manifest</label>
     <input id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your key or manifest URL">
     <label class="remember"><input id="remember" type="checkbox" checked> Remember on this device</label>
-    <p class="small">Use only on a trusted device. Other people with this browser profile can use your account. Nothing is saved to the Glass Scores server.</p>
+    <p class="small">Use only on a trusted device. Other people with this browser profile can use your account. Nothing is saved to the Glass Streams server.</p>
     <p id="connection" role="status"></p>
     <div class="actions"><button id="connect" class="primary">Connect</button><button id="forget" hidden>Disconnect</button></div>
   </dialog>
   <dialog id="details" aria-labelledby="detailTitle">
-    <button class="close" aria-label="Close movie"><svg><use href="#cross"/></svg></button>
+    <button class="close" aria-label="Close details"><svg><use href="#cross"/></svg></button>
     <img id="detailArt" alt="">
     <div class="detailBody">
       <h2 id="detailTitle"></h2>
@@ -71,14 +96,23 @@
       <p id="description"></p>
       <div class="actions" id="detailButtons"></div>
       <section id="sourcePanel" hidden>
-        <h3>Choose a source</h3>
+        <h3 id="sourceHeading">Choose a source</h3>
         <p id="streamStatus" role="status"></p>
         <div id="sources"></div>
       </section>
+      <section id="episodePanel" hidden>
+        <div class="episodeHead">
+          <h3>Episodes</h3>
+          <span id="episodeMeta" class="small"></span>
+        </div>
+        <div id="seasonTabs" class="seasonTabs" role="tablist" aria-label="Seasons"></div>
+        <p id="episodeStatus" class="small" role="status"></p>
+        <div id="episodeList" class="episodeList"></div>
+      </section>
     </div>
   </dialog>
-  <dialog id="cinema" aria-label="Movie player">
-    <iframe id="cinemaFrame" title="Glass Scores Movie Player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+  <dialog id="cinema" aria-label="Video player">
+    <iframe id="cinemaFrame" title="Glass Streams Player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
   </dialog>
 </body>
 </html>
