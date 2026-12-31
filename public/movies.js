@@ -301,13 +301,16 @@
     $('detailButtons').replaceChildren(button(secret ? label : 'Connect TorBox', 'play',
       secret ? loadStreams : settings, 'primary'), listButton(selected));
   }
-  function drawDetails() {
+  function drawMetadata() {
     $('detailTitle').textContent = selected.name;
     $('description').textContent = selected.description;
     $('facts').replaceChildren(facts(selected));
     $('detailArt').hidden = !selected.background;
     if (selected.background) $('detailArt').src = selected.background;
     $('detailArt').onerror = () => { $('detailArt').hidden = true; };
+  }
+  function drawDetails() {
+    drawMetadata();
     $('sourcePanel').hidden = true;
     $('sources').replaceChildren();
     drawButtons();
@@ -317,6 +320,19 @@
     drawDetails();
     $('details').showModal();
     $('details').scrollTop = 0;
+    if ((!m.description || !m.runtime) && /^tt\d{5,12}$/.test(m.id)) {
+      // Search can return only an ID, a poster and a year. Keep the selected
+      // source and the viewer's scroll position intact as full details arrive.
+      const url = 'https://v3-cinemeta.strem.io/meta/movie/' + m.id + '.json';
+      json(url).then(data => {
+        const full = api.movie(data.meta);
+        if (selected !== m || !full || full.id !== m.id) return;
+        for (const [field, value] of Object.entries(full)) {
+          if (value && (!Array.isArray(value) || value.length)) m[field] = value;
+        }
+        drawMetadata();
+      }).catch(() => {});
+    }
     if (watch && secret) loadStreams();
     else if (watch) settings();
   }
@@ -370,7 +386,9 @@
     $('nowPlaying').textContent = selected.name;
     $('videoStatus').textContent = 'Opening source…';
     $('cinema').showModal();
-    video.onloadedmetadata = () => { if (start > 0 && start < video.duration) video.currentTime = start; };
+    video.onloadedmetadata = () => {
+      if (start > 0 && start < video.duration) video.currentTime = start;
+    };
     video.src = url;
     video.play().catch(error => {
       if (error.name === 'NotAllowedError') $('videoStatus').textContent = 'Press play to begin.';
@@ -389,6 +407,7 @@
     video.load();
     recent();
     if (selected) drawButtons();
+    if (selected?.id === spotlight[featureIndex]?.id) feature(featureIndex);
   };
   window.addEventListener('pagehide', () => { if ($('cinema').open) saveProgress(); });
   route();
