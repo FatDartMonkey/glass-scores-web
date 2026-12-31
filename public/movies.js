@@ -384,7 +384,7 @@
       const result = await sharedRequest('select', { ticket: s.ticket });
       if (id === loadID) {
         $('streamStatus').textContent = 'Playing first source. Switch anytime from Sources in the player.';
-        play(result.url, s, idx, overrideStartTime);
+        play(result.url, { ...s, mimeType: result.mimeType || s.mimeType || '' }, idx, overrideStartTime);
         return true;
       }
     } catch (error) {
@@ -1240,6 +1240,7 @@
         name: label,
         resolution: meta?.quality || 'HD',
         type: 'video',
+        mimeType: meta?.mimeType || '',
         isLive: false,
         streamType: 'BUFFERED'
       }],

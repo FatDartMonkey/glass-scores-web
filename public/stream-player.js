@@ -608,6 +608,15 @@
       remotePlayer = new cast.framework.RemotePlayer();
       remoteController = new cast.framework.RemotePlayerController(remotePlayer);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
+      remoteController.addEventListener(cast.framework.RemotePlayerEventType.PLAYER_STATE_CHANGED, () => {
+        if (!remotePlayer || !currentPlayerPayload || !currentPlayerPayload.isMovie) return;
+        const pState = remotePlayer.playerState;
+        const session = castContext.getCurrentSession();
+        const mediaSession = session && session.getMediaSession ? session.getMediaSession() : null;
+        if (pState === 'IDLE' && mediaSession && mediaSession.idleReason === 'ERROR') {
+          showStatus('Your TV could not decode this video format. Try another source (e.g., 1080p MP4).', hasAlternateSources());
+        }
+      });
       castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
       castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
         updateCastControls();
@@ -690,7 +699,8 @@
       if (currentPlayerPayload && currentPlayerPayload.isMovie) {
         const playUrlObj = new URL(resolvedSourceUrl);
         if (/^\/api\/movies\/play\/([\w-]+)$/.test(playUrlObj.pathname) && playUrlObj.origin === location.origin) {
-          showStatus('Preparing direct TV video link…', false);
+          showStatus('Preparing TV video link…', false);
+          let directResolved = false;
           try {
             const castRes = await fetch('/api/movies/cast-url', {
               method: 'POST',
@@ -702,12 +712,18 @@
             });
             if (castRes.ok) {
               const castData = await castRes.json().catch(() => null);
+              if (castData && typeof castData.contentType === 'string' && castData.contentType.startsWith('video/')) {
+                contentType = castData.contentType;
+              }
               if (castData && castData.ok && typeof castData.url === 'string' && /^https:\/\//i.test(castData.url)) {
                 mediaUrl = castData.url;
-                if (castData.contentType) contentType = castData.contentType;
+                directResolved = true;
               }
             }
           } catch (_) {}
+          if (!directResolved && /(?:^|\.)(?:ais-dev|ais-pre)-/i.test(location.hostname)) {
+            throw new Error('Private preview URLs require Google sign-in, which blocks Chromecast TVs. Open your published site to cast movies and shows.');
+          }
         } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) {
           contentType = 'video/x-matroska';
         } else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) {
@@ -1625,6 +1641,9 @@
     }
   });
   window.addEventListener('pagehide', () => postMovieProgress(true));
+  window.addEventListener('beforeunload', () => postMovieProgress(true));
+  video.addEventListener('pause', () => postMovieProgress(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) postMovieProgress(true); });
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
     scheduleBufferStatus(playbackStarted

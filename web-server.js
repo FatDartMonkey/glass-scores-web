@@ -777,6 +777,26 @@ async function handleSharedMovies(req, res, url) {
   if (!enabled) return fail(404);
   const base = 'https://api.torbox.app/v1/api/torrents/';
   const isVideoExt = (name) => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(name || '');
+  const mimeTypeFromExt = (name) => {
+    const n = String(name || '');
+    if (/\.mkv$/i.test(n)) return 'video/x-matroska';
+    if (/\.webm$/i.test(n)) return 'video/webm';
+    if (/\.mov$/i.test(n)) return 'video/quicktime';
+    if (/\.(mp4|m4v)$/i.test(n)) return 'video/mp4';
+    if (/\.avi$/i.test(n)) return 'video/x-msvideo';
+    return '';
+  };
+  const sniffMagicMime = (bytes) => {
+    if (!bytes || bytes.length < 8) return '';
+    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+      const ascii = Buffer.from(bytes).toString('latin1').toLowerCase();
+      return ascii.includes('webm') ? 'video/webm' : 'video/x-matroska';
+    }
+    if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+      return 'video/mp4';
+    }
+    return '';
+  };
   const MAX_EPISODE_BYTES = 4 * 1024 ** 3;
   const MAX_SERIES_PACK_BYTES = 40 * 1024 ** 3;
   const baseName = (name) => String(name || '').split(/[\\/]/).pop() || '';
@@ -902,38 +922,41 @@ async function handleSharedMovies(req, res, url) {
         if (!source || !source.url) return fail(403);
         let target = new URL(source.url);
         let detectedType = '';
+        let sniffedType = '';
         for (let n = 0; n < 6; n++) {
-          if (!isSafeMovieMediaUrl(target.href)) return json(res, 200, { ok: false });
+          if (!isSafeMovieMediaUrl(target.href)) return json(res, 200, { ok: false, reason: 'unsafe-url', contentType: source.mimeType || '' });
           const probe = await fetch(target.href, {
             method: 'GET',
             redirect: 'manual',
-            headers: { Range: 'bytes=0-0' },
+            headers: { Range: 'bytes=0-31' },
             signal: AbortSignal.timeout(12000)
           }).catch(() => null);
-          if (!probe) return json(res, 200, { ok: false });
-          await probe.body?.cancel().catch(() => {});
+          if (!probe) return json(res, 200, { ok: false, reason: 'probe-failed', contentType: source.mimeType || '' });
           if ([301, 302, 303, 307, 308].includes(probe.status)) {
+            await probe.body?.cancel().catch(() => {});
             const loc = probe.headers.get('location');
-            if (!loc) return json(res, 200, { ok: false });
+            if (!loc) return json(res, 200, { ok: false, reason: 'missing-location', contentType: source.mimeType || '' });
             target = new URL(loc, target);
             continue;
           }
           detectedType = (probe.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          try {
+            const buf = new Uint8Array(await probe.arrayBuffer());
+            sniffedType = sniffMagicMime(buf);
+          } catch (_) {}
           break;
         }
+        let contentType = sniffedType || (source.mimeType && source.mimeType.startsWith('video/') ? source.mimeType : '') ||
+          mimeTypeFromExt(target.pathname) || (detectedType && detectedType.startsWith('video/') ? detectedType : 'video/mp4');
         const host = target.hostname.toLowerCase();
-        const leakedKey = target.href.toLowerCase().includes(key.toLowerCase()) ||
-          /[?&]token=/i.test(target.search) ||
-          host === 'api.torbox.app';
-        if (leakedKey || !isSafeMovieMediaUrl(target.href)) {
-          return json(res, 200, { ok: false });
-        }
-        let contentType = detectedType && detectedType.startsWith('video/') ? detectedType : '';
-        if (!contentType) {
-          if (/\.mkv$/i.test(target.pathname)) contentType = 'video/x-matroska';
-          else if (/\.webm$/i.test(target.pathname)) contentType = 'video/webm';
-          else if (/\.mov$/i.test(target.pathname)) contentType = 'video/quicktime';
-          else contentType = 'video/mp4';
+        const includesKey = target.href.toLowerCase().includes(key.toLowerCase());
+        const isApiHost = host === 'api.torbox.app';
+        if (includesKey || isApiHost || !isSafeMovieMediaUrl(target.href)) {
+          return json(res, 200, {
+            ok: false,
+            reason: includesKey ? 'includes-key' : (isApiHost ? 'api-host' : 'unsafe-url'),
+            contentType
+          });
         }
         json(res, 200, { ok: true, url: target.href, contentType });
         return true;
@@ -956,12 +979,13 @@ async function handleSharedMovies(req, res, url) {
       if (String((torrent && torrent.hash) || '').toLowerCase() !== selected.hash) return fail(409);
       const file = pickEpisodeFile(torrent && torrent.files, selSeason, selEpisode);
       if (!file || !Number.isInteger(file.id)) return fail(409, selSeason != null ? 'Episode not found in pack' : undefined);
+      const mimeType = mimeTypeFromExt(file.short_name || file.name) || 'video/mp4';
       const dl = await torboxCall(
         'requestdl?token=' + encodeURIComponent(key) + '&torrent_id=' + id + '&file_id=' + file.id + '&zip_link=false&redirect=false'
       );
       if (typeof dl !== 'string' || !isSafeMovieMediaUrl(dl)) return fail(502, 'Unexpected provider response');
-      const token = encryptMovieToken({ url: dl, expiresAt: Date.now() + 10800000 }, key);
-      json(res, 200, { url: '/api/movies/play/' + token });
+      const token = encryptMovieToken({ url: dl, mimeType, expiresAt: Date.now() + 10800000 }, key);
+      json(res, 200, { url: '/api/movies/play/' + token, mimeType });
       return true;
     }
 
@@ -1005,12 +1029,11 @@ async function handleSharedMovies(req, res, url) {
         await upstream.body?.cancel().catch(() => {});
         return fail(upstream.status === 416 ? 416 : 502, upstream.status === 416 ? undefined : 'TorBox HTTP ' + upstream.status);
       }
-      const extType = /\.mkv$/i.test(target.pathname) ? 'video/x-matroska'
-        : /\.webm$/i.test(target.pathname) ? 'video/webm'
-          : /\.mov$/i.test(target.pathname) ? 'video/quicktime'
-            : 'video/mp4';
+      const extType = mimeTypeFromExt(target.pathname) || 'video/mp4';
+      const tokenType = source.mimeType && String(source.mimeType).startsWith('video/') ? source.mimeType : '';
       const headers = {
-        'Content-Type': rawType && rawType.startsWith('video/') ? rawType : extType,
+        'Content-Type': tokenType || (rawType && rawType.startsWith('video/') ? rawType : extType),
+        'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'cross-origin',
