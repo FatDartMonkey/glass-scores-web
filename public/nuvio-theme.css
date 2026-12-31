@@ -742,6 +742,95 @@ body {
   border-color: var(--nuvio-primary) !important;
 }
 
+/* Onboarding / Settings bottom Confirm bar & Nuvio button polish */
+#settingsDrawer .favorite-onboarding-banner {
+  background: var(--nuvio-surface) !important;
+  border: 1px solid var(--nuvio-line) !important;
+  border-radius: 20px !important;
+  padding: 24px !important;
+  margin-bottom: 16px !important;
+}
+#settingsDrawer .settings-row-copy,
+#settingsDrawer .settings-toggle-copy,
+#settingsDrawer .setting-label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+#settingsDrawer .favorite-selection-confirm {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 12px !important;
+  color: var(--nuvio-text) !important;
+  padding: 10px 18px !important;
+  font-size: 13.5px !important;
+  font-weight: 650 !important;
+}
+#settingsDrawer .favorite-selection-confirm:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+#settingsDrawer .favorite-onboarding-footer {
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 20 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 12px !important;
+  margin: 20px 0 0 !important;
+  padding: 16px 20px !important;
+  border-radius: 20px !important;
+  background: rgba(16, 18, 25, 0.92) !important;
+  backdrop-filter: blur(22px) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.55) !important;
+}
+#settingsDrawer .favorite-onboarding-skip {
+  height: 46px !important;
+  padding: 0 22px !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: var(--nuvio-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  transition: background 0.16s ease !important;
+}
+#settingsDrawer .favorite-onboarding-skip:hover {
+  background: rgba(255, 255, 255, 0.2) !important;
+}
+#settingsDrawer .favorite-onboarding-done {
+  height: 46px !important;
+  min-width: 170px !important;
+  padding: 0 28px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: #fafafa !important;
+  color: #101115 !important;
+  font-size: 15px !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.01em !important;
+  box-shadow: 0 8px 26px rgba(255, 255, 255, 0.16) !important;
+  cursor: pointer !important;
+  transition: background 0.16s ease, transform 0.16s ease !important;
+}
+#settingsDrawer .favorite-onboarding-done:hover {
+  background: #dde7ff !important;
+  transform: translateY(-1px) !important;
+}
+@media (max-width: 600px) {
+  #settingsDrawer .favorite-onboarding-footer {
+    justify-content: stretch !important;
+  }
+  #settingsDrawer .favorite-onboarding-skip,
+  #settingsDrawer .favorite-onboarding-done {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+}
+
 /* ==========================================================================
    Full-Viewport Nuvio Standings Overlay (body.nuvio-standings-open)
    ========================================================================== */

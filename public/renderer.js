@@ -9419,8 +9419,9 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     favoriteOnboardingActive = false;
     for (const node of favoriteOnboardingHiddenNodes) node.hidden = false;
     favoriteOnboardingHiddenNodes = [];
-    const banner = document.getElementById('favoriteOnboardingBanner');
-    if (banner) banner.remove();
+    document.getElementById('favoriteOnboardingBanner')?.remove();
+    document.getElementById('favoriteOnboardingFooter')?.remove();
+    els.settingsDrawer?.classList.remove('onboarding-active');
     await confirmFavoriteSelection();
     await updateSettings({ favoriteSetupComplete: true });
     closeSettingsDrawer();
@@ -9437,26 +9438,30 @@ if (state.shotChartSignature.get(liveShotKey) !== liveShotSignature) {
     const favoriteGroup = body && body.querySelector('[aria-label="Favorite teams"]');
     const sportsGroup = body && body.querySelector('[aria-label="Favorite sports & leagues"]');
     if (!body || !content || !favoriteGroup || !sportsGroup) return;
+    document.getElementById('favoriteOnboardingBanner')?.remove();
+    document.getElementById('favoriteOnboardingFooter')?.remove();
     favoriteOnboardingActive = true;
+    els.settingsDrawer?.classList.add('onboarding-active');
     favoriteOnboardingHiddenNodes = Array.from(content.children).filter(node => node !== favoriteGroup && node !== sportsGroup);
     favoriteOnboardingHiddenNodes.forEach((node) => { node.hidden = true; });
     const banner = el('section', 'favorite-onboarding-banner');
     banner.id = 'favoriteOnboardingBanner';
     banner.append(
-      el('span', 'favorite-onboarding-kicker', 'WELCOME TO SCORES & STREAMS'),
+      el('span', 'favorite-onboarding-kicker', 'WELCOME TO GLASS SCORES'),
       el('h2', 'favorite-onboarding-title', 'Build your personalized Home screen'),
       el('p', 'favorite-onboarding-copy', 'Choose the sports or leagues you follow, then star individual teams. Home will show games from your selected leagues and matchups involving your favorite teams. You can change these choices anytime in Settings.')
     );
-    const actions = el('div', 'favorite-onboarding-actions');
+    const footer = el('div', 'favorite-onboarding-footer');
+    footer.id = 'favoriteOnboardingFooter';
     const skip = el('button', 'favorite-onboarding-skip', 'Maybe later');
     skip.type = 'button';
     skip.addEventListener('click', () => { void finishFavoriteOnboarding(); });
-    const done = el('button', 'favorite-onboarding-done', 'Continue');
+    const done = el('button', 'favorite-onboarding-done', 'Confirm');
     done.type = 'button';
     done.addEventListener('click', () => { void finishFavoriteOnboarding(); });
-    actions.append(skip, done);
+    footer.append(skip, done);
     content.prepend(banner);
-    sportsGroup.append(actions);
+    content.append(footer);
     els.settingsDrawer.hidden = false;
     syncSearchBarVisibility();
     els.settingsDrawer.setAttribute('aria-hidden', 'false');
