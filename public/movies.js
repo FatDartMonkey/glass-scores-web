@@ -49,6 +49,13 @@
   }
 
   let secret = '';
+  let shared = false;
+  async function sharedRequest(path) {
+    const response = await fetch('/api/movies/' + path, { credentials: 'same-origin',
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25000) });
+    if (!response.ok) throw Error('Shared playback unavailable');
+    return response.json();
+  }
   let providerRevision = 0;
   const stateKey = 'glass-movie-library-v1';
   let saved = [], history = [];
@@ -67,6 +74,12 @@
     if (retry) $('notice').append(button('Retry', null, retry));
   }
   function connection(message) {
+    if (shared) {
+      $('light').classList.add('on');
+      for (const node of $('config').querySelectorAll('label, input, .actions, p:not(#connection)')) node.hidden = true;
+      $('connection').textContent = 'This site provides TorBox playback. Select a movie and choose Watch now. No personal key is needed.';
+      return;
+    }
     $('light').classList.toggle('on', Boolean(secret));
     $('forget').hidden = !secret;
     $('connection').textContent = message || (secret ? 'TorBox configuration saved.' : 'No account connected.');
@@ -83,12 +96,20 @@
   async function restore() {
     const revision = providerRevision;
     try {
+      shared = (await sharedRequest('status')).enabled === true;
+      if (shared) {
+        connection();
+        if ($('details').open) drawButtons();
+        return;
+      }
+    } catch {}
+    try {
       const value = await device('get');
       if (value && revision === providerRevision) secret = api.keyFrom(value);
     } catch {}
     connection();
   }
-  void restore();
+  const providerReady = restore();
 
   $('connect').onclick = async () => {
     let key;
@@ -298,8 +319,8 @@
   let selected, loadID = 0;
   function drawButtons() {
     const label = resume(selected) ? 'Resume' : 'Watch now';
-    $('detailButtons').replaceChildren(button(secret ? label : 'Connect TorBox', 'play',
-      secret ? loadStreams : settings, 'primary'), listButton(selected));
+    $('detailButtons').replaceChildren(button((shared || secret) ? label : 'Connect TorBox', 'play',
+      (shared || secret) ? loadStreams : settings, 'primary'), listButton(selected));
   }
   function drawMetadata() {
     $('detailTitle').textContent = selected.name;
@@ -333,8 +354,11 @@
         drawMetadata();
       }).catch(() => {});
     }
-    if (watch && secret) loadStreams();
-    else if (watch) settings();
+    if (watch) providerReady.then(() => {
+      if (selected !== m || !$('details').open) return;
+      if (shared || secret) loadStreams();
+      else settings();
+    });
   }
   $('details').onclose = () => {
     ++loadID;
@@ -349,9 +373,9 @@
     $('sources').replaceChildren();
     $('sourcePanel').scrollIntoView({ block: 'nearest' });
     try {
-      const data = await json(api.endpoint(secret, selected.id), 25000);
+      const data = shared ? await sharedRequest('sources/' + selected.id) : await json(api.endpoint(secret, selected.id), 25000);
       if (id !== loadID || rev !== providerRevision) return;
-      const choices = api.sources(data.streams);
+      const choices = shared ? data.streams : api.sources(data.streams);
       $('streamStatus').textContent = choices.length
         ? 'TorBox · Choose a compatible source. MP4 with H.264 works best in browsers.'
         : 'No direct HTTPS streams found. Check your TorBox settings or try another movie.';
