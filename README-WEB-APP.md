@@ -27,6 +27,17 @@ The helper runs on the viewer's machine, never on Cloudflare. It listens on `127
 
 Run `node --test test/discord-presence.test.js` for automated checks with a mock Discord client. On desktop, check the profile for a matchup such as **SAC vs LAL · NBA**. Pause, resume, switch matchups and close the player. In MultiView, change the audio owner and then mute every tile. The first playing tile becomes the fallback. The latest active player wins across tabs. A lost tab expires after roughly 75–80 seconds. If the status stays disconnected, check that Discord desktop is open and the helper command matches this site's address. Stop the previous helper before switching between preview and production.
 
+## Movies
+
+Use the Movies link on the desktop rail or in the mobile sports menu. The catalog uses Cinemeta. Search and My list work without connecting a provider. Opening a result loads extra metadata when available.
+
+To watch, open **Add-on**, enter your own TorBox API key or HTTPS Torrentio manifest and select **Connect**. The client uses the seeder sort and 4 GB filter. The manifest check confirms that Torrentio advertises movie streams. It does not verify a subscription or guarantee playback. Select **Watch now** to see available direct sources.
+
+- The key is sent to Torrentio directly. **Remember on this device** saves it in this browser profile's IndexedDB for this exact origin. Keep this off on a shared computer. Use **Disconnect** to remove the stored key and close other open movie tabs to discard their in-memory copies.
+- The scores access password does not protect static site files. Never put a key or a configured manifest in source files. The preview, a custom domain and localhost each have separate storage.
+- Saved titles and resume positions are local to the browser. Discord sharing is limited to sports. Movie playback uses the browser's video codecs. Unsupported codecs, torrent-only results and sources that require custom request headers need a compatible external player.
+- Run `node --test test/movie-addon.test.js` for provider, URL and data filtering tests. No real credentials are used in the tests.
+
 ## Hosting configuration
 
 The production web app is deployed on Cloudflare Pages from the GitHub `main` branch. The `public/` directory contains the static app shell. Pages Functions run the API and stream/casting backend; the deployed app does not need the Render Node service.
