@@ -722,8 +722,14 @@ async function sharedMovies(request, env, url) {
           input.hashes.some(h => typeof h !== "string" || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
       const hashes = [...new Set(input.hashes)];
       if (!hashes.length) return jsonResponse(200, { streams: [] });
-      const cache = await provider("checkcached?format=list&list_files=true&hash=" + hashes.join(","));
-      if (!cache) return fail(502);
+      const response = await fetch(base + "checkcached?format=list", {
+        method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ hashes }), redirect: "manual", signal: AbortSignal.timeout(18000)
+      });
+      if (!response.ok) return jsonResponse(502, { reason: "TorBox HTTP " + response.status });
+      const body = await response.json();
+      if (!body.success) return fail(502);
+      const cache = body.data || [];
       const streams = [];
       for (const hash of hashes) {
         const item = Object.values(cache).find(m => m?.hash?.toLowerCase() === hash);
