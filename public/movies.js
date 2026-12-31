@@ -317,7 +317,7 @@
     const targetPath = isSeries
       ? 'series/' + item.id + ':' + ep.season + ':' + ep.episode
       : 'movie/' + item.id;
-    const url = 'https://torrentio.strem.fun/sort=seeders|sizefilter=4GB/stream/' + targetPath + '.json';
+    const url = 'https://torrentio.strem.fun/sort=seeders|sizefilter=6GB/stream/' + targetPath + '.json';
     const response = await fetch(url, {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
@@ -331,19 +331,28 @@
     }
     if (!response.ok) throw Error('Torrentio HTTP ' + response.status);
     const results = await response.json();
+    const resRank = q => {
+      const m = String(q || '').toLowerCase();
+      if (m === '4k' || m === '2160p') return 2160;
+      const n = parseInt(m, 10);
+      return Number.isFinite(n) ? n : 0;
+    };
     const labels = new Map();
     for (const s of results.streams || []) {
       const hash = String(s.infoHash || '').toLowerCase();
       if (!/^[a-f0-9]{40}$/.test(hash) || labels.has(hash)) continue;
       const label = [s.name, s.title, s.description].join(' ');
+      const codec = label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1)\b/i)?.[0] || '';
+      const container = label.match(/\.(mp4|mkv|webm|mov|avi)\b/i)?.[1]?.toUpperCase() || '';
       labels.set(hash, {
         quality: label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video',
-        codec: label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1|MP4|MKV)\b/i)?.[0] || '',
+        codec,
+        container,
         epSize: isSeries ? parseTorrentioEpisodeSize(s.title || s.description) : ''
       });
       if (labels.size === 50) break;
     }
-    if (!labels.size) throw Error('Torrentio returned no matching sources under 4 GB.');
+    if (!labels.size) throw Error('Torrentio returned no matching sources under 6 GB.');
     const sourcePath = isSeries
       ? 'sources/' + item.id + ':' + ep.season + ':' + ep.episode
       : 'sources/' + item.id;
@@ -357,9 +366,10 @@
         ticket: s.ticket,
         cached: true,
         quality: label.quality,
-        info: [sizeText, label.codec, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
+        info: [sizeText, label.codec, label.container, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
       };
     });
+    streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
     if (lookups.size > 36) lookups.clear();
     const result = { streams };
     lookups.set(key, { data: result, until: Date.now() + 120000 });

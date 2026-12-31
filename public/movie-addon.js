@@ -23,7 +23,7 @@
 
   function endpoint(key, id, type = 'movie', season, episode) {
     if (!keyPattern.test(key)) throw Error('Invalid input');
-    const base = provider + '/sort=seeders|sizefilter=4GB|torbox=' + key;
+    const base = provider + '/sort=seeders|sizefilter=6GB|torbox=' + key;
     if (id === undefined) return base + '/manifest.json';
     if (!idOK(id) || !typeOK(type)) throw Error('Invalid input');
     if (type === 'series') {
@@ -146,6 +146,13 @@
       const info = [size, ...new Set(tags.map(x => x.toUpperCase()))].filter(Boolean).join(' · ');
       results.push({ url, quality, info: info || 'TorBox', cached: /\[TB\+\]/i.test(label) });
     }
+    const resRank = q => {
+      const m = String(q || '').toLowerCase();
+      if (m === '4k' || m === '2160p') return 2160;
+      const n = parseInt(m, 10);
+      return Number.isFinite(n) ? n : 0;
+    };
+    results.sort((a, b) => (resRank(b.quality) - resRank(a.quality)) || (Number(b.cached) - Number(a.cached)));
     return results;
   }
 

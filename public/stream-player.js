@@ -111,6 +111,7 @@
   let remotePlayer = null;
   let remoteController = null;
   let castLoadInProgress = false;
+  let castStallTimer = null;
   let airPlaySupported = typeof video.webkitShowPlaybackTargetPicker === 'function';
   let playbackGeneration = 0;
   let playbackStarted = false;
@@ -609,12 +610,18 @@
       remoteController = new cast.framework.RemotePlayerController(remotePlayer);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.PLAYER_STATE_CHANGED, () => {
-        if (!remotePlayer || !currentPlayerPayload || !currentPlayerPayload.isMovie) return;
+        if (!remotePlayer) return;
         const pState = remotePlayer.playerState;
+        if (pState === 'PLAYING' && castStallTimer) {
+          clearTimeout(castStallTimer);
+          castStallTimer = null;
+        }
+        if (!currentPlayerPayload || !currentPlayerPayload.isMovie) return;
         const session = castContext.getCurrentSession();
         const mediaSession = session && session.getMediaSession ? session.getMediaSession() : null;
         if (pState === 'IDLE' && mediaSession && mediaSession.idleReason === 'ERROR') {
-          showStatus('Your TV could not decode this video format. Try another source (e.g., 1080p MP4).', hasAlternateSources());
+          if (castStallTimer) { clearTimeout(castStallTimer); castStallTimer = null; }
+          showStatus('Your TV could not decode this video format. Try another source (e.g., 1080p x264 / MP4).', hasAlternateSources());
         }
       });
       castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
@@ -684,8 +691,15 @@
       return;
     }
 
+    const isVodPreview = String(source.streamType || '').toUpperCase() === 'BUFFERED' || source.isLive === false || source.live === false;
+    const savedResumeTime = isVodPreview
+      ? (Number.isFinite(video.currentTime) && video.currentTime > 5
+        ? video.currentTime
+        : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
+      : 0;
     castLoadInProgress = true;
     let phonePlaybackStopped = false;
+    if (castStallTimer) { clearTimeout(castStallTimer); castStallTimer = null; }
     try {
       // The player begins local playback as soon as the stream window opens.
       // Some providers allow only one active device/session, so release the
@@ -782,16 +796,23 @@
 
       const request = new chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
-      const resumeAt = isVod
-        ? (Number.isFinite(video.currentTime) && video.currentTime > 5
-          ? video.currentTime
-          : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
-        : 0;
-      if (resumeAt > 0) request.currentTime = resumeAt;
+      if (savedResumeTime > 0) request.currentTime = savedResumeTime;
       const castResult = await castContext.getCurrentSession().loadMedia(request);
       stopPlayback();
-      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', false);
+      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', hasAlternateSources());
       updateCastControls();
+      if (currentPlayerPayload && currentPlayerPayload.isMovie) {
+        if (castStallTimer) clearTimeout(castStallTimer);
+        const suspectCodec = /\b(x265|hevc|h\.?265|10[- ]?bit|av1|ac3|eac3|e-ac3|dts|truehd|avi)\b/i.test(String(source.name || ''));
+        castStallTimer = window.setTimeout(() => {
+          castStallTimer = null;
+          if (!remotePlayer || remotePlayer.playerState === 'PLAYING') return;
+          const reason = suspectCodec || /matroska|mkv/i.test(contentType)
+            ? 'Many TVs cannot cast x265/HEVC or MKV audio formats — try an x264 / MP4 source.'
+            : 'Make sure you are on your public site URL or try a different source.';
+          showStatus('TV has not started playback yet. ' + reason, hasAlternateSources());
+        }, 12000);
+      }
       console.info('Scores and Streams Cast load accepted:', {
         mediaSessionId: castResult && castResult.mediaSessionId,
         playerState: castResult && castResult.playerState,

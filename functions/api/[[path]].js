@@ -874,8 +874,8 @@ async function sharedMovies(request, env, url) {
     }
     return "";
   };
-  const MAX_EPISODE_BYTES = 4 * 1024 ** 3;
-  const MAX_SERIES_PACK_BYTES = 40 * 1024 ** 3;
+  const MAX_EPISODE_BYTES = 6 * 1024 ** 3;
+  const MAX_SERIES_PACK_BYTES = 60 * 1024 ** 3;
   const baseName = name => String(name || "").split(/[\\/]/).pop() || "";
   const pickEpisodeFile = (files, season, episode) => {
     const videos = (Array.isArray(files) ? files : []).filter(f =>
