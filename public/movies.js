@@ -54,9 +54,65 @@
   function cooldownText() {
     return 'Torrentio is limiting requests. Try again in ' + Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)) + ' seconds.';
   }
-  async function sharedRequest(path) {
+    const lookups = new Map();
+  async function discover(id) {
+    if (!/^tt\d{5,12}$/.test(id)) throw Error('Invalid movie.');
+    if (Date.now() < retryAt) throw Error(cooldownText());
+    const cached = lookups.get(id);
+    if (cached && cached.until > Date.now()) return cached.data;
+    const url = 'https://torrentio.strem.fun/sort=seeders|sizefilter=4GB/stream/movie/' + id + '.json';
+    const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', signal: AbortSignal.timeout(20000) });
+    if (response.status === 429) {
+      const retry = response.headers.get('Retry-After') || '';
+      retryAt = Math.max(Date.now() + 60000, /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry) || 0);
+      throw Error(cooldownText());
+    }
+    if (!response.ok) throw Error('Torrentio HTTP ' + response.status);
+    const results = await response.json();
+    const labels = new Map();
+    for (const s of results.streams || []) {
+      const hash = String(s.infoHash || '').toLowerCase();
+      if (!/^[a-f0-9]{40}$/.test(hash) || labels.has(hash)) continue;
+      const label = [s.name, s.title, s.description].join(' ');
+      labels.set(hash, {
+        quality: label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video',
+        codec: label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1|MP4|MKV)\b/i)?.[0] || ''
+      });
+      if (labels.size === 50) break;
+    }
+    if (!labels.size) throw Error('Torrentio returned no matching sources under 4 GB.');
+    const data = await sharedRequest('sources/' + id, { hashes: [...labels.keys()] });
+    const streams = data.streams.map(s => {
+      const label = labels.get(s.hash);
+      return { ticket: s.ticket, cached: true, quality: label.quality,
+        info: [(s.size / 1024 ** 3).toFixed(2) + ' GB', label.codec].filter(Boolean).join(' · ') };
+    });
+    if (lookups.size > 24) lookups.clear();
+    const result = { streams };
+    lookups.set(id, { data: result, until: Date.now() + 120000 });
+    return result;
+  }
+
+  async function choose(s, b, id) {
+    if (!s.ticket) return play(s.url);
+    if (b.disabled) return;
+    b.disabled = true;
+    $('streamStatus').textContent = 'Opening cached video…';
+    try {
+      const result = await sharedRequest('select', { ticket: s.ticket });
+      if (id === loadID) {
+        $('streamStatus').textContent = 'Choose a source.';
+        play(result.url);
+      }
+    } catch {
+      if (id === loadID) $('streamStatus').textContent = 'TorBox could not open this source. Try another file.';
+    } finally { b.disabled = false; }
+  }
+
+  async function sharedRequest(path, body) {
     if (path.startsWith("sources/") && Date.now() < retryAt) throw Error(cooldownText());
-    const response = await fetch('/api/movies/' + path, { credentials: 'same-origin',
+    const response = await fetch('/api/movies/' + path, { ...(body ? {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {}), credentials: 'same-origin',
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25000) });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -387,14 +443,14 @@
     $('sources').replaceChildren();
     $('sourcePanel').scrollIntoView({ block: 'nearest' });
     try {
-      const data = shared ? await sharedRequest('sources/' + selected.id) : await json(api.endpoint(secret, selected.id), 25000);
+      const data = shared ? await discover(selected.id) : await json(api.endpoint(secret, selected.id), 25000);
       if (id !== loadID || rev !== providerRevision) return;
       const choices = shared ? data.streams : api.sources(data.streams);
       $('streamStatus').textContent = choices.length
         ? 'TorBox · Choose a compatible source. MP4 with H.264 works best in browsers.'
-        : 'No direct HTTPS streams found. Check your TorBox settings or try another movie.';
+        : 'No compatible cached sources found. Try another movie.';
       choices.forEach((s, i) => {
-        const b = button('', null, () => play(s.url), 'source');
+        const b = button('', null, () => choose(s, b, id), 'source');
         b.append(el('strong', '', s.quality), el('small', '', [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ')), icon('play'));
         b.title = 'Play source ' + (i + 1);
         $('sources').append(b);
