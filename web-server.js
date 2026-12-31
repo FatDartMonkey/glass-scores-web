@@ -568,9 +568,35 @@ function decryptMovieToken(token, secret) {
   }
 }
 
+function extractTorboxKeyFromEnv(envObj) {
+  const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const candidates = [
+    envObj.GLASS_MOVIE_TORBOX_KEY,
+    envObj.TORRENTIO_MANIFEST_URL,
+    envObj.GLASS_MOVIE_MANIFEST_URL,
+    envObj.MOVIE_ADDON_MANIFEST_URL
+  ];
+  for (const raw of candidates) {
+    const input = String(raw || '').trim();
+    if (!input) continue;
+    if (uuidPattern.test(input)) return input;
+    try {
+      const parsed = new URL(input);
+      if (parsed.origin !== 'https://torrentio.strem.fun' || parsed.username || parsed.password) continue;
+      const segments = decodeURIComponent(parsed.pathname).split('/').filter(Boolean);
+      for (const seg of segments) {
+        const pair = seg.split('|').find((part) => part.startsWith('torbox='));
+        const candidate = pair ? pair.slice(7).trim() : '';
+        if (uuidPattern.test(candidate)) return candidate;
+      }
+    } catch (_) {}
+  }
+  return '';
+}
+
 async function handleSharedMovies(req, res, url) {
-  const key = String(process.env.GLASS_MOVIE_TORBOX_KEY || '').trim();
-  const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
+  const key = extractTorboxKeyFromEnv(process.env);
+  const enabled = Boolean(key);
   const fail = (status, reason) => {
     json(res, status, reason ? { ok: false, reason } : { ok: false });
     return true;

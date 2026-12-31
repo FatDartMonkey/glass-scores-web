@@ -641,9 +641,35 @@ async function relayMedia(request, env) {
 
 // Only the viewer requests public Torrentio metadata. Validate every reported hash
 // against TorBox and authorize cached video files only. Never accept arbitrary URLs.
+function extractTorboxKeyFromEnv(envObj) {
+  const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const candidates = [
+    envObj.GLASS_MOVIE_TORBOX_KEY,
+    envObj.TORRENTIO_MANIFEST_URL,
+    envObj.GLASS_MOVIE_MANIFEST_URL,
+    envObj.MOVIE_ADDON_MANIFEST_URL
+  ];
+  for (const raw of candidates) {
+    const input = String(raw || "").trim();
+    if (!input) continue;
+    if (uuidPattern.test(input)) return input;
+    try {
+      const parsed = new URL(input);
+      if (parsed.origin !== "https://torrentio.strem.fun" || parsed.username || parsed.password) continue;
+      const segments = decodeURIComponent(parsed.pathname).split("/").filter(Boolean);
+      for (const seg of segments) {
+        const pair = seg.split("|").find((part) => part.startsWith("torbox="));
+        const candidate = pair ? pair.slice(7).trim() : "";
+        if (uuidPattern.test(candidate)) return candidate;
+      }
+    } catch {}
+  }
+  return "";
+}
+
 async function sharedMovies(request, env, url) {
-  const key = String(env.GLASS_MOVIE_TORBOX_KEY || "").trim();
-  const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
+  const key = extractTorboxKeyFromEnv(env);
+  const enabled = Boolean(key);
   const fail = (status, reason) => jsonResponse(status, reason ? { ok: false, reason } : { ok: false });
   const fetchSite = request.headers.get("Sec-Fetch-Site");
   const reqOrigin = request.headers.get("Origin");
