@@ -712,11 +712,12 @@ async function sharedMovies(request, env, url) {
     if (!allowRequest(request, "movie-list", 20)) return fail(429);
     const endpoint = "https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=" +
       key + "/stream/movie/" + list[1] + ".json";
-    const response = await fetch(endpoint, { redirect: "error", signal: AbortSignal.timeout(20000),
-      headers: { Accept: "application/json", "Cache-Control": "no-store" } });
-    if (!response.ok) return fail(502);
-    const data = await response.json();
-    if (!Array.isArray(data.streams)) return fail(502);
+    const response = await fetch(endpoint, { redirect: "manual", signal: AbortSignal.timeout(20000),
+      headers: { Accept: "application/json" } }).catch(() => null);
+    if (!response) return jsonResponse(502, { reason: "Provider unreachable" });
+    if (!response.ok) return jsonResponse(502, { reason: "Torrentio HTTP " + response.status });
+    const data = await response.json().catch(() => null);
+    if (!Array.isArray(data?.streams)) return jsonResponse(502, { reason: "Unexpected provider response" });
     const streams = [];
     const seen = new Set();
     for (const item of data.streams.slice(0, 80)) {
