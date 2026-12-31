@@ -121,7 +121,7 @@
         throw Error(cooldownText());
       }
       const reason = String(data.reason || '');
-      const msg = /^(Torrentio HTTP [0-9]{3}|Unexpected provider response|Provider unreachable)$/.test(reason) ? reason : 'Shared playback HTTP ' + response.status;
+      const msg = /^(TorBox HTTP [0-9]{3}|Torrentio HTTP [0-9]{3}|Unexpected provider response|Provider unreachable)$/.test(reason) ? reason : 'Shared playback HTTP ' + response.status;
       throw Error(msg);
     }
     return response.json();
