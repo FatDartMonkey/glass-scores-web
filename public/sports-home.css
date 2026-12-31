@@ -1,0 +1,88 @@
+#sportsHomeReturn{background:#243041;color:white;border-radius:9px;border:0;padding:6px 10px;cursor:pointer;white-space:nowrap}
+#sportsCinema[hidden]{display:none!important}
+#sportsCinema{--edge:clamp(20px,4vw,90px);--visitor:#194584;--host:#ac4834;position:fixed;inset:0;z-index:2147483600;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;background:#090a0e;color:#fafbfd;font:16px/1.4 "Segoe UI",Arial,sans-serif;letter-spacing:normal;user-select:none;-webkit-app-region:no-drag;scrollbar-width:thin;color-scheme:dark}
+#sportsCinema *{box-sizing:border-box}
+#sportsCinema :is(h1,h2,p){margin:0;color:inherit}
+#sportsCinema :is(button,a){display:inline-flex;justify-content:center;align-items:center;border:none;text-decoration:none;background:transparent;color:inherit;cursor:pointer;padding:0;font:600 15px/1.3 "Segoe UI",Arial,sans-serif;transition:background .18s,transform .18s}
+#sportsCinema :focus-visible{outline:3px solid #80cfff;outline-offset:3px}
+#sportsCinema .stadium{position:relative;isolation:isolate;min-height:clamp(450px,59vh,770px);display:grid;align-items:center;overflow:hidden;background:radial-gradient(ellipse at 94% 45%,var(--host),transparent 43%),radial-gradient(ellipse at 56% 33%,var(--visitor),transparent 58%),#141824}
+#sportsCinema .stadium::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#090a0e 0%,transparent 39%,#02040a5c),linear-gradient(90deg,#090a0ee8,transparent 70%)}
+#sportsCinema .field{position:absolute;z-index:-2;width:80%;height:160%;top:-30%;left:32%;transform:skew(-16deg);background:repeating-linear-gradient(90deg,transparent 0 85px,#fff1 86px 87px),linear-gradient(90deg,transparent 49.8%,#ffffff3b 50%,transparent 50.2%)}
+#sportsCinema .field::after{content:"";position:absolute;inset:50% auto auto 50%;width:34vw;height:34vw;transform:translate(-50%,-50%);border:2px solid #fff3;border-radius:50%;box-shadow:0 0 0 45px #fff1,0 0 0 95px #ffffff07}
+#sportsCinema header{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:24px var(--edge);gap:14px;z-index:2}
+#sportsCinema .wordmark{font-weight:900;letter-spacing:-1px;font-size:19px;font-style:italic}
+#sportsCinema .wordmark span{color:#a7b6d1}
+#sportsCinema header nav,#sportsCinema #sportMulti,#sportsCinema .sportHead button{display:flex;background:#181c27af;border:1px solid #ffffff24;backdrop-filter:blur(20px);border-radius:40px;padding:5px;gap:4px}
+#sportsCinema header nav :is(button,a),#sportsCinema #sportMulti{padding:10px 21px;border-radius:32px}
+#sportsCinema #sportMulti{justify-self:end}
+#sportsCinema nav [aria-current],#sportsCinema :is(button,a):hover{background:#ffffff29}
+#sportHero{padding:108px var(--edge) 50px;position:relative;display:flex;align-items:center;min-height:inherit}
+#sportsCinema .spotText{width:49%;z-index:1;position:relative}
+#sportsCinema small{font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#d8deeb;line-height:1.5}
+#sportsCinema .onAir::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:9px;background:#ff646b;box-shadow:0 0 12px #ff4048aa}
+#sportsCinema h1{display:grid;font-size:clamp(38px,3.85vw,84px);font-weight:750;letter-spacing:-.055em;line-height:1.04;margin:14px 0 18px;text-wrap:balance;text-shadow:0 3px 18px #06112055}
+#sportsCinema h1 span+span{color:#d5dce8}
+#sportsCinema .spotText p{font-size:20px;font-weight:650;white-space:pre-wrap}
+#sportsCinema .spotActions{display:flex;gap:12px}
+#sportsCinema .spotText button{background:#ffffff20;backdrop-filter:blur(14px);border-radius:12px;padding:14px 23px;margin-top:24px}
+#sportsCinema .spotText button.whiteAction,#sportsCinema #sportFilters [aria-pressed=true]{background:white;color:#080b10}
+#sportsCinema .spotText button:hover{transform:translateY(-2px)}
+#sportsCinema .matchArt{position:absolute;display:flex;align-items:center;justify-content:space-evenly;right:3%;width:49%;top:51%;transform:translateY(-50%);gap:1vw}
+#sportsCinema .matchArt img{width:min(18vw,32vh);height:min(18vw,32vh);object-fit:contain;filter:drop-shadow(0 20px 23px #06081280)}
+#sportsCinema .matchArt b{font-size:5vw}
+#sportsCinema .matchArt i{font-weight:900;font-size:clamp(20px,3vw,70px);color:#fff9;letter-spacing:-.06em}
+#sportDots{position:absolute;bottom:39px;right:var(--edge);display:flex}
+#sportsCinema #sportDots button{padding:9px 6px;border-radius:30px}
+#sportDots button::after{content:"";width:7px;height:7px;border-radius:30px;background:#fff6}
+#sportDots button[aria-pressed=true]::after{width:25px;background:#fff}
+#sportsCinema #sportFilters,#sportsCinema .gameTrack{display:flex;gap:12px;overflow-x:auto;padding:10px var(--edge);scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-inline:var(--edge);touch-action:pan-x pan-y}
+#sportsCinema #sportFilters button{border-radius:30px;padding:10px 19px;flex:none;font-size:14px;background:#1b1e27;scroll-snap-align:start}
+#sportsCinema .sportHead{display:flex;gap:7px;align-items:center;padding:0 var(--edge);margin:23px 0 5px}
+#sportsCinema h2{font-size:clamp(21px,1.6vw,32px);font-weight:650;letter-spacing:-.035em;margin-right:auto}
+#sportsCinema .sportHead button{width:33px;height:33px;font-size:21px;line-height:1}
+#sportsCinema .gamePoster{display:grid;gap:13px;flex:0 0 clamp(285px,21vw,430px);padding:21px;scroll-snap-align:start;text-align:left;justify-content:stretch;border-radius:17px;border:1px solid #ffffff17;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--team) 40%,transparent),transparent 80%),#171a22}
+#sportsCinema .gamePoster:hover{transform:translateY(-3px);border-color:#ffffffac}
+#sportsCinema .sideLine{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:12px}
+#sportsCinema .sideLine img{width:40px;height:40px;object-fit:contain}
+#sportsCinema .sideLine strong{font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sportsCinema .sideLine b{font-size:24px;font-variant-numeric:tabular-nums}
+#sportsCinema .gameFoot{padding-top:13px;border-top:1px solid #ffffff1a;color:#bbc2d1;font-size:13px;white-space:pre}
+#sportsCinema #sportMore{margin:28px var(--edge) 65px;color:#c2d3ed}
+@media(max-width:760px){
+ #sportsCinema header{grid-template-columns:1fr auto;padding-top:15px;gap:12px}
+ #sportsCinema header nav{grid-row:2;grid-column:1/-1;justify-self:center}
+ #sportsCinema header nav :is(button,a),#sportsCinema #sportMulti{font-size:13px;padding:8px 16px}
+ #sportsCinema .stadium{min-height:540px}
+ #sportHero{padding-top:300px;padding-bottom:55px}
+ #sportsCinema .matchArt{width:90%;right:5%;top:210px}
+ #sportsCinema .matchArt img{width:clamp(102px,32vw,144px);height:clamp(102px,32vw,144px)}
+ #sportsCinema .matchArt i{font-size:27px}
+ #sportsCinema .spotText{width:100%;text-align:center}
+ #sportsCinema h1{font-size:clamp(26px,7.2vw,36px);margin:8px 0 10px}
+ #sportsCinema .spotText p{font-size:17px}
+ #sportsCinema .spotActions,#sportDots{justify-content:center}
+ #sportsCinema .spotText button{padding:11px 14px;font-size:14px;margin-top:16px}
+ #sportDots{inset:auto 0 13px}
+ #sportsCinema .sportHead button{display:none}
+ #sportsCinema .gamePoster{flex-basis:78vw}
+ #sportsCinema .wordmark{font-size:16px}
+}
+
+/* Cinema shelf styling, aligned with the movie homepage. */
+#sportsCinema{--edge:clamp(20px,4vw,88px);--gap:clamp(12px,1.1vw,24px);--sport-card:clamp(240px,19vw,350px)}
+#sportsCinema .stadium{min-height:clamp(470px,60vh,790px)}
+#sportHero{align-items:flex-end;padding-bottom:46px}
+#sportsCinema .spotText{width:min(570px,55vw)}
+#sportsCinema h1{font-size:clamp(38px,5vw,90px);line-height:.99}
+#sportsCinema .spotText button{border-radius:11px;padding:13px 22px}
+#sportsCinema .sportRow{margin-bottom:24px}
+#sportsCinema .sportHead{margin:0;padding-top:12px}
+#sportsCinema .gameTrack{gap:var(--gap);padding-top:15px;padding-bottom:10px}
+#sportsCinema .gamePoster{display:block;flex:0 0 var(--sport-card);min-width:0;padding:0;border:0;background:none;border-radius:11px;text-align:left}
+#sportsCinema .gamePoster:hover{background:none;transform:none}
+#sportsCinema .sportCover{display:grid;align-content:center;gap:12px;aspect-ratio:4/3;padding:18px;border:1px solid #ffffff17;border-radius:11px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--team) 45%,transparent),transparent 85%),#171a22;transition:transform .2s,box-shadow .2s}
+#sportsCinema .gamePoster:hover .sportCover,#sportsCinema .gamePoster:focus-visible .sportCover{transform:translateY(-4px);box-shadow:0 0 0 2.5px white}
+#sportsCinema .gameTitle,#sportsCinema .gameFoot{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;margin-top:10px}
+#sportsCinema .gameFoot{border:0;padding:0;margin-top:2px;color:#aeb2bd;font-size:13px;font-weight:400}
+@media(max-width:760px){#sportsCinema{--sport-card:clamp(210px,64vw,290px);--gap:12px}#sportsCinema .stadium{min-height:540px}#sportHero{padding-bottom:55px}#sportsCinema .spotText{width:100%}#sportsCinema h1{font-size:clamp(26px,7.2vw,36px)}#sportsCinema .spotText button{padding:11px 15px}#sportsCinema .sportCover{padding:14px}}
+@media(prefers-reduced-motion:reduce){#sportsCinema *{transition:none!important}}
