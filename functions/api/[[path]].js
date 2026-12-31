@@ -691,86 +691,76 @@ async function relayMedia(request, env) {
   }
 }
 
-// Coalesce requests in the same Pages isolate. Cache successful results only
-// in memory. Never put the credential-bearing provider URL in a shared cache.
-const movieLookups = new Map();
-let movieCooldown = 0;
-async function movieLookup(envKey, id) {
-  const now = Date.now();
-  const cacheId = bytesToBase64Url(await sha256(envKey + ":" + id));
-  const cached = movieLookups.get(cacheId);
-  if (cached && cached.until > now) return cached.task;
-  if (movieCooldown > now) return { wait: Math.ceil((movieCooldown - now) / 1000) };
-  const entry = { until: now + 120000 };
-  entry.task = (async () => {
-    const endpoint = "https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=" +
-      envKey + "/stream/movie/" + id + ".json";
-    const response = await fetch(endpoint, { redirect: "manual", signal: AbortSignal.timeout(20000),
-      headers: { Accept: "application/json" } }).catch(() => null);
-    if (!response) return { reason: "Provider unreachable" };
-    if (response.status === 429) {
-      const hint = response.headers.get("Retry-After") || "";
-      const until = /^\d+$/.test(hint) ? Date.now() + Number(hint) * 1000 : Date.parse(hint);
-      movieCooldown = Math.max(movieCooldown, until || 0, Date.now() + 60000);
-      return { wait: Math.ceil((movieCooldown - Date.now()) / 1000) };
-    }
-    if (!response.ok) return { reason: "Torrentio HTTP " + response.status };
-    const data = await response.json().catch(() => null);
-    if (!Array.isArray(data?.streams)) return { reason: "Unexpected provider response" };
-    return { streams: data.streams.slice(0, 80) };
-  })();
-  if (movieLookups.size >= 64) movieLookups.delete(movieLookups.keys().next().value);
-  movieLookups.set(cacheId, entry);
-  let result;
-  try { result = await entry.task; return result; }
-  finally { if (!result?.streams?.length && movieLookups.get(cacheId) === entry) movieLookups.delete(cacheId); }
-}
-
-// Shared movie credentials stay in Pages secrets. Only opaque, expiring
-// same-origin playback URLs leave this function.
+// Only the viewer requests public Torrentio metadata. Validate every reported hash
+// against TorBox and authorize cached video files only. Never accept arbitrary URLs.
 async function sharedMovies(request, env, url) {
   const key = String(env.GLASS_MOVIE_TORBOX_KEY || "").trim();
   const enabled = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(key);
   const fail = status => jsonResponse(status, { ok: false });
-  if (!["GET", "HEAD"].includes(request.method)) return fail(405);
-  const site = request.headers.get("Sec-Fetch-Site");
-  if (site && site !== "same-origin") return fail(403);
+  if (request.headers.get("Sec-Fetch-Site") !== "same-origin") return fail(403);
   if (url.pathname === "/api/movies/status") return jsonResponse(200, { enabled });
   if (!enabled) return fail(404);
-  // Domain separation prevents these tokens from ever being accepted by the cast relay.
-  const tokenEnv = { CAST_RELAY_SECRET: "glass-movie-v1:" + key };
+  const tokenEnv = { CAST_RELAY_SECRET: "glass-movie-direct-v2:" + key };
+  const base = "https://api.torbox.app/v1/api/torrents/";
   const allowed = target => target.protocol === "https:" && !target.username &&
-    !target.password && !target.port && (target.hostname === "torrentio.strem.fun" ||
-    target.hostname === "torbox.app" || target.hostname.endsWith(".torbox.app"));
-  const list = /^\/api\/movies\/sources\/(tt\d{5,12})$/.exec(url.pathname);
-  if (list) {
-    if (!allowRequest(request, "movie-list", 20)) return fail(429);
-    const data = await movieLookup(key, list[1]);
-    if (data.wait) return jsonResponse(429, { wait: data.wait }, { "Retry-After": String(data.wait) });
-    if (data.reason) return jsonResponse(502, { reason: data.reason });
-    const streams = [];
-    const seen = new Set();
-    for (const item of data.streams.slice(0, 80)) {
-      if (!item?.url || item.behaviorHints?.proxyHeaders || seen.has(item.url)) continue;
-      let target;
-      try { target = new URL(item.url); } catch { continue; }
-      if (!allowed(target) || target.href.length > 3500) continue;
-      seen.add(item.url);
-      const label = [item.name, item.title, item.description].join(" ");
-      const quality = label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || "Video";
-      const size = label.match(/\b\d+(?:[.,]\d+)?\s*[GM]B\b/i)?.[0];
-      const tags = label.match(/\b(?:HEVC|H[. ]?26[45]|x26[45]|AV1|DV|HDR10|HDR|BluRay|WEB-DL|MP4|MKV|AAC|Atmos)\b/ig) || [];
-      const token = await encryptRelayToken({ url: target.href, expiresAt: Date.now() + 6 * 3600000 }, tokenEnv);
-      streams.push({ quality, cached: /\[TB\+\]/i.test(label), url: "/api/movies/play/" + token,
-        info: [size, ...new Set(tags.map(tag => tag.toUpperCase()))].filter(Boolean).join(" · ") || "TorBox" });
-    }
-    return jsonResponse(200, { streams });
+    !target.password && !target.port && (target.hostname === "torbox.app" || target.hostname.endsWith(".torbox.app"));
+  async function provider(path, form) {
+    const res = await fetch(base + path, {
+      headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+      method: form ? "POST" : "GET", body: form, redirect: "error", signal: AbortSignal.timeout(20000)
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body.success ? body.data : null;
   }
+  if (request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type") !== "application/json") return fail(403);
+    if (!allowRequest(request, "movie-list", 20)) return fail(429);
+    const input = await readJson(request);
+    if (/^\/api\/movies\/sources\/tt\d{5,12}$/.test(url.pathname)) {
+      if (!Array.isArray(input.hashes) || input.hashes.length > 50 ||
+          input.hashes.some(h => typeof h !== "string" || !/^[0-9a-f]{40}$/.test(h))) return fail(400);
+      const hashes = [...new Set(input.hashes)];
+      if (!hashes.length) return jsonResponse(200, { streams: [] });
+      const cache = await provider("checkcached?format=list&list_files=true&hash=" + hashes.join(","));
+      if (!cache) return fail(502);
+      const streams = [];
+      for (const hash of hashes) {
+        const item = Object.values(cache).find(m => m?.hash?.toLowerCase() === hash);
+        if (!item || !(item.size > 0 && item.size <= 4 * 1024 ** 3)) continue;
+        const ticket = await encryptRelayToken({ hash, expiresAt: Date.now() + 900000 }, tokenEnv);
+        streams.push({ hash, ticket, size: item.size });
+      }
+      return jsonResponse(200, { streams });
+    }
+    if (url.pathname !== "/api/movies/select") return fail(404);
+    const selected = await decryptRelayToken(String(input.ticket || ""), tokenEnv);
+    if (!selected?.hash || !/^[0-9a-f]{40}$/.test(selected.hash)) return fail(403);
+    const form = new FormData();
+    form.set("magnet", "magnet:?xt=urn:btih:" + selected.hash);
+    form.set("add_only_if_cached", "true");
+    form.set("seed", "3");
+    form.set("allow_zip", "false");
+    const added = await provider("createtorrent", form);
+    const id = Number(added?.torrent_id);
+    if (!Number.isSafeInteger(id) || id <= 0) return fail(409);
+    const record = await provider("mylist?bypass_cache=true&id=" + id);
+    const torrent = Array.isArray(record) ? record.find(t => Number(t.id) === id) : record;
+    if (torrent?.hash?.toLowerCase() !== selected.hash) return fail(409);
+    const file = (torrent.files || []).filter(f => /\.(mp4|m4v|mkv|webm|mov|avi)$/i.test(f.name) &&
+      f.size > 0 && f.size <= 4 * 1024 ** 3).sort((a,b) => b.size - a.size)[0];
+    if (!file || !Number.isInteger(file.id)) return fail(409);
+    const download = await provider("requestdl?token=" + encodeURIComponent(key) + "&torrent_id=" + id + "&file_id=" + file.id);
+    if (typeof download !== "string" || !allowed(new URL(download))) return fail(502);
+    const token = await encryptRelayToken({ url: download, expiresAt: Date.now() + 10800000 }, tokenEnv);
+    return jsonResponse(200, { url: "/api/movies/play/" + token });
+  }
+  if (!["GET", "HEAD"].includes(request.method)) return fail(405);
   const match = /^\/api\/movies\/play\/([\w-]+)$/.exec(url.pathname);
   if (!match) return fail(404);
   if (!allowRequest(request, "movie-play", 180)) return fail(429);
   const source = await decryptRelayToken(match[1], tokenEnv);
-  if (!source) return fail(403);
+  if (!source?.url) return fail(403);
   const range = request.headers.get("Range");
   if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
   let target = new URL(source.url);
