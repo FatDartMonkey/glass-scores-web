@@ -105,8 +105,10 @@
         $('streamStatus').textContent = 'Choose a source.';
         play(result.url);
       }
-    } catch {
-      if (id === loadID) $('streamStatus').textContent = 'TorBox could not open this source. Try another file.';
+    } catch (error) {
+      const message = String(error?.message || '');
+      const safe = /^(TorBox HTTP [0-9]{3}|Shared playback HTTP [0-9]{3}|Unexpected provider response|Provider unreachable)$/.test(message) ? message : error?.name === 'TimeoutError' ? 'Request timed out' : 'Playback request failed';
+      if (id === loadID) $('streamStatus').textContent = 'Could not open source. ' + safe + '.';
     } finally { b.disabled = false; }
   }
 

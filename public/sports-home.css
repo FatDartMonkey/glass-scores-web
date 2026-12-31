@@ -67,3 +67,22 @@
  #sportsCinema .gamePoster{flex-basis:78vw}
  #sportsCinema .wordmark{font-size:16px}
 }
+
+/* Cinema shelf styling, aligned with the movie homepage. */
+#sportsCinema{--edge:clamp(20px,4vw,88px);--gap:clamp(12px,1.1vw,24px);--sport-card:clamp(240px,19vw,350px)}
+#sportsCinema .stadium{min-height:clamp(470px,60vh,790px)}
+#sportHero{align-items:flex-end;padding-bottom:46px}
+#sportsCinema .spotText{width:min(570px,55vw)}
+#sportsCinema h1{font-size:clamp(38px,5vw,90px);line-height:.99}
+#sportsCinema .spotText button{border-radius:11px;padding:13px 22px}
+#sportsCinema .sportRow{margin-bottom:24px}
+#sportsCinema .sportHead{margin:0;padding-top:12px}
+#sportsCinema .gameTrack{gap:var(--gap);padding-top:15px;padding-bottom:10px}
+#sportsCinema .gamePoster{display:block;flex:0 0 var(--sport-card);min-width:0;padding:0;border:0;background:none;border-radius:11px;text-align:left}
+#sportsCinema .gamePoster:hover{background:none;transform:none}
+#sportsCinema .sportCover{display:grid;align-content:center;gap:12px;aspect-ratio:4/3;padding:18px;border:1px solid #ffffff17;border-radius:11px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--team) 45%,transparent),transparent 85%),#171a22;transition:transform .2s,box-shadow .2s}
+#sportsCinema .gamePoster:hover .sportCover,#sportsCinema .gamePoster:focus-visible .sportCover{transform:translateY(-4px);box-shadow:0 0 0 2.5px white}
+#sportsCinema .gameTitle,#sportsCinema .gameFoot{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;margin-top:10px}
+#sportsCinema .gameFoot{border:0;padding:0;margin-top:2px;color:#aeb2bd;font-size:13px;font-weight:400}
+@media(max-width:760px){#sportsCinema{--sport-card:clamp(210px,64vw,290px);--gap:12px}#sportsCinema .stadium{min-height:540px}#sportHero{padding-bottom:55px}#sportsCinema .spotText{width:100%}#sportsCinema h1{font-size:clamp(26px,7.2vw,36px)}#sportsCinema .spotText button{padding:11px 15px}#sportsCinema .sportCover{padding:14px}}
+@media(prefers-reduced-motion:reduce){#sportsCinema *{transition:none!important}}

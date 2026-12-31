@@ -133,13 +133,14 @@
   function card(g) {
     const b = button('', () => openGame(g, false), 'gamePoster');
     b.style.setProperty('--team', color(g.home, '#4475ad'));
-    b.append(text('small', status(g), g.state === 'in' ? 'onAir' : ''));
+    const cover = text('span', '', 'sportCover');
+    cover.append(text('small', status(g), g.state === 'in' ? 'onAir' : ''));
     for (const t of [g.away, g.home]) {
       const line = text('span', '', 'sideLine');
       line.append(logo(t), text('strong', t.name || t.abbr || name(t)), text('b', g.state === 'pre' ? '' : String(t.score ?? '')));
-      b.append(line);
+      cover.append(line);
     }
-    b.append(text('span', (labels[g.league] || g.league) + '   ·   Match details    ›', 'gameFoot'));
+    b.append(cover, text('strong', name(g.away) + ' vs ' + name(g.home), 'gameTitle'), text('span', (labels[g.league] || g.league) + ' · ' + status(g), 'gameFoot'));
     return b;
   }
   function render() {
