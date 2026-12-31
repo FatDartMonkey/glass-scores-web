@@ -691,6 +691,41 @@ async function relayMedia(request, env) {
   }
 }
 
+// Coalesce requests in the same Pages isolate. Cache successful results only
+// in memory. Never put the credential-bearing provider URL in a shared cache.
+const movieLookups = new Map();
+let movieCooldown = 0;
+async function movieLookup(envKey, id) {
+  const now = Date.now();
+  const cacheId = bytesToBase64Url(await sha256(envKey + ":" + id));
+  const cached = movieLookups.get(cacheId);
+  if (cached && cached.until > now) return cached.task;
+  if (movieCooldown > now) return { wait: Math.ceil((movieCooldown - now) / 1000) };
+  const entry = { until: now + 120000 };
+  entry.task = (async () => {
+    const endpoint = "https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=" +
+      envKey + "/stream/movie/" + id + ".json";
+    const response = await fetch(endpoint, { redirect: "manual", signal: AbortSignal.timeout(20000),
+      headers: { Accept: "application/json" } }).catch(() => null);
+    if (!response) return { reason: "Provider unreachable" };
+    if (response.status === 429) {
+      const hint = response.headers.get("Retry-After") || "";
+      const until = /^\d+$/.test(hint) ? Date.now() + Number(hint) * 1000 : Date.parse(hint);
+      movieCooldown = Math.max(movieCooldown, until || 0, Date.now() + 60000);
+      return { wait: Math.ceil((movieCooldown - Date.now()) / 1000) };
+    }
+    if (!response.ok) return { reason: "Torrentio HTTP " + response.status };
+    const data = await response.json().catch(() => null);
+    if (!Array.isArray(data?.streams)) return { reason: "Unexpected provider response" };
+    return { streams: data.streams.slice(0, 80) };
+  })();
+  if (movieLookups.size >= 64) movieLookups.delete(movieLookups.keys().next().value);
+  movieLookups.set(cacheId, entry);
+  let result;
+  try { result = await entry.task; return result; }
+  finally { if (!result?.streams?.length && movieLookups.get(cacheId) === entry) movieLookups.delete(cacheId); }
+}
+
 // Shared movie credentials stay in Pages secrets. Only opaque, expiring
 // same-origin playback URLs leave this function.
 async function sharedMovies(request, env, url) {
@@ -710,14 +745,9 @@ async function sharedMovies(request, env, url) {
   const list = /^\/api\/movies\/sources\/(tt\d{5,12})$/.exec(url.pathname);
   if (list) {
     if (!allowRequest(request, "movie-list", 20)) return fail(429);
-    const endpoint = "https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=" +
-      key + "/stream/movie/" + list[1] + ".json";
-    const response = await fetch(endpoint, { redirect: "manual", signal: AbortSignal.timeout(20000),
-      headers: { Accept: "application/json" } }).catch(() => null);
-    if (!response) return jsonResponse(502, { reason: "Provider unreachable" });
-    if (!response.ok) return jsonResponse(502, { reason: "Torrentio HTTP " + response.status });
-    const data = await response.json().catch(() => null);
-    if (!Array.isArray(data?.streams)) return jsonResponse(502, { reason: "Unexpected provider response" });
+    const data = await movieLookup(key, list[1]);
+    if (data.wait) return jsonResponse(429, { wait: data.wait }, { "Retry-After": String(data.wait) });
+    if (data.reason) return jsonResponse(502, { reason: data.reason });
     const streams = [];
     const seen = new Set();
     for (const item of data.streams.slice(0, 80)) {
