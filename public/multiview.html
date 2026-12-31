@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#11151d">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org https://www.gstatic.com; style-src 'self'; media-src 'self' https: blob:; connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org https://www.gstatic.com; style-src 'self'; media-src 'self' https: blob:; connect-src 'self' http://127.0.0.1:37653 https: wss: blob: data:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
   <title>Scores & Streams · MultiView</title>
   <link rel="stylesheet" href="/multiview.css?v=fullscreen-exit-clearance-20261108-1">
 </head>
@@ -73,6 +73,7 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-api.js?v=watch-refresh-redzone-mv-20261108-1"></script>
+  <script src="/discord-presence.js"></script>
   <script src="/multiview.js?v=redzone-faster-discovery-20261108-1"></script>
 </body>
 </html>
