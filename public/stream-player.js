@@ -540,6 +540,15 @@
       videoStage?.style.removeProperty('min-height');
     }
   }
+  let sentMovieSession = null;
+  function handOffMovie(force = false) {
+    const session = castContext?.getCurrentSession();
+    if (!session || !currentPlayerPayload?.isMovie || !streams.length || castLoadInProgress || automaticMovieRetry) return;
+    if (!force && sentMovieSession === session) return;
+    sentMovieSession = session;
+    void castSelectedSource();
+  }
+
   function updateCastControls() {
     const connected = !!(castContext && castContext.getCurrentSession());
     remotePlayPause.hidden = !connected; castStop.hidden = !connected;
@@ -558,7 +567,12 @@
 
     if (window.cast && window.cast.framework && castContext) {
       try {
+        if (currentPlayerPayload?.isMovie && castContext.getCurrentSession()) {
+          handOffMovie(true);
+          return;
+        }
         await castContext.requestSession();
+        handOffMovie();
         return;
       } catch (error) {
         // User cancellation should not trigger a second picker.
@@ -622,11 +636,14 @@
       castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
         updateCastControls();
         const state = event && event.sessionState;
+        if (state === cast.framework.SessionState.SESSION_ENDED) sentMovieSession = null;
         if (state === cast.framework.SessionState.SESSION_STARTED || state === cast.framework.SessionState.SESSION_RESUMED) {
-          castSelectedSource();
+          if (currentPlayerPayload?.isMovie) handOffMovie();
+          else if (streams.length) castSelectedSource();
         }
       });
       updateCastControls();
+      handOffMovie();
     } catch (error) { console.warn('Google Cast could not initialize:', error); }
   }
   // A successful LOAD response can precede a decoder error or endless buffering.
@@ -637,15 +654,22 @@
       await new Promise((resolve, reject) => {
         const started = Date.now();
         const previous = session.getMediaSession?.();
+        let requestedPlay = false;
+        let lastState = 'no media received';
         const check = () => {
           if (castContext.getCurrentSession() !== session) return reject(Error('TV disconnected'));
           const media = session.getMediaSession?.();
           if (media?.media && (media.media.contentId === request.media.contentId || media.media.contentId === request.media.contentUrl)) {
-            if (['PLAYING', 'PAUSED'].includes(media.playerState)) return resolve();
+            lastState = media.playerState || 'loading';
+            if (lastState === 'PLAYING') return resolve();
+            if (lastState === 'PAUSED' && !requestedPlay && media.play) {
+              requestedPlay = true;
+              media.play(null, () => {}, () => reject(Error('TV declined Play')));
+            }
             if (media.playerState === 'IDLE' && media.idleReason === 'ERROR' && media !== previous)
               return reject(Error('TV reported a media error'));
           }
-          if (Date.now() - started >= 16000) reject(Error('TV did not start playback'));
+          if (Date.now() - started >= 16000) reject(Error('TV did not start playback (' + lastState + ')'));
         };
         poll = setInterval(check, 250);
         session.loadMedia(request).then(result => {
@@ -732,6 +756,8 @@
         ? video.currentTime
         : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
       : 0;
+    const notice = document.getElementById('castNotice');
+    if (notice) notice.hidden = true;
     castLoadInProgress = true;
     let phonePlaybackStopped = false;
     const session = castContext.getCurrentSession();
@@ -743,45 +769,23 @@
       showStatus('Switching playback from this phone to Chromecast…');
       stopPlayback();
       phonePlaybackStopped = true;
-      await new Promise(resolve => window.setTimeout(resolve, 1200));
+      if (!movie) await new Promise(resolve => window.setTimeout(resolve, 1200));
 
       let mediaUrl = resolvedSourceUrl;
-      let fallbackUrl = '';
-      if (currentPlayerPayload && currentPlayerPayload.isMovie) {
-        const playUrlObj = new URL(resolvedSourceUrl);
-        if (/^\/api\/movies\/play\/([\w-]+)$/.test(playUrlObj.pathname) && playUrlObj.origin === location.origin) {
-          showStatus('Preparing TV video link…', false);
-          let directResolved = false;
-          try {
-            const castRes = await fetch('/api/movies/cast-url', {
-              method: 'POST',
-              credentials: 'same-origin',
-              cache: 'no-store',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({ playUrl: playUrlObj.pathname }),
-              signal: AbortSignal.timeout(15000)
-            });
-            if (castRes.ok) {
-              const castData = await castRes.json().catch(() => null);
-              if (castData && typeof castData.contentType === 'string' && castData.contentType.startsWith('video/')) {
-                contentType = castData.contentType;
-              }
-              if (castData && castData.ok && typeof castData.url === 'string' && /^https:\/\//i.test(castData.url)) {
-                // Public signed URLs support CORS and Range even when the CDN blocks the receiver.
-                if (/(?:^|\.)(?:ais-dev|ais-pre)-/i.test(location.hostname)) mediaUrl = castData.url;
-                else fallbackUrl = castData.url;
-                directResolved = true;
-              }
-            }
-          } catch (_) {}
-          if (!directResolved && /(?:^|\.)(?:ais-dev|ais-pre)-/i.test(location.hostname)) {
-            throw new Error('Private preview URLs require Google sign-in, which blocks Chromecast TVs. Open your published site to cast movies and shows.');
-          }
-        } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) {
-          contentType = 'video/x-matroska';
-        } else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) {
-          contentType = 'video/webm';
-        }
+      // Start the signed movie immediately. Resolve the second URL in parallel
+      // so a slow CDN probe cannot leave an idle receiver on its splash screen.
+      let directLink = Promise.resolve(null);
+      if (movie) {
+        const play = new URL(resolvedSourceUrl);
+        if (play.origin === location.origin && /^\/api\/movies\/play\/[\w-]+$/.test(play.pathname)) {
+          directLink = fetch('/api/movies/cast-url', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ playUrl: play.pathname }),
+            signal: AbortSignal.timeout(10000)
+          }).then(r => r.ok ? r.json() : null).catch(() => null);
+        } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/x-matroska';
+        else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/webm';
       }
       if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
@@ -839,7 +843,7 @@
           if (castContext.getCurrentSession() !== session) throw Error('TV disconnected');
           const id = url.length > 950 ? 'movie-' + crypto.randomUUID() : url;
           const info = new chrome.cast.media.MediaInfo(id, contentType);
-          info.contentUrl = url;
+          if (id !== url) info.contentUrl = url;
           info.streamType = chrome.cast.media.StreamType.BUFFERED;
           info.metadata = metadata;
           const request = new chrome.cast.media.LoadRequest(info);
@@ -851,9 +855,12 @@
         try {
           await sendMovie(mediaUrl);
         } catch (error) {
-          if (!fallbackUrl || session !== castContext.getCurrentSession()) throw error;
+          if (session !== castContext.getCurrentSession()) throw error;
+          const direct = await directLink;
+          if (!direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
+          if (direct.contentType?.startsWith('video/')) contentType = direct.contentType;
           showStatus('TV could not start the first link. Trying the direct link…', false);
-          mediaUrl = fallbackUrl;
+          mediaUrl = direct.url;
           await sendMovie(mediaUrl);
         }
         showStatus('Playing on TV', hasAlternateSources());
@@ -896,7 +903,16 @@
       if (phonePlaybackStopped) {
         // Restore the phone player if TV handoff fails.
         playSource(selectedIndex);
-        showStatus(message + ' Restarting playback on this phone…', hasAlternateSources());
+        if (movie) {
+          const notice = document.getElementById('castNotice');
+          if (notice) {
+            notice.textContent = 'TV playback failed · ' + contentType.replace('video/', '') + ' · ' +
+              (/^TV [a-zA-Z ()]+$/.test(detail) ? detail : 'Load failed') + ' · Dismiss';
+            notice.hidden = false;
+            notice.onclick = () => { notice.hidden = true; };
+          }
+        }
+        showStatus(message + ' Restarting local playback…', hasAlternateSources());
       } else {
         showStatus(message, hasAlternateSources());
       }
@@ -1454,8 +1470,10 @@
     if (payload.fullscreen) {
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
     }
-    if (switchingSource && castContext?.getCurrentSession()) void castSelectedSource(allowAlternate);
-    else playSource(initial);
+    if (isMovie && castContext?.getCurrentSession()) {
+      if (switchingSource) void castSelectedSource(allowAlternate);
+      else handOffMovie();
+    } else playSource(initial);
   }
 
 
@@ -1494,7 +1512,10 @@
   function formatPlayerTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const whole = Math.floor(seconds);
-    return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+    const hours = Math.floor(whole / 3600);
+    const minutes = Math.floor(whole / 60) % 60;
+    const prefix = hours ? hours + ':' + String(minutes).padStart(2, '0') : String(minutes);
+    return prefix + ':' + String(whole % 60).padStart(2, '0');
   }
 
   function updateVolumeControls() {
