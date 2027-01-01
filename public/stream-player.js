@@ -104,7 +104,6 @@
   let controlsHideTimer = null;
   let seekingFromControl = false;
   let streams = [];
-  let sourceSelectionWasManual = false;
   let hls = null;
   let dash = null;
   let castContext = null;
@@ -541,13 +540,18 @@
     if (!force && sentMovieSession === session) return;
     sentMovieSession = session;
     triedOnTV.clear();
+    startBestTVSource(force);
+  }
+
+  function startBestTVSource(force = false) {
     const movie = currentPlayerPayload;
-    const index = tvCandidate(movie);
+    const index = tvCandidate(movie, true);
     const active = movie.movieSources?.[movie.activeMovieSourceIndex];
     const score = tvScore(movie.movieSources?.[index]);
-    if (!force && window.parent !== window && score >= 8 && score > tvScore(active)) {
+    if (!force && window.parent !== window && score > 0 && score > tvScore(active)) {
+      triedOnTV.add(index);
       preparingTVSource = true;
-      showStatus('Opening a TV-friendly source…', false);
+      showStatus('Opening TV source · ' + movie.movieSources[index].resolution, false);
       requestMovieSource(index, video.currentTime || movie.startTime);
       return;
     }
@@ -705,28 +709,32 @@
     }
   }
 
-  // Labels are hints, not a guarantee. Preserve the catalog order on this
-  // device, and prefer stereo AAC + AVC in an MP4 only for the TV handoff.
+  // Only rank plausible Cast sources. The receiver confirms actual playback.
+  // Resolution wins first. Format points below 100 can only break ties.
   function tvScore(source) {
     if (!source) return -1;
     const label = source.name + ' ' + source.resolution;
-    if (/2160|1440|4k|hevc|[xh].?265|av1|10.?bit|hdr|dolby|\bdv\b|mkv|avi|webm|dts|truehd|atmos|ac.?3|\bddp?\b|flac|opus/i.test(label)) return -1;
+    if (/av1|dolby|\bdv\b|mkv|avi|webm|dts|truehd|atmos|ac.?3|\bddp?\b|flac|opus/i.test(label)) return -1;
     const aac = /aac/i.test(label);
     const stereo = /stereo|2ch|\b2\.0(?!\d|\s*[GM]B)/i.test(label);
     const surround = /[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(label);
     const avc = /[xh].?264|avc/i.test(label);
+    const hevc = /[xh].?265|hevc/i.test(label);
     const mp4 = /mp4|m4v/i.test(label);
     if (!avc && !mp4 && !aac) return -1;
-    return (mp4 ? 10 : 0) + (avc ? 6 : 0) + (aac ? 8 : 0) + (stereo ? 6 : 0)
-      - (surround ? 7 : 0) + (/1080/.test(label) ? 2 : /720/.test(label) ? 1 : 0);
+    if (!hevc && /10.?bit|hdr/i.test(label)) return -1;
+    const format = (mp4 ? 10 : 0) + (avc ? 6 : 0) + (aac ? 8 : 0)
+      + (stereo ? 6 : 0) + (surround ? 0 : 7);
+    return streamQualityRank(source) * 100 + format;
   }
 
   const triedOnTV = new Set();
-  function tvCandidate(movie, skipTried = false) {
+  function tvCandidate(movie, skipTried = false, audioRetry = false) {
     let best;
     let score = 0;
     for (const [index, source] of (movie.movieSources || []).entries()) {
       if (index === movie.activeMovieSourceIndex || (skipTried && triedOnTV.has(index))) continue;
+      if (audioRetry && /[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(source.name)) continue;
       const rank = tvScore(source);
       if (rank > score) { best = index; score = rank; }
     }
@@ -773,27 +781,9 @@
     }
     if (castLoadInProgress || automaticMovieRetry) return;
 
-    let selectedIndex = Number(sourceSelect.value || 0);
-    // Android/Google TV devices can struggle with the highest-bitrate feed.
-    // Unless the user explicitly chose a source, prefer the best listed stream
-    // at or below 720p when casting; leave the phone's normal quality ordering alone.
-    let source = streams[selectedIndex];
-    if (!sourceSelectionWasManual && source && streamQualityRank(source) > 720) {
-      const tvFriendlyIndex = streams.reduce((bestIndex, candidate, index) => {
-        const quality = streamQualityRank(candidate);
-        if (quality > 0 && quality <= 720 &&
-            (bestIndex < 0 || quality > streamQualityRank(streams[bestIndex]))) {
-          return index;
-        }
-        return bestIndex;
-      }, -1);
-      if (tvFriendlyIndex >= 0) {
-        selectedIndex = tvFriendlyIndex;
-        sourceSelect.value = String(tvFriendlyIndex);
-        source = streams[tvFriendlyIndex];
-        showStatus('Using a TV-friendly stream (720p or lower) for smoother casting…');
-      }
-    }
+    // The player already sorts streams by resolution and honors manual picks.
+    const selectedIndex = Number(sourceSelect.value || 0);
+    const source = streams[selectedIndex];
     if (!source || !source.url) {
       showStatus('Select a valid stream before casting.');
       return;
@@ -939,7 +929,8 @@
           mediaUrl = direct.url;
           await sendMovie(mediaUrl);
         }
-        showStatus('Playing on TV', hasAlternateSources());
+        const quality = movie.movieSources?.[movie.activeMovieSourceIndex]?.resolution || source.resolution;
+        showStatus(quality && quality !== 'Video' ? 'Playing on TV · ' + quality : 'Playing on TV', hasAlternateSources());
       } else {
         const request = new chrome.cast.media.LoadRequest(mediaInfo);
         request.autoplay = true;
@@ -1005,7 +996,8 @@
       showStatus('Turn up the TV using its remote or the volume slider.', true);
       return;
     }
-    const index = tvCandidate(currentPlayerPayload, true);
+    // For a manual audio retry, prefer alternatives without surround sound.
+    const index = tvCandidate(currentPlayerPayload, true, true) ?? tvCandidate(currentPlayerPayload, true);
     if (index === undefined) return openSourceSheet();
     preparingTVSource = true;
     showStatus('Trying another source for TV audio…', false);
@@ -1444,7 +1436,6 @@
       ? payload.streams[requestedIndex]
       : null;
     const requestedUrl = String(requestedSource && requestedSource.url || '').trim();
-    sourceSelectionWasManual = Boolean(requestedUrl);
 
     streams = sortStreamsByQuality(payload.streams);
     const uniqueStreams = [];
@@ -1492,16 +1483,19 @@
         sourceSheetList.replaceChildren();
         if (movieSources.length) {
           const ranked = movieSources.map((src, idx) => ({ src, idx, score: tvScore(src) }));
+          const best = ranked.reduce((top, row) =>
+            row.score > 0 && (!top || row.score > top.score) ? row : top, null);
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
-          ranked.forEach(({ src, idx, score }) => {
+          ranked.forEach(({ src, idx }) => {
+            const recommended = idx === best?.idx;
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'source-row' + (idx === activeMovieIdx ? ' is-active' : '');
-            if (score >= 17) row.classList.add('tv-choice');
+            if (recommended) row.classList.add('tv-choice');
             const qual = document.createElement('strong');
             qual.textContent = src.resolution || 'HD';
             const nameEl = document.createElement('small');
-            nameEl.textContent = (score >= 17 ? 'TV pick · ' : '') + (src.name || `Source ${idx + 1}`);
+            nameEl.textContent = (recommended ? 'TV pick · ' : '') + (src.name || `Source ${idx + 1}`);
             const action = document.createElement('span');
             action.className = 'source-action';
             action.textContent = idx === activeMovieIdx ? 'Playing' : 'Switch';
@@ -1573,7 +1567,6 @@
 
 
   sourceSelect.addEventListener('change', () => {
-    sourceSelectionWasManual = true;
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
     if (typeof window.__nuvioSyncSourceUi === 'function') window.__nuvioSyncSourceUi(index);
@@ -1954,7 +1947,8 @@
           showStatus('That source was unavailable. Select another one.', true);
           updateTVAudioAction();
         } else if (castContext?.getCurrentSession()) {
-          void castSelectedSource(false);
+          if (triedOnTV.size < 3) startBestTVSource();
+          else void castSelectedSource(false);
         } else if (!video.getAttribute('src')) playSource(0);
         return;
       }
