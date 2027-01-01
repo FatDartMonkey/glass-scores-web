@@ -305,6 +305,15 @@
     return 'movie:' + item.id;
   }
 
+  function movieResolution(stream) {
+    const label = [stream.behaviorHints?.filename, stream.name, stream.title, stream.description]
+      .filter(Boolean).join(' ').replace(/_/g, ' ');
+    const match = label.match(/\b(4k|uhd|(?:2160|1440|1080|900|720|576|540|480|360|240)p)\b/i);
+    if (match) return /^uhd$/i.test(match[1]) ? '4K' : match[1];
+    const dimensions = label.match(/\b\d{3,4}\s*[x×]\s*(\d{3,4})\b/i);
+    return dimensions ? dimensions[1] + 'p' : 'Video';
+  }
+
   // Keep only format hints. Never pass raw provider titles, file paths or URLs
   // to the source picker. Prefer the file name over release/folder names.
   function mediaHints(stream) {
@@ -357,9 +366,8 @@
     for (const s of results.streams || []) {
       const hash = String(s.infoHash || '').toLowerCase();
       if (!/^[a-f0-9]{40}$/.test(hash) || labels.has(hash)) continue;
-      const label = [s.name, s.title, s.description, s.behaviorHints?.filename].join(' ');
       labels.set(hash, {
-        quality: label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video',
+        quality: movieResolution(s),
         formats: mediaHints(s),
         epSize: isSeries ? parseTorrentioEpisodeSize(s.title || s.description) : ''
       });
@@ -1157,6 +1165,8 @@
         for (const choice of choices) {
           const original = byURL.get(choice.url);
           if (!original) continue;
+          const resolution = movieResolution(original);
+          if (resolution !== 'Video') choice.quality = resolution;
           const extra = mediaHints(original).split(' · ').filter(tag =>
             tag && !choice.info.toLowerCase().includes(tag.toLowerCase()));
           choice.info = [choice.info, ...extra].join(' · ');
