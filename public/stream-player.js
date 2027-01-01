@@ -655,13 +655,27 @@
         const started = Date.now();
         const previous = session.getMediaSession?.();
         let requestedPlay = false;
+        let firstPosition = null;
+        let nextStatusAt = 0;
         let lastState = 'no media received';
         const check = () => {
           if (castContext.getCurrentSession() !== session) return reject(Error('TV disconnected'));
           const media = session.getMediaSession?.();
           if (media?.media && (media.media.contentId === request.media.contentId || media.media.contentId === request.media.contentUrl)) {
             lastState = media.playerState || 'loading';
-            if (lastState === 'PLAYING') return resolve();
+            // Check receiver-reported progress, not a sender-side time estimate.
+            if (lastState === 'PLAYING') {
+              const position = media.currentTime;
+              if (Number.isFinite(position)) {
+                if (firstPosition === null || position < firstPosition) firstPosition = position;
+                if (position >= firstPosition + 0.5) return resolve();
+              }
+              lastState = 'clock stalled';
+              if (Date.now() >= nextStatusAt && media.getStatus) {
+                nextStatusAt = Date.now() + 1500;
+                try { media.getStatus(null, () => {}, () => {}); } catch {}
+              }
+            }
             if (lastState === 'PAUSED' && !requestedPlay && media.play) {
               requestedPlay = true;
               media.play(null, () => {}, () => reject(Error('TV declined Play')));
