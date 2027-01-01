@@ -499,13 +499,6 @@
       flex-wrap: wrap;
     }
 
-    #castNotice {
-      position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
-      z-index: 50; max-width: 90vw; padding: 12px 18px; border-radius: 16px;
-      color: white; background: #311e24f5; border: 1px solid #e98a9e;
-      cursor: pointer; font: 500 14px/1.5 system-ui;
-    }
-    #castNotice[hidden] {display: none}
     .status.has-action {
       pointer-events: auto;
     }
@@ -732,7 +725,6 @@
       flex: 1 1 auto;
     }
 
-    .source-row.tv-choice small { color: #a1edcf; }
     #sourceSheetList { grid-template-columns: minmax(0, 1fr); }
     #sourceSheetList .source-row { min-width: 0; }
     #sourceSheetList small { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -980,6 +972,7 @@
     #localAudioHelp:hover{background:#3a3b42}
     .movie-view #playerMetaLeague{flex:0 1 auto;text-overflow:ellipsis;overflow:hidden}
     .video-controls-bar{ -webkit-backdrop-filter:none }
+    [hidden]#castLauncher, [hidden]#castButtonOverlay { display:none!important }
     .transport google-cast-launcher{box-sizing:border-box;padding:7px}
     @media(max-width:565px){.transport{gap:0}}
     @media(max-width:400px){:root{--bar:30px}}
@@ -989,7 +982,7 @@
 </head>
 <body>
   <main class="video-stage controls-visible">
-    <video id="playerVideo" autoplay playsinline x-webkit-airplay="allow" airplay="allow"></video>
+    <video id="playerVideo" autoplay playsinline disableremoteplayback x-webkit-airplay="deny" airplay="deny"></video>
     <div class="scrim-bottom" aria-hidden="true"></div>
 
     <div class="video-controls-bar" id="videoControlsBar" aria-label="Video controls">
@@ -1031,7 +1024,7 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>
         
       </button>
-        <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+        <google-cast-launcher hidden id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
         <button class="video-control-button" id="videoPip" type="button" aria-label="Picture in Picture" title="Picture in Picture">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
       </button>
@@ -1053,14 +1046,12 @@
     <div id="cinemaToast" role="status" aria-live="polite" hidden></div>
     <button type="button" id="localAudioHelp" hidden></button>
 
-    <button class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
+    <button hidden class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18v3h3a3 3 0 0 0-3-3Zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10Zm20-6H3a2 2 0 0 0-2 2v2h2V6h18v12h-9v2h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>
     </button>
 
-    <button id="castNotice" type="button" aria-live="polite" hidden></button>
     <div class="status" id="playerStatus" role="status" aria-live="polite">
       <span id="playerStatusText">Preparing stream…</span>
-      <button type="button" id="tvAudioHelp" class="status-action-btn" hidden>No sound? Try another source</button>
       <button type="button" id="statusSwitchSource" class="status-action-btn" hidden>Switch source</button>
     </div>
 
@@ -1144,13 +1135,11 @@
   </section>
 
   <script src="/analytics.js?v=ga4-activity-20261106-1"></script>
-  <script src="/cast-bootstrap.js?v=buffer-status-recovery-20261210-1"></script>
-  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
   <script src="/audio-language.js?v=cast-codecs-20270101"></script>
   <script src="/cinema-controls.js?v=1"></script>
-  <script src="/stream-player.js?v=cast-codecs-20270101"></script>
+  <script src="/stream-player.js?v=local-playback-20270101"></script>
 </body>
 </html>
