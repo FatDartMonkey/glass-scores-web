@@ -179,13 +179,7 @@
   if (statusSwitchSourceBtn) {
     statusSwitchSourceBtn.addEventListener('click', (event) => {
       event.stopPropagation();
-      const sheet = document.getElementById('sourceSheet');
-      if (sheet && typeof sheet.showModal === 'function') {
-        if (typeof window.__nuvioSyncSourceUi === 'function') {
-          window.__nuvioSyncSourceUi(Number(sourceSelect.value || 0));
-        }
-        if (!sheet.open) sheet.showModal();
-      }
+      openSourceSheet();
     });
   }
 
@@ -543,9 +537,20 @@
   let sentMovieSession = null;
   function handOffMovie(force = false) {
     const session = castContext?.getCurrentSession();
-    if (!session || !currentPlayerPayload?.isMovie || !streams.length || castLoadInProgress || automaticMovieRetry) return;
+    if (!session || !currentPlayerPayload?.isMovie || !streams.length || castLoadInProgress || automaticMovieRetry || preparingTVSource) return;
     if (!force && sentMovieSession === session) return;
     sentMovieSession = session;
+    triedOnTV.clear();
+    const movie = currentPlayerPayload;
+    const index = tvCandidate(movie);
+    const active = movie.movieSources?.[movie.activeMovieSourceIndex];
+    const score = tvScore(movie.movieSources?.[index]);
+    if (!force && window.parent !== window && score >= 8 && score > tvScore(active)) {
+      preparingTVSource = true;
+      showStatus('Opening a TV-friendly source…', false);
+      requestMovieSource(index, video.currentTime || movie.startTime);
+      return;
+    }
     void castSelectedSource();
   }
 
@@ -557,6 +562,9 @@
       castButton.setAttribute('aria-label', connected ? 'Casting to TV' : 'Cast to Chromecast');
       castButton.setAttribute('aria-pressed', connected ? 'true' : 'false');
     }
+    updateTVAudioAction();
+    updateVolumeControls();
+    updatePlayerControls();
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
   }
   async function openCastPicker() {
@@ -659,6 +667,7 @@
         let nextStatusAt = 0;
         let lastState = 'no media received';
         const check = () => {
+          if (manualSelection) return reject(Error('Changing source'));
           if (castContext.getCurrentSession() !== session) return reject(Error('TV disconnected'));
           const media = session.getMediaSession?.();
           if (media?.media && (media.media.contentId === request.media.contentId || media.media.contentId === request.media.contentUrl)) {
@@ -696,16 +705,65 @@
     }
   }
 
-  function tvCandidate(movie) {
-    const ranked = [];
+  // Labels are hints, not a guarantee. Preserve the catalog order on this
+  // device, and prefer stereo AAC + AVC in an MP4 only for the TV handoff.
+  function tvScore(source) {
+    if (!source) return -1;
+    const label = source.name + ' ' + source.resolution;
+    if (/2160|1440|4k|hevc|[xh].?265|av1|10.?bit|hdr|dolby|\bdv\b|mkv|avi|webm|dts|truehd|atmos|ac.?3|\bddp?\b|flac|opus/i.test(label)) return -1;
+    const aac = /aac/i.test(label);
+    const stereo = /stereo|2ch|\b2\.0(?!\d|\s*[GM]B)/i.test(label);
+    const surround = /[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(label);
+    const avc = /[xh].?264|avc/i.test(label);
+    const mp4 = /mp4|m4v/i.test(label);
+    if (!avc && !mp4 && !aac) return -1;
+    return (mp4 ? 10 : 0) + (avc ? 6 : 0) + (aac ? 8 : 0) + (stereo ? 6 : 0)
+      - (surround ? 7 : 0) + (/1080/.test(label) ? 2 : /720/.test(label) ? 1 : 0);
+  }
+
+  const triedOnTV = new Set();
+  function tvCandidate(movie, skipTried = false) {
+    let best;
+    let score = 0;
     for (const [index, source] of (movie.movieSources || []).entries()) {
-      if (index === movie.activeMovieSourceIndex) continue;
-      const label = source.name + ' ' + source.resolution;
-      if (/2160|4k|hevc|[xh].?265|av1|10.?bit|mkv|avi|dts|truehd/i.test(label)) continue;
-      const score = (/mp4/i.test(label) ? 4 : 0) + (/[xh].?264/i.test(label) ? 3 : 0);
-      if (score) ranked.push({ index, score: score + (/1080|720/.test(label) ? 1 : 0) });
+      if (index === movie.activeMovieSourceIndex || (skipTried && triedOnTV.has(index))) continue;
+      const rank = tvScore(source);
+      if (rank > score) { best = index; score = rank; }
     }
-    return ranked.sort((a, b) => b.score - a.score)[0]?.index;
+    return best;
+  }
+
+  let preparingTVSource = false;
+  let manualSelection = null;
+  function useManualSelection() {
+    if (!manualSelection) return false;
+    const { index, time } = manualSelection;
+    manualSelection = null;
+    preparingTVSource = false;
+    automaticMovieRetry = false;
+    requestMovieSource(index, time);
+    return true;
+  }
+  function requestMovieSource(index, time) {
+    window.parent.postMessage({
+      type: 'glass-scores-movie-select-source', index, startTime: Number(time) || 0
+    }, location.origin);
+  }
+
+  function remoteMovie() {
+    return currentPlayerPayload?.isMovie && castContext?.getCurrentSession() &&
+      remotePlayer?.isMediaLoaded && !video.getAttribute('src') && remoteController;
+  }
+
+  function updateTVAudioAction() {
+    const button = document.getElementById('tvAudioHelp');
+    if (!button) return;
+    button.hidden = !remoteMovie() || castLoadInProgress || automaticMovieRetry || preparingTVSource;
+    if (button.hidden) return;
+    if (remotePlayer.isMuted) button.textContent = 'Unmute TV';
+    else if (remotePlayer.volumeLevel === 0) button.textContent = 'TV volume is zero';
+    else button.textContent = 'No sound? Try another source';
+    status.classList.add('has-action');
   }
 
   async function castSelectedSource(allowAlternate = true) {
@@ -766,7 +824,7 @@
 
     const isVodPreview = String(source.streamType || '').toUpperCase() === 'BUFFERED' || source.isLive === false || source.live === false;
     const savedResumeTime = isVodPreview
-      ? (Number.isFinite(video.currentTime) && video.currentTime > 5
+      ? (Number.isFinite(video.currentTime) && video.currentTime > 0
         ? video.currentTime
         : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
       : 0;
@@ -776,6 +834,10 @@
     let phonePlaybackStopped = false;
     const session = castContext.getCurrentSession();
     const movie = currentPlayerPayload?.isMovie ? currentPlayerPayload : null;
+    if (movie) {
+      triedOnTV.add(movie.activeMovieSourceIndex);
+      movie.startTime = savedResumeTime;
+    }
     try {
       // The player begins local playback as soon as the stream window opens.
       // Some providers allow only one active device/session, so release the
@@ -869,9 +931,9 @@
         try {
           await sendMovie(mediaUrl);
         } catch (error) {
-          if (session !== castContext.getCurrentSession()) throw error;
+          if (manualSelection || session !== castContext.getCurrentSession()) throw error;
           const direct = await directLink;
-          if (!direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
+          if (manualSelection || !direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
           if (direct.contentType?.startsWith('video/')) contentType = direct.contentType;
           showStatus('TV could not start the first link. Trying the direct link…', false);
           mediaUrl = direct.url;
@@ -897,8 +959,9 @@
     } catch (error) {
       if (movie && phonePlaybackStopped) {
         movie.startTime = savedResumeTime;
+        if (useManualSelection()) return;
         const index = allowAlternate && session === castContext.getCurrentSession()
-          ? tvCandidate(movie) : undefined;
+          ? tvCandidate(movie, true) : undefined;
         if (index !== undefined && window.parent !== window) {
           automaticMovieRetry = true;
           showStatus('Trying a more compatible movie source on TV…', false);
@@ -932,8 +995,23 @@
       }
     } finally {
       castLoadInProgress = false;
+      updateTVAudioAction();
     }
   }
+  document.getElementById('tvAudioHelp')?.addEventListener('click', () => {
+    if (!remoteMovie()) return;
+    if (remotePlayer.isMuted) return remoteController.muteOrUnmute();
+    if (remotePlayer.volumeLevel === 0) {
+      showStatus('Turn up the TV using its remote or the volume slider.', true);
+      return;
+    }
+    const index = tvCandidate(currentPlayerPayload, true);
+    if (index === undefined) return openSourceSheet();
+    preparingTVSource = true;
+    showStatus('Trying another source for TV audio…', false);
+    updateTVAudioAction();
+    requestMovieSource(index, remotePlayer.currentTime);
+  });
   remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
   castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
@@ -1413,29 +1491,30 @@
       if (sourceSheetList) {
         sourceSheetList.replaceChildren();
         if (movieSources.length) {
-          movieSources.forEach((src, idx) => {
+          const ranked = movieSources.map((src, idx) => ({ src, idx, score: tvScore(src) }));
+          if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
+          ranked.forEach(({ src, idx, score }) => {
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'source-row' + (idx === activeMovieIdx ? ' is-active' : '');
+            if (score >= 17) row.classList.add('tv-choice');
             const qual = document.createElement('strong');
             qual.textContent = src.resolution || 'HD';
             const nameEl = document.createElement('small');
-            nameEl.textContent = src.name || `Source ${idx + 1}`;
+            nameEl.textContent = (score >= 17 ? 'TV pick · ' : '') + (src.name || `Source ${idx + 1}`);
             const action = document.createElement('span');
             action.className = 'source-action';
             action.textContent = idx === activeMovieIdx ? 'Playing' : 'Switch';
             row.append(qual, nameEl, action);
             row.addEventListener('click', () => {
-              if (sourceSheet && sourceSheet.open) sourceSheet.close();
-              if (idx === activeMovieIdx || castLoadInProgress || automaticMovieRetry) return;
+              if (sourceSheet?.open) sourceSheet.close();
+              if (idx === activeMovieIdx) return;
               showStatus('Switching movie source…', false);
-              try {
-                window.parent.postMessage({
-                  type: 'glass-scores-movie-select-source',
-                  index: idx,
-                  startTime: Number(remotePlayer?.isMediaLoaded ? remotePlayer.currentTime : video.currentTime) || 0
-                }, location.origin);
-              } catch (_) {}
+              const time = remoteMovie() ? remotePlayer.currentTime :
+                (video.getAttribute('src') ? video.currentTime : currentPlayerPayload.startTime);
+              if (castLoadInProgress || automaticMovieRetry || preparingTVSource) {
+                manualSelection = { index: idx, time };
+              } else requestMovieSource(idx, time);
             });
             sourceSheetList.append(row);
           });
@@ -1505,15 +1584,18 @@
   const sourcePickerBtnEl = document.getElementById('sourcePickerBtn');
   const sourceSheetEl = document.getElementById('sourceSheet');
   const closeSourceSheetEl = document.getElementById('closeSourceSheet');
-  document.getElementById('videoSources')?.addEventListener('click', () => sourcePickerBtnEl?.click());
-  if (sourcePickerBtnEl && sourceSheetEl) {
-    sourcePickerBtnEl.addEventListener('click', () => {
-      if (typeof window.__nuvioSyncSourceUi === 'function') {
-        window.__nuvioSyncSourceUi(Number(sourceSelect.value || 0));
-      }
-      sourceSheetEl.showModal();
-    });
+  function openSourceSheet() {
+    if (!sourceSheetEl || sourceSheetEl.open) return;
+    window.__nuvioSyncSourceUi?.(Number(sourceSelect.value || 0));
+    keepPlayerControlsVisible();
+    sourceSheetEl.showModal();
+    const active = sourceSheetEl.querySelector('.is-active');
+    if (active) active.scrollIntoView({ block: 'nearest' });
   }
+  for (const button of [sourcePickerBtnEl, document.getElementById('videoSources')]) {
+    button?.addEventListener('click', openSourceSheet);
+  }
+  sourceSheetEl?.addEventListener('close', showPlayerControls);
   if (closeSourceSheetEl && sourceSheetEl) {
     closeSourceSheetEl.addEventListener('click', () => sourceSheetEl.close());
   }
@@ -1533,22 +1615,40 @@
   }
 
   function updateVolumeControls() {
-    if (volumeControl) volumeControl.value = video.muted ? '0' : String(video.volume);
+    const tv = remoteMovie();
+    const muted = tv ? remotePlayer.isMuted : video.muted;
+    const volume = tv ? remotePlayer.volumeLevel : video.volume;
+    if (volumeControl) {
+      volumeControl.value = muted ? '0' : String(volume);
+      volumeControl.setAttribute('aria-label', tv ? 'TV volume' : 'Volume');
+    }
     if (muteButton) {
-      const muted = video.muted || video.volume === 0;
-      muteButton.dataset.state = muted ? 'muted' : (video.volume < 0.5 ? 'low' : 'high');
-      muteButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
-      muteButton.title = muted ? 'Unmute' : 'Mute';
+      muteButton.dataset.state = muted || !volume ? 'muted' : (volume < 0.5 ? 'low' : 'high');
+      const title = (muted ? 'Unmute' : 'Mute') + (tv ? ' TV' : '');
+      muteButton.setAttribute('aria-label', title);
+      muteButton.title = title;
     }
   }
 
   if (volumeControl) volumeControl.addEventListener('input', () => {
     const nextVolume = Math.max(0, Math.min(1, Number(volumeControl.value)));
-    video.volume = nextVolume;
-    video.muted = nextVolume === 0;
+    if (remoteMovie()) {
+      if (remotePlayer.canControlVolume === false) {
+        showStatus('Use your TV remote to change the volume.', true);
+        updateVolumeControls();
+        return;
+      }
+      remotePlayer.volumeLevel = nextVolume;
+      remoteController.setVolumeLevel();
+      if (remotePlayer.isMuted && nextVolume > 0) remoteController.muteOrUnmute();
+    } else {
+      video.volume = nextVolume;
+      video.muted = nextVolume === 0;
+    }
     updateVolumeControls();
   });
   if (muteButton) muteButton.addEventListener('click', () => {
+    if (remoteMovie()) return remoteController.muteOrUnmute();
     video.muted = !video.muted;
     if (!video.muted && video.volume === 0) video.volume = 0.5;
     updateVolumeControls();
@@ -1557,6 +1657,18 @@
   updateVolumeControls();
 
   function updatePlayerControls() {
+    if (remoteMovie()) {
+      playPauseButton.dataset.state = remotePlayer.isPaused ? 'paused' : 'playing';
+      playPauseButton.setAttribute('aria-label', remotePlayer.isPaused ? 'Play on TV' : 'Pause TV');
+      document.getElementById('videoDurationWrap')?.classList.remove('is-live');
+      if (durationLabel) durationLabel.textContent = formatPlayerTime(remotePlayer.duration);
+      if (currentTimeLabel) currentTimeLabel.textContent = formatPlayerTime(remotePlayer.currentTime);
+      if (seekControl && !seekingFromControl) {
+        seekControl.disabled = !remotePlayer.canSeek || !remotePlayer.duration;
+        if (remotePlayer.duration) seekControl.value = String(Math.round(remotePlayer.currentTime / remotePlayer.duration * 1000));
+      }
+      return;
+    }
     if (playPauseButton) {
       playPauseButton.dataset.state = video.paused ? 'paused' : 'playing';
       playPauseButton.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
@@ -1580,7 +1692,7 @@
   function hidePlayerControls(force = false) {
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
-    if (!force && (video.paused || video.ended || seekingFromControl)) return;
+    if (!force && (video.paused || video.ended || seekingFromControl || sourceSheetEl?.open)) return;
 
     videoStage?.classList.add('controls-hidden');
     videoStage?.classList.remove('controls-visible');
@@ -1669,6 +1781,7 @@
   }
 
   if (playPauseButton) playPauseButton.addEventListener('click', () => {
+    if (remoteMovie()) return remoteController.playOrPause();
     if (video.paused) video.play().catch(() => showStatus('Tap Play to start this stream.'));
     else video.pause();
     updatePlayerControls();
@@ -1677,7 +1790,10 @@
     seekControl.addEventListener('input', () => { seekingFromControl = true; });
     seekControl.addEventListener('change', () => {
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-      if (duration) video.currentTime = duration * Number(seekControl.value) / 1000;
+      if (remoteMovie() && remotePlayer.canSeek && remotePlayer.duration) {
+        remotePlayer.currentTime = remotePlayer.duration * Number(seekControl.value) / 1000;
+        remoteController.seek();
+      } else if (duration) video.currentTime = duration * Number(seekControl.value) / 1000;
       seekingFromControl = false;
       updatePlayerControls();
     });
@@ -1801,6 +1917,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
+    if (sourceSheetEl?.open) return;
     if (event.target && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return;
     if (event.key === 'Escape' && document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
@@ -1814,7 +1931,7 @@
     } else if (event.key === 'f' || event.key === 'F') {
       fullscreenButton?.click();
     } else if ((event.key === 's' || event.key === 'S') && sourcePickerBtnEl && !sourcePickerBtnEl.disabled) {
-      sourcePickerBtnEl.click();
+      openSourceSheet();
     }
   });
 
@@ -1824,11 +1941,23 @@
   window.streamPlayer.onFullscreenChange(setFullscreen);
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent || !currentPlayerPayload?.isMovie) return;
+    if ((event.data?.type === 'glass-switch-ready' || event.data?.type === 'glass-switch-failed') && useManualSelection()) return;
     if (event.data?.type === 'glass-switch-ready' && event.data.payload?.isMovie) {
       const allowAlternate = !automaticMovieRetry;
+      preparingTVSource = false;
       automaticMovieRetry = false;
       receivePayload(event.data.payload, true, allowAlternate);
     } else if (event.data?.type === 'glass-switch-failed') {
+      if (preparingTVSource) {
+        preparingTVSource = false;
+        if (remoteMovie()) {
+          showStatus('That source was unavailable. Select another one.', true);
+          updateTVAudioAction();
+        } else if (castContext?.getCurrentSession()) {
+          void castSelectedSource(false);
+        } else if (!video.getAttribute('src')) playSource(0);
+        return;
+      }
       if (automaticMovieRetry) {
         automaticMovieRetry = false;
         playSource(0);
