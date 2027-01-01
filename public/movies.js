@@ -1275,6 +1275,8 @@
       activeMovieSourceIndex: sourceIdx,
       movieSources: movieChoices.map((s, idx) => ({
         index: idx,
+        // Only opaque, short-lived selection tickets. No provider credentials.
+        ticket: s.ticket || undefined,
         resolution: s.quality || 'HD',
         name: [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ') || `Source ${idx + 1}`
       })),
