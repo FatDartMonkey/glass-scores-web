@@ -112,8 +112,7 @@
   let remotePlayer = null;
   let remoteController = null;
   let castLoadInProgress = false;
-  let automaticMovieRetry = false;
-  let airPlaySupported = typeof video.webkitShowPlaybackTargetPicker === 'function';
+  const airPlaySupported = typeof video.webkitShowPlaybackTargetPicker === 'function';
   let playbackGeneration = 0;
   let playbackStarted = false;
   let playbackRetryAttempts = 0;
@@ -507,14 +506,6 @@
   video.addEventListener('emptied', updatePictureInPictureControl);
   updatePictureInPictureControl();
 
-  function initializeAirPlay() {
-    airPlaySupported = !!(video && typeof video.webkitShowPlaybackTargetPicker === 'function');
-    if (!airPlaySupported) return;
-    // Use iPadOS's native AirPlay control in the video controls.
-    video.setAttribute('x-webkit-airplay', 'allow');
-    video.setAttribute('airplay', 'allow');
-  }
-
   function setFullscreen(value) {
     const active = !!value;
     document.body.classList.toggle('fullscreen', active);
@@ -535,7 +526,7 @@
       videoStage?.style.removeProperty('min-height');
     }
   }
-  // Read actual sample descriptions. Release labels only set the probe order.
+  // Inspect the audio tracks before selecting a language.
   const audioButton = document.getElementById('videoAudio');
   const audioSheet = document.getElementById('audioSheet');
   const audioList = document.getElementById('audioList');
@@ -554,7 +545,6 @@
     ? audioLang.isSecondaryEnglishTrack(track)
     : !!(track && /\b(?:commentary|director|audio[- ]?description|descriptive|narration)\b/i.test(String(track.name || '')));
   const relayPath = /^\/api\/movies\/play\/[\w-]+$/;
-  let audioScan = 0;
   let preferredLanguage = 'eng';
   const isEnglishPref = () => /^(?:en|eng)(?:-|$)/i.test(String(preferredLanguage || ''));
 
@@ -574,48 +564,6 @@
   }
   function defaultAudio(info) {
     return Math.max(0, info.tracks.findIndex(t => t.enabled));
-  }
-  function castAudioScore(info, index) {
-    if (audioLang?.castTrackScore) return audioLang.castTrackScore(info, index, preferredLanguage);
-    const track = info.tracks[index];
-    if (!track || (!info.selectable && defaultAudio(info) !== index)) return -1;
-    const container = String(info.container || '').toLowerCase();
-    const video = String(info.video || '');
-    const codec = String(track.codec || '').toUpperCase().replace(/^A_/, '')
-      .replace(/^AAC\/.*$/, 'AAC').replace(/^MPEG\/L3$/, 'MP3')
-      .replace(/^EAC3$/, 'E-AC-3').replace(/^AC3$/, 'AC-3');
-    const mp4 = container === 'mp4' && /^(avc1|avc3|hvc1|hev1)$/i.test(video);
-    const webm = container === 'webm' && /^V_VP[89]$/i.test(video);
-    const mkv = container === 'mkv' && /^(V_MPEG4\/ISO\/AVC|V_MPEGH\/ISO\/HEVC|V_VP[89])$/i.test(video);
-    if (!(mp4 && /^(AAC|MP3|AC-3|E-AC-3|FLAC)$/.test(codec)) &&
-        !(webm && /^(OPUS|VORBIS)$/.test(codec)) &&
-        !(mkv && /^(AAC|MP3|OPUS|VORBIS|FLAC|AC-3|E-AC-3)$/.test(codec))) return -1;
-    const langScore = matchesPreferredLanguage(track, preferredLanguage)
-      ? (isSecondaryEnglishTrack(track) ? 80 : 160) : 0;
-    const channels = Number(track.channels) || 0;
-    return langScore + (container === 'mp4' ? 20 : container === 'webm' ? 18 : 6) +
-      (/^(avc1|avc3|V_MPEG4\/ISO\/AVC)$/i.test(video) ? 12 : /^V_VP[89]$/i.test(video) ? 8 : 4) +
-      (codec === 'AAC' ? 14 : codec === 'MP3' ? 10 : /^(OPUS|VORBIS)$/.test(codec) ? 9 : codec === 'FLAC' ? 7 : codec === 'E-AC-3' ? 5 : 3) +
-      (channels === 2 ? 14 : channels === 1 ? 9 : channels > 2 ? 1 : 5) +
-      (track.enabled ? 1 : 0);
-  }
-
-  // Keep stereo first. Surround, Dolby and Matroska depend on the receiver.
-  // A nonnegative score is permission to try, not a guarantee of sound.
-  function tvTrackTier(info, index) {
-    if (castAudioScore(info,index) < 0) return -1;
-    const t = info.tracks[index];
-    if (info.container === 'mkv') return 3;
-    if (/AC-?3|EC-3|FLAC/i.test(t.codec)) return 2;
-    return t.channels === 1 || t.channels === 2 ? 0 : 1;
-  }
-  function bestAudio(info) {
-    let best = -1, score = -1;
-    info.tracks.forEach((track,index) => {
-      const value = castAudioScore(info,index);
-      if (value > score) { best = index; score = value; }
-    });
-    return best;
   }
   function actualHeight(info) {
     // Account for letterboxed widescreen encodes (e.g. 3840 × 1600).
@@ -661,7 +609,6 @@
     return item.probe;
   }
   function moviePosition(movie) {
-    if (remoteMovie()) return Number(remotePlayer.currentTime) || 0;
     if (video.getAttribute('src') && video.readyState) return Number(video.currentTime) || 0;
     return Number(movie.startTime) || 0;
   }
@@ -676,140 +623,8 @@
       }] };
   }
 
-  const TV_SOURCE_LIMIT = 4;
-  const TV_PROBE_LIMIT = 10;
-  const TV_RETRY_WINDOW_MS = 65000;
-
-  function restoreLocalMovie(run, time) {
-    receivePayload({...run.original, localAudio:true, startTime:time, fullscreen:false}, true, false);
-  }
-
-  function tvHint(item, retry) {
-    const info = item.inspected;
-    if (info) {
-      const audio = bestAudio(info);
-      if (audio < 0) return 5;
-      const tier = tvTrackTier(info, audio);
-      if (retry && tier === 0 && /^avc/.test(info.video) && info.tracks[audio].codec === 'AAC') return -1;
-      return tier;
-    }
-    const label = item.name || '';
-    if (/\b(mkv|avi)\b|dts|truehd|flac/i.test(label)) return 3;
-    if (/ac.?3|\bddp?\b|atmos|av1|dolby|\bdv\b/i.test(label)) return 2;
-    if (/[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(label)) return 1;
-    if (retry && /[xh].?264|avc/i.test(label) && /aac|mp4/i.test(label)) return -1;
-    return 0;
-  }
-
-  function tvNotice(message) {
-    showStatus(message, true);
-    const notice = document.getElementById('castNotice');
-    if (!notice) return;
-    notice.textContent = message + ' · Dismiss';
-    notice.hidden = false;
-    notice.onclick = () => { notice.hidden = true; };
-  }
-
-  async function scanForTV(movie, onlyCurrent = false, run = null) {
-    const session = castContext?.getCurrentSession();
-    if (!session || preparingTVSource || castLoadInProgress) return;
-    localCheck++;
-    if (localAudioHelp) localAudioHelp.hidden = true;
-    const id = ++audioScan;
-    const valid = () => id === audioScan && currentPlayerPayload === movie &&
-      castContext?.getCurrentSession() === session;
-    preparingTVSource = true;
-    const notice = document.getElementById('castNotice');
-    if (notice) notice.hidden = true;
-    // All retries share one budget. Selection and direct-link requests both
-    // count against the same server limit. Never repeat a failed inspection.
-    run ??= { original:movie, started:Date.now(), attempts:0, probes:0, skipped:new Set(),
-      incompatible:new Set(), issue:'', lastError:'' };
-    const retry = run.attempts > 0;
-    const scanStart = Date.now();
-    const order = movie.movieSources.map((item,index) => ({
-      index, item, height:streamQualityRank(item), hint:tvHint(item,retry),
-      langRisk:isEnglishPref() && item.langRank === 0 ? 1 : 0
-    })).filter(row => onlyCurrent ? row.index === movie.activeMovieSourceIndex :
-      !triedOnTV.has(row.index) && !run.skipped.has(row.index) && !run.incompatible.has(row.index))
-      .sort((a,b) => a.langRisk-b.langRisk || a.hint-b.hint || b.height-a.height ||
-        tvScore(b.item)-tvScore(a.item));
-    let best = null;
-    try {
-      for (const {index,item,height:declared,hint,langRisk} of order) {
-        if (!valid() || manualSelection || run.attempts >= TV_SOURCE_LIMIT) break;
-        if (Date.now() - run.started >= TV_RETRY_WINDOW_MS) { run.issue = 'Cast timed out.'; break; }
-        // Stop probing lower-priority labels once a good match is in hand.
-        // Always consider cached metadata, even after hitting the probe limit.
-        if (best && Date.now() - scanStart >= 12000 && !item.inspected) continue;
-        if (!item.inspected && best?.match && !best.secondary) {
-          if (langRisk || hint > best.priority) continue;
-          if (hint === best.priority && declared < best.height) continue;
-          if (hint > 0 && hint === best.priority && declared === best.height) continue;
-        }
-        if (!item.inspected && !item.probe) {
-          if (run.issue || run.probes >= TV_PROBE_LIMIT) continue;
-          run.probes++;
-        }
-        showStatus('Checking TV audio · ' + (item.resolution || 'Video') + ' · Source ' + (index+1), false);
-        let info;
-        try { info = await sourceInfo(movie,index,8000); }
-        catch (e) {
-          run.skipped.add(index);
-          if (/HTTP 429/.test(e.message)) run.issue = 'Source limit reached. Wait a minute and retry.';
-          if (/HTTP 403/.test(e.message)) run.issue = 'Link expired. Reopen the movie.';
-          continue;
-        }
-        if (!valid() || manualSelection) break;
-        const audio = bestAudio(info);
-        if (audio < 0) { run.incompatible.add(index); continue; }
-        const t = info.tracks[audio];
-        const match = !preferredLanguage || matchesPreferredLanguage(t);
-        const secondary = isSecondaryEnglishTrack(t);
-        const priority = tvHint(item,retry);
-        const height = actualHeight(info) || declared;
-        const score = castAudioScore(info,audio);
-        // Language and main audio win, then receiver compatibility, then resolution.
-        const rank = (match ? 0 : 20) + (secondary ? 10 : 0) + priority;
-        if (!best || rank < best.rank || (rank === best.rank &&
-            (height > best.height || (height === best.height && score > best.score))))
-          best = {index, audio, height, score, match, secondary, priority, rank};
-        if (match && !secondary && priority === (retry ? -1 : 0) &&
-            height >= declared && /^avc/.test(info.video) && t.codec === 'AAC' && t.channels === 2) break;
-      }
-    } finally {
-      if (audioScan === id) preparingTVSource = false;
-    }
-    if (!valid()) {
-      if (movie === currentPlayerPayload && !castContext?.getCurrentSession() && !video.getAttribute('src'))
-        restoreLocalMovie(run, run.time ?? movie.startTime);
-      return;
-    }
-    if (useManualSelection()) return;
-    if (best) {
-      const next = trackPayload(movie,best.index,best.audio);
-      run.time ??= next.startTime;
-      next.startTime = run.time;
-      run.attempts++;
-      receivePayload(next,true,true,run);
-      return;
-    }
-    if (!video.getAttribute('src') && (retry || !remoteMovie()))
-      restoreLocalMovie(run, run.time ?? movie.startTime);
-    const reasons = [
-      run.attempts && ('TV failed to start ' + run.attempts + (run.attempts === 1 ? ' source' : ' sources') +
-        (run.lastError ? ' (' + run.lastError + ')' : '')),
-      run.incompatible.size && (run.incompatible.size + ' unsupported'),
-      run.skipped.size && (run.skipped.size + ' unreadable'),
-      run.probes >= TV_PROBE_LIMIT && 'Scan limit reached', run.issue
-    ].filter(Boolean);
-    const summary = reasons.join(' · ') || 'No more TV sources';
-    tvNotice(run.issue ? summary : summary + '. Try an H.264 MP4 with AAC.');
-    updateTVAudioAction();
-  }
-
   // A playing video can have no decodable audio. Don't interrupt a stream that
-  // is already decoding sound, a mute choice, a manual track choice, or Cast.
+  // is already decoding sound or override a mute or manual track choice.
   const localAudioHelp = document.getElementById('localAudioHelp');
   let localCheck = 0;
   function localAudioScore(info, index) {
@@ -848,7 +663,7 @@
   }
   function selectNativeEnglishAudioTrack() {
     const movie = currentPlayerPayload;
-    if (!movie?.isMovie || remoteMovie() || !isEnglishPref() || movie.audioIndex != null) return;
+    if (!movie?.isMovie || !isEnglishPref() || movie.audioIndex != null) return;
     const native = Array.from(video.audioTracks || []);
     if (native.length < 2) return;
     let best = null, bestScore = -1;
@@ -871,7 +686,6 @@
   async function ensureEnglishAudio(movie, initialIndex, allowAlternateSource = true) {
     const id = ++localCheck;
     const stillActive = () => id === localCheck && movie === currentPlayerPayload &&
-      !castContext?.getCurrentSession() && !preparingTVSource && !manualSelection &&
       !audioSheet?.open && !sourceSheetEl?.open;
     const currentIdx = movie.activeMovieSourceIndex;
     showStatus('Checking audio language…', false);
@@ -900,7 +714,7 @@
       if (targetTrack >= 0) {
         const next = trackPayload(movie, currentIdx, targetTrack);
         next.localAudio = true;
-        receivePayload(next, true, false);
+        receivePayload(next, true);
         cinema?.toast('Playing in English');
         return;
       }
@@ -932,7 +746,7 @@
         if (altEngTrack >= 0) {
           const next = trackPayload(movie, alt.index, altEngTrack);
           next.localAudio = true;
-          receivePayload(next, true, false);
+          receivePayload(next, true);
           cinema?.toast('Playing in English');
           return;
         }
@@ -942,12 +756,12 @@
   }
   function localValid(movie, id) {
     return id === localCheck && movie === currentPlayerPayload && !!video.getAttribute('src') &&
-      !remoteMovie() && !preparingTVSource && !automaticMovieRetry && !castLoadInProgress && !video.ended;
+      !video.ended;
   }
   function applyLocalAudio(movie, index, audio) {
     const next = trackPayload(movie,index,audio);
     next.localAudio = true;
-    receivePayload(next,true,false);
+    receivePayload(next, true);
     cinema?.toast('Switched to ' + trackTitle(movie.movieSources[index].inspected.tracks[audio],audio));
   }
   function showAudioHelp() {
@@ -1032,42 +846,34 @@
       b.onclick = () => { audioSheet.close(); if (!active) action(); };
       audioList.append(b);
     };
-    if (castLoadInProgress || preparingTVSource || automaticMovieRetry) {
-      audioSummary.textContent = 'TV playback is connecting. Reopen Audio when it starts.';
-      return;
-    }
     const index = movie.activeMovieSourceIndex;
     try {
       if (!signedMovie(movie)) throw Error('Direct source');
       const info = await sourceInfo(movie,index);
       if (movie !== currentPlayerPayload || !audioSheet.open) return;
       const active = movie.audioIndex ?? defaultAudio(info);
-      const tv = !!remoteMovie();
       audioSummary.textContent = info.container.toUpperCase() + ' · ' + info.tracks.length +
-        (info.tracks.length === 1 ? ' audio track' : ' audio tracks') +
-        (tv ? ' · Some tracks require TV support.' : '');
+        (info.tracks.length === 1 ? ' audio track' : ' audio tracks');
       if (!info.selectable && info.tracks.length > 1)
         audioSummary.textContent += ' This file cannot switch tracks through the relay.';
       info.tracks.forEach((track,i) => {
-        const tier = tvTrackTier(info,i);
-        row(trackTitle(track,i) + (tier === 0 ? ' · TV' : tier > 0 ? ' · Try on TV' : ''), active === i,
-          info.selectable && (!tv || tier >= 0), () => {
-            if (movie !== currentPlayerPayload) return;
-            preferredLanguage = track.language && track.language !== 'und' ? track.language : '';
-            const next = trackPayload(movie,index,i);
-            next.localAudio = !tv;
-            receivePayload(next, true, false);
-          });
+        row(trackTitle(track,i), active === i, info.selectable, () => {
+          if (movie !== currentPlayerPayload) return;
+          preferredLanguage = track.language && track.language !== 'und' ? track.language : '';
+          const next = trackPayload(movie,index,i);
+          next.localAudio = true;
+          receivePayload(next, true);
+        });
       });
     } catch {
       if (movie !== currentPlayerPayload || !audioSheet.open) return;
       const native = Array.from(video.audioTracks || []);
       audioSummary.textContent = native.length ? 'Device audio tracks' :
         'Tracks could not be read for this source. Try another source.';
-      native.forEach((t,i) => row(t.label || t.language || 'Track ' + (i+1), t.enabled, !remoteMovie(),
+      native.forEach((t,i) => row(t.label || t.language || 'Track ' + (i+1), t.enabled, true,
         () => native.forEach(x => { x.enabled = x === t; })));
     }
-    if (!remoteMovie() && localAudioHelp && signedMovie(movie)) {
+    if (localAudioHelp && signedMovie(movie)) {
       row('No sound? Find compatible audio',false,true,()=>findLocalAudio(movie));
     }
   }
@@ -1076,34 +882,45 @@
   audioSheet?.addEventListener('close',showPlayerControls);
   audioSheet?.addEventListener('click',event => { if (event.target === audioSheet) audioSheet.close(); });
 
-  let sentMovieSession = null;
-  let startingMovie = null;
-  function handOffMovie(force = false) {
-    const session = castContext?.getCurrentSession();
-    if (!session || !currentPlayerPayload?.isMovie || !streams.length || castLoadInProgress || automaticMovieRetry || preparingTVSource) return;
-    if (!force && sentMovieSession === session) return;
-    sentMovieSession = session;
-    triedOnTV.clear();
-    if (signedMovie(currentPlayerPayload)) void scanForTV(currentPlayerPayload);
-    else startBestTVSource(force);
-  }
-
-  function startBestTVSource(force = false) {
-    const movie = currentPlayerPayload;
-    const index = tvCandidate(movie, true);
-    const active = movie.movieSources?.[movie.activeMovieSourceIndex];
-    const score = tvScore(movie.movieSources?.[index]);
-    if (!force && window.parent !== window && score > 0 && score > tvScore(active)) {
-      triedOnTV.add(index);
-      preparingTVSource = true;
-      showStatus('Opening TV source · ' + movie.movieSources[index].resolution, false);
-      requestMovieSource(index, video.currentTime || movie.startTime);
+  // The shared player must know what it is playing before joining a TV.
+  const canCastSports = () => !!currentPlayerPayload &&
+    !currentPlayerPayload.isMovie && !currentPlayerPayload.isSeries;
+  let sportsCastStarted = false;
+  function configurePlayback() {
+    const enabled = canCastSports();
+    video.disableRemotePlayback = !enabled;
+    video.setAttribute('x-webkit-airplay', enabled ? 'allow' : 'deny');
+    video.setAttribute('airplay', enabled ? 'allow' : 'deny');
+    for (const id of ['castLauncher', 'castButtonOverlay']) {
+      const element = document.getElementById(id);
+      if (element) element.hidden = !enabled;
+    }
+    if (!enabled) {
+      remotePlayPause.hidden = castStop.hidden = true;
       return;
     }
-    void castSelectedSource();
+    if (sportsCastStarted) {
+      updateCastControls();
+      return;
+    }
+    sportsCastStarted = true;
+    if (window.cast?.framework) {
+      initializeCast();
+      return;
+    }
+    // Older cached player pages may already include the sender script.
+    if (document.querySelector('script[src*="cast_sender.js"]')) {
+      window.addEventListener('scores-cast-api', initializeCast);
+      return;
+    }
+    window.__onGCastApiAvailable = available => { if (available) initializeCast(); };
+    const sdk = document.createElement('script');
+    sdk.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    document.head.append(sdk);
   }
 
   function updateCastControls() {
+    if (!canCastSports()) return;
     const connected = !!(castContext && castContext.getCurrentSession());
     remotePlayPause.hidden = !connected; castStop.hidden = !connected;
     if (castButton) {
@@ -1111,12 +928,12 @@
       castButton.setAttribute('aria-label', connected ? 'Casting to TV' : 'Cast to Chromecast');
       castButton.setAttribute('aria-pressed', connected ? 'true' : 'false');
     }
-    updateTVAudioAction();
     updateVolumeControls();
     updatePlayerControls();
     if (connected && remotePlayer) remotePlayPause.textContent = remotePlayer.isPaused ? 'Play on TV' : 'Pause TV';
   }
   async function openCastPicker() {
+    if (!canCastSports()) return;
     // Use the exact Google Cast Web Sender session flow used by the working
     // launcher in the player header. Keep requestSession in the original tap
     // call stack; Android browsers require a live user gesture.
@@ -1124,12 +941,7 @@
 
     if (window.cast && window.cast.framework && castContext) {
       try {
-        if (currentPlayerPayload?.isMovie && castContext.getCurrentSession()) {
-          handOffMovie(true);
-          return;
-        }
         await castContext.requestSession();
-        handOffMovie();
         return;
       } catch (error) {
         // User cancellation should not trigger a second picker.
@@ -1170,7 +982,7 @@
   if (castButtonOverlay) castButtonOverlay.addEventListener('click', openCastPicker);
 
   function initializeCast() {
-    if (!window.cast || !window.cast.framework || castContext) return;
+    if (!canCastSports() || !window.cast || !window.cast.framework || castContext) return;
     try {
       castContext = cast.framework.CastContext.getInstance();
       castContext.setOptions({
@@ -1180,168 +992,16 @@
       remotePlayer = new cast.framework.RemotePlayer();
       remoteController = new cast.framework.RemotePlayerController(remotePlayer);
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, updateCastControls);
-      remoteController.addEventListener(cast.framework.RemotePlayerEventType.PLAYER_STATE_CHANGED, () => {
-        if (!remotePlayer) return;
-        const pState = remotePlayer.playerState;
-        if (!currentPlayerPayload?.isMovie || castLoadInProgress || preparingTVSource) return;
-        const mediaSession = castContext.getCurrentSession()?.getMediaSession?.();
-        if (pState === 'IDLE' && mediaSession?.idleReason === 'ERROR') {
-          // Some receivers start the clock, then fail while decoding the
-          // first segment. Never retry on stop, end, or another sender's load.
-          const start = startingMovie;
-          if (start && start.movie === currentPlayerPayload && start.session === castContext.getCurrentSession() &&
-              matchesCastMedia(mediaSession, start.media) && Date.now() - start.at < 15000 && !manualSelection) {
-            startingMovie = null;
-            start.run.lastError = 'media error';
-            start.run.time = Number(mediaSession.currentTime) || start.run.time;
-            void scanForTV(start.movie, false, start.run);
-          } else {
-            showStatus('TV playback stopped with a media error. Try an H.264 MP4 with AAC.', hasAlternateSources());
-          }
-        }
-      });
       castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
       castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
         updateCastControls();
         const state = event && event.sessionState;
-        if (state === cast.framework.SessionState.SESSION_ENDED) {
-          sentMovieSession = null;
-          startingMovie = null;
-        }
         if (state === cast.framework.SessionState.SESSION_STARTED || state === cast.framework.SessionState.SESSION_RESUMED) {
-          if (currentPlayerPayload?.isMovie) handOffMovie();
-          else if (streams.length) castSelectedSource();
+          if (canCastSports() && streams.length) castSelectedSource();
         }
       });
       updateCastControls();
-      handOffMovie();
     } catch (error) { console.warn('Google Cast could not initialize:', error); }
-  }
-  function matchesCastMedia(media, requested) {
-    const id = media?.media?.contentId;
-    const url = requested.contentUrl || requested.contentId;
-    return !!url && (id === requested.contentId || id === url || media?.media?.contentUrl === url);
-  }
-
-  // Only show the category or a known code. SDK messages can include a signed URL.
-  function tvFailure(error) {
-    const detail = String(error?.code || error?.message || error || '');
-    if (/clock stalled/i.test(detail)) return 'playback stalled';
-    if (/did not start|timeout/i.test(detail)) return 'timeout';
-    if (/media error/i.test(detail)) return 'media error';
-    if (/^(load_media_failed|session_error|channel_error|[0-9]{3,6})$/i.test(detail)) return detail;
-    return 'load failed';
-  }
-
-  // A successful LOAD response can precede a decoder error or endless buffering.
-  // Only accept playback from this URL, never the previous Cast media session.
-  async function loadMovieOnTV(session, request) {
-    let poll;
-    try {
-      await new Promise((resolve, reject) => {
-        const started = Date.now();
-        const previous = session.getMediaSession?.();
-        let requestedPlay = false;
-        let firstPosition = null;
-        let nextStatusAt = 0;
-        let lastState = 'no media received';
-        const check = () => {
-          if (manualSelection) return reject(Error('Changing source'));
-          if (castContext.getCurrentSession() !== session) return reject(Error('TV disconnected'));
-          const media = session.getMediaSession?.();
-          if (matchesCastMedia(media,request.media)) {
-            lastState = media.playerState || 'loading';
-            // Check receiver-reported progress, not a sender-side time estimate.
-            if (lastState === 'PLAYING') {
-              const position = media.currentTime;
-              if (Number.isFinite(position)) {
-                if (firstPosition === null || position < firstPosition) firstPosition = position;
-                if (position >= firstPosition + 0.5) return resolve();
-              }
-              lastState = 'clock stalled';
-              if (Date.now() >= nextStatusAt && media.getStatus) {
-                nextStatusAt = Date.now() + 1500;
-                try { media.getStatus(null, () => {}, () => {}); } catch {}
-              }
-            }
-            if (lastState === 'PAUSED' && !requestedPlay && media.play) {
-              requestedPlay = true;
-              media.play(null, () => {}, () => reject(Error('TV declined Play')));
-            }
-            if (media.playerState === 'IDLE' && media.idleReason === 'ERROR' && media !== previous)
-              return reject(Error('TV reported a media error'));
-          }
-          if (Date.now() - started >= 16000) reject(Error('TV did not start playback (' + lastState + ')'));
-        };
-        poll = setInterval(check, 250);
-        session.loadMedia(request).then(result => {
-          if (typeof result === 'string' && result) reject(Error(result));
-          else check();
-        }, reject);
-      });
-    } finally {
-      clearInterval(poll);
-    }
-  }
-
-  // Only rank plausible Cast sources. The receiver confirms actual playback.
-  // Resolution wins first. Format points below 1000 can only break ties.
-  function tvScore(source) {
-    if (!source) return -1;
-    if (source.inspected) {
-      const best = bestAudio(source.inspected);
-      return best < 0 ? -1 : actualHeight(source.inspected) * 1000 + castAudioScore(source.inspected, best);
-    }
-    const label = source.name + ' ' + source.resolution;
-    if (/\b(?:av1|avi|xvid|divx|dts(?:[- .]?hd)?|truehd|wmv|flv)\b/i.test(label)) return -1;
-    const mp4 = /\b(?:mp4|m4v)\b/i.test(label);
-    const webm = /\bwebm\b/i.test(label);
-    const mkv = /\bmkv\b/i.test(label);
-    const avc = /[xh].?264|\bavc\b/i.test(label);
-    const vp = /\bvp[89]\b/i.test(label);
-    const hevc = /[xh].?265|\bhevc\b/i.test(label);
-    const aac = /\baac\b/i.test(label);
-    const opusOrVorbis = /\b(?:opus|vorbis|mp3)\b/i.test(label);
-    const flac = /\bflac\b/i.test(label);
-    const eac3 = /\b(?:e[ .-]?ac[ .-]?3|ddp|dd\+|eac3)\b/i.test(label);
-    const ac3 = /\b(?:ac[ .-]?3|ac3|dd(?=[ .-]?[257][.]\d))\b/i.test(label);
-    const stereo = /\b(?:stereo|2ch|2\.0)\b(?!\s*[GM]B)/i.test(label);
-    const surround = /[57]\.1(?!\d|\s*[GM]B)|\b[68]ch\b/i.test(label);
-    const hdrPenalty = /\b(?:dolby[ .-]?vision|dovi|dv)\b/i.test(label) ? -12
-      : /\b(?:hdr10\+?|hdr)\b/i.test(label) ? -6 : 0;
-    const format = Math.max(1,
-      (mp4 ? 20 : webm ? 18 : mkv ? 6 : 10) +
-      (avc ? 12 : vp ? 8 : hevc ? 4 : 6) +
-      (aac ? 14 : opusOrVorbis ? 9 : flac ? 7 : eac3 ? 5 : ac3 ? 3 : 6) +
-      (stereo ? 14 : surround ? 1 : 8) +
-      hdrPenalty
-    );
-    return streamQualityRank(source) * 1000 + format;
-  }
-
-  const triedOnTV = new Set();
-  function tvCandidate(movie, skipTried = false, audioRetry = false) {
-    let best;
-    let score = 0;
-    for (const [index, source] of (movie.movieSources || []).entries()) {
-      if (index === movie.activeMovieSourceIndex || (skipTried && triedOnTV.has(index))) continue;
-      if (audioRetry && /[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(source.name)) continue;
-      const rank = tvScore(source);
-      if (rank > score) { best = index; score = rank; }
-    }
-    return best;
-  }
-
-  let preparingTVSource = false;
-  let manualSelection = null;
-  function useManualSelection() {
-    if (!manualSelection) return false;
-    const { index, time } = manualSelection;
-    manualSelection = null;
-    preparingTVSource = false;
-    automaticMovieRetry = false;
-    requestMovieSource(index, time);
-    return true;
   }
   function requestMovieSource(index, time) {
     window.parent.postMessage({
@@ -1349,28 +1009,13 @@
     }, location.origin);
   }
 
-  function remoteMovie() {
-    return currentPlayerPayload?.isMovie && castContext?.getCurrentSession() &&
-      remotePlayer?.isMediaLoaded && !video.getAttribute('src') && remoteController;
-  }
-
-  function updateTVAudioAction() {
-    const button = document.getElementById('tvAudioHelp');
-    if (!button) return;
-    button.hidden = !remoteMovie() || castLoadInProgress || automaticMovieRetry || preparingTVSource;
-    if (button.hidden) return;
-    if (remotePlayer.isMuted) button.textContent = 'Unmute TV';
-    else if (remotePlayer.volumeLevel === 0) button.textContent = 'TV volume is zero';
-    else button.textContent = 'No sound? Try another source';
-    status.classList.add('has-action');
-  }
-
-  async function castSelectedSource(allowAlternate = true, tvRun = null) {
+  async function castSelectedSource() {
+    if (!canCastSports()) return;
     if (!castContext || !castContext.getCurrentSession()) {
       showStatus('Choose a Chromecast or Google TV device using the Cast icon.');
       return;
     }
-    if (castLoadInProgress || automaticMovieRetry) return;
+    if (castLoadInProgress) return;
 
     // The player already sorts streams by resolution and honors manual picks.
     const selectedIndex = Number(sourceSelect.value || 0);
@@ -1409,16 +1054,10 @@
         ? video.currentTime
         : Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0)
       : 0;
-    const notice = document.getElementById('castNotice');
-    if (notice) notice.hidden = true;
     castLoadInProgress = true;
     let phonePlaybackStopped = false;
     const session = castContext.getCurrentSession();
-    const movie = currentPlayerPayload?.isMovie ? currentPlayerPayload : null;
-    if (movie) {
-      triedOnTV.add(movie.activeMovieSourceIndex);
-      movie.startTime = savedResumeTime;
-    }
+    const payload = currentPlayerPayload;
     try {
       // The player begins local playback as soon as the stream window opens.
       // Some providers allow only one active device/session, so release the
@@ -1426,11 +1065,10 @@
       showStatus('Switching playback from this phone to Chromecast…');
       stopPlayback();
       phonePlaybackStopped = true;
-      if (!movie) await new Promise(resolve => window.setTimeout(resolve, 1200));
+      await new Promise(resolve => window.setTimeout(resolve, 1200));
 
+      if (payload !== currentPlayerPayload) return;
       let mediaUrl = resolvedSourceUrl;
-      if (movie && /\.mkv(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/x-matroska';
-      else if (movie && /\.webm(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/webm';
       if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
         const response = await fetch('/api/cast/session', {
@@ -1470,6 +1108,7 @@
         }
       }
 
+      if (payload !== currentPlayerPayload) return;
       const mediaInfo = new chrome.cast.media.MediaInfo(mediaUrl, contentType);
       const sourceStreamType = String(source.streamType || '').toUpperCase();
       const isVod = source.isLive === false || source.live === false || sourceStreamType === 'BUFFERED';
@@ -1478,149 +1117,36 @@
         : chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
       metadata.title = currentPlayerPayload?.title || title.textContent || 'Glass Streams';
-      metadata.subtitle = source.name || (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Movie' : 'Sports stream');
+      metadata.subtitle = source.name || 'Sports stream';
       mediaInfo.metadata = metadata;
 
-      let castResult;
-      if (movie) {
-        const sendMovie = async url => {
-          if (castContext.getCurrentSession() !== session) throw Error('TV disconnected');
-          const id = url.length > 950 ? 'movie-' + crypto.randomUUID() : url;
-          const info = new chrome.cast.media.MediaInfo(id, contentType);
-          if (id !== url) info.contentUrl = url;
-          info.streamType = chrome.cast.media.StreamType.BUFFERED;
-          info.metadata = metadata;
-          const request = new chrome.cast.media.LoadRequest(info);
-          request.autoplay = true;
-          if (savedResumeTime > 0) request.currentTime = savedResumeTime;
-          await loadMovieOnTV(session, request);
-          if (tvRun && movie === currentPlayerPayload)
-            startingMovie = {movie, session, media:info, run:tvRun, at:Date.now()};
-        };
-        const attempt = tvRun ? ' · Attempt ' + tvRun.attempts + '/' + TV_SOURCE_LIMIT : '';
-        showStatus('Starting on TV · ' + (source.resolution || 'Movie') + attempt, false);
-        try {
-          await sendMovie(mediaUrl);
-        } catch (error) {
-          if (manualSelection || movie !== currentPlayerPayload || session !== castContext.getCurrentSession()) throw error;
-          // A direct URL bypasses track selection. Only retry the original
-          // file when its first and default tracks both match the selection.
-          const play = new URL(resolvedSourceUrl);
-          if (play.origin !== location.origin || !relayPath.test(play.pathname)) throw error;
-          const item = movie.movieSources?.[movie.activeMovieSourceIndex];
-          if (play.search && (!item?.inspected || movie.audioIndex !== 0 ||
-              defaultAudio(item.inspected) !== 0 || !item.inspected.tracks[0]?.enabled ||
-              play.search !== '?audio=0')) throw error;
-          const path = play.search ? item.originalPath : play.pathname;
-          if (!relayPath.test(path) || tvRun?.issue || (tvRun && Date.now() - tvRun.started >= TV_RETRY_WINDOW_MS - 10000)) throw error;
-          const direct = await fetch('/api/movies/cast-url', {
-            method: 'POST', credentials: 'same-origin', cache: 'no-store',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ playUrl: path }), signal: AbortSignal.timeout(8000)
-          }).then(r => {
-            if (r.status === 429 && tvRun) tvRun.issue = 'Source limit reached. Wait a minute and retry.';
-            return r.ok ? r.json() : null;
-          }).catch(() => null);
-          if (manualSelection || movie !== currentPlayerPayload || !direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
-          if (!item?.inspected && direct.contentType?.startsWith('video/')) contentType = direct.contentType;
-          showStatus('TV could not start the first link. Trying the direct link…', false);
-          mediaUrl = direct.url;
-          await sendMovie(mediaUrl);
-        }
-        if (movie !== currentPlayerPayload) return;
-        const quality = movie.movieSources?.[movie.activeMovieSourceIndex]?.resolution || source.resolution;
-        const track = movie.movieSources?.[movie.activeMovieSourceIndex]?.inspected?.tracks[movie.audioIndex];
-        const details = [quality !== 'Video' ? quality : '', track && trackTitle(track, movie.audioIndex)];
-        showStatus(['Playing on TV', ...details].filter(Boolean).join(' · '), hasAlternateSources());
-      } else {
-        const request = new chrome.cast.media.LoadRequest(mediaInfo);
-        request.autoplay = true;
-        if (savedResumeTime > 0) request.currentTime = savedResumeTime;
-        castResult = await session.loadMedia(request);
-        if (typeof castResult === 'string' && castResult) throw Error(castResult);
-        stopPlayback();
-        showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', hasAlternateSources());
-      }
+      const request = new chrome.cast.media.LoadRequest(mediaInfo);
+      request.autoplay = true;
+      if (savedResumeTime > 0) request.currentTime = savedResumeTime;
+      const castResult = await session.loadMedia(request);
+      if (payload !== currentPlayerPayload) return;
+      if (typeof castResult === 'string' && castResult) throw Error(castResult);
+      stopPlayback();
+      showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', hasAlternateSources());
       updateCastControls();
       console.info('Scores and Streams Cast load accepted:', {
         mediaSessionId: castResult && castResult.mediaSessionId,
         playerState: castResult && castResult.playerState,
         contentType,
-        mediaUrlIsDirect: !mediaUrl.includes('/api/movies/play/') && !mediaUrl.includes('/api/cast/relay/')
+        mediaUrlIsDirect: !mediaUrl.includes('/api/cast/relay/')
       });
     } catch (error) {
-      if (movie && phonePlaybackStopped) {
-        movie.startTime = savedResumeTime;
-        if (useManualSelection()) return;
-        if (movie !== currentPlayerPayload) return;
-        if (tvRun && allowAlternate && session === castContext.getCurrentSession()) {
-          tvRun.lastError = tvFailure(error);
-          tvRun.time = savedResumeTime;
-          queueMicrotask(() => {
-            if (movie !== currentPlayerPayload) return;
-            if (castContext?.getCurrentSession() === session) void scanForTV(movie,false,tvRun);
-            else if (!castContext?.getCurrentSession())
-              restoreLocalMovie(tvRun, savedResumeTime);
-          });
-          return;
-        }
-        const index = allowAlternate && session === castContext.getCurrentSession()
-          ? tvCandidate(movie, true) : undefined;
-        if (index !== undefined && window.parent !== window) {
-          automaticMovieRetry = true;
-          showStatus('Trying a more compatible movie source on TV…', false);
-          window.parent.postMessage({
-            type: 'glass-scores-movie-select-source', index, startTime: savedResumeTime
-          }, location.origin);
-          return;
-        }
-      }
-      console.error('Cast media load failed:', movie ? tvFailure(error) : error);
-      const detail = movie ? tvFailure(error) : String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
-      const hint = currentPlayerPayload && currentPlayerPayload.isMovie && hasAlternateSources()
-        ? ' Try another source (MP4 H.264 stereo AAC is most compatible).'
-        : '';
-      const message = 'Chromecast could not load this stream: ' + detail + '.' + hint;
-      if (phonePlaybackStopped) {
-        // Restore the phone player if TV handoff fails.
-        if (tvRun) restoreLocalMovie(tvRun, savedResumeTime);
-        else playSource(selectedIndex);
-        if (movie) {
-          tvNotice('TV playback failed · ' + contentType.replace('video/', '') + ' · ' + detail);
-        }
-        showStatus(message + ' Restarting local playback…', hasAlternateSources());
-      } else {
-        showStatus(message, hasAlternateSources());
-      }
+      if (payload !== currentPlayerPayload) return;
+      const detail = String(error?.description || error?.message || error?.code || error || 'Unknown Cast error');
+      if (phonePlaybackStopped) playSource(selectedIndex);
+      showStatus('Chromecast could not load this stream: ' + detail +
+        (phonePlaybackStopped ? '. Restarting local playback…' : '.'), hasAlternateSources());
     } finally {
       castLoadInProgress = false;
-      updateTVAudioAction();
     }
   }
-  document.getElementById('tvAudioHelp')?.addEventListener('click', () => {
-    if (!remoteMovie()) return;
-    if (remotePlayer.isMuted) return remoteController.muteOrUnmute();
-    if (remotePlayer.volumeLevel === 0) {
-      showStatus('Turn up the TV using its remote or the volume slider.', true);
-      return;
-    }
-    if (signedMovie(currentPlayerPayload)) {
-      const movie = currentPlayerPayload;
-      const tracks = movie.movieSources[movie.activeMovieSourceIndex]?.inspected;
-      if (tracks?.tracks.some((t,i) => i !== movie.audioIndex && castAudioScore(tracks,i) >= 0))
-        return openAudioSheet();
-      return void scanForTV(movie);
-    }
-    // For a manual audio retry, prefer alternatives without surround sound.
-    const index = tvCandidate(currentPlayerPayload, true, true) ?? tvCandidate(currentPlayerPayload, true);
-    if (index === undefined) return openSourceSheet();
-    preparingTVSource = true;
-    showStatus('Trying another source for TV audio…', false);
-    updateTVAudioAction();
-    requestMovieSource(index, remotePlayer.currentTime);
-  });
-  remotePlayPause.addEventListener('click', () => { if (remoteController) remoteController.playOrPause(); });
-  castStop.addEventListener('click', () => { if (castContext) castContext.endCurrentSession(true); updateCastControls(); });
+  remotePlayPause.addEventListener('click', () => { if (canCastSports() && remoteController) remoteController.playOrPause(); });
+  castStop.addEventListener('click', () => { if (canCastSports() && castContext) castContext.endCurrentSession(true); updateCastControls(); });
 
 
   /* GLASS_SCORES_HIGHEST_QUALITY_AUTOPLAY_V3 */
@@ -1743,7 +1269,7 @@
     // HLS child resource, so Safari and the TV do not need provider headers.
     if (
       isHls &&
-      airPlaySupported &&
+      canCastSports() && airPlaySupported &&
       source.castSourceId &&
       video.canPlayType('application/vnd.apple.mpegurl')
     ) {
@@ -2020,16 +1546,12 @@
   if (nextEpCancelBtn) nextEpCancelBtn.addEventListener('click', (e) => { e.stopPropagation(); hideNextEpisodeCard(true); });
   if (nextEpHeaderBtn) nextEpHeaderBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerNextEpisode(); });
 
-  function receivePayload(payload, switchingSource = false, allowAlternate = true, tvRun = null) {
+  function receivePayload(payload, switchingSource = false) {
     if (!payload || !Array.isArray(payload.streams)) {
       showStatus('The player did not receive a valid stream list.');
       return;
     }
 
-    audioScan++;
-    startingMovie = null;
-    if (!switchingSource) sentMovieSession = null;
-    preparingTVSource = false;
     localCheck++;
     if (localAudioHelp) localAudioHelp.hidden = true;
     if (audioSheet?.open) audioSheet.close();
@@ -2042,6 +1564,7 @@
 
     const isMovie = payload.isMovie === true;
     const isSeries = payload.isSeries === true;
+    configurePlayback();
     if (panel && isSeries) title.textContent = title.textContent.replace(/ · S\d+ E\d+$/, '');
     const backBtn = document.getElementById('returnToScores');
     if (backBtn) backBtn.setAttribute('aria-label', isMovie ? 'Back to Movies & Shows' : 'Back to Sports');
@@ -2111,21 +1634,16 @@
       if (sourceSheetList) {
         sourceSheetList.replaceChildren();
         if (movieSources.length) {
-          const ranked = movieSources.map((src, idx) => ({ src, idx, score: tvScore(src) }));
-          if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
-          ranked.forEach(({ src, idx }) => {
-            const audio = src.inspected ? bestAudio(src.inspected) : -1;
-            const recommended = audio >= 0 && tvTrackTier(src.inspected,audio) === 0;
+          movieSources.forEach((src, idx) => {
             const measured = src.inspected?.tracks.map(t => t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ');
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'source-row' + (idx === activeMovieIdx ? ' is-active' : '');
-            if (recommended) row.classList.add('tv-choice');
             const qual = document.createElement('strong');
             qual.textContent = src.resolution || 'HD';
             const nameEl = document.createElement('small');
             nameEl.textContent = measured
-              ? (recommended ? 'TV audio · ' : audio >= 0 ? 'Try on TV · ' : 'Unsupported on Cast · ') + src.inspected.video + ' · ' + measured
+              ? src.inspected.video + ' · ' + measured
               : (src.name || `Source ${idx + 1}`);
             const action = document.createElement('span');
             action.className = 'source-action';
@@ -2135,11 +1653,7 @@
               if (sourceSheet?.open) sourceSheet.close();
               if (idx === activeMovieIdx) return;
               showStatus('Switching movie source…', false);
-              const time = remoteMovie() ? remotePlayer.currentTime :
-                (video.getAttribute('src') ? video.currentTime : currentPlayerPayload.startTime);
-              if (castLoadInProgress || automaticMovieRetry || preparingTVSource) {
-                manualSelection = { index: idx, time };
-              } else requestMovieSource(idx, time);
+              requestMovieSource(idx, video.getAttribute('src') ? video.currentTime : currentPlayerPayload.startTime);
             });
             sourceSheetList.append(row);
           });
@@ -2189,25 +1703,17 @@
     if (payload.fullscreen) {
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
     }
-    if (isMovie && castContext?.getCurrentSession() && !payload.localAudio) {
-      if (switchingSource && signedMovie(payload) && payload.audioIndex == null)
-        void scanForTV(payload,true);
-      else if (switchingSource) void castSelectedSource(allowAlternate,tvRun);
-      else handOffMovie();
-    } else if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
+    if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
       void ensureEnglishAudio(payload, initial, !switchingSource);
     } else playSource(initial);
   }
-
-
-
 
   sourceSelect.addEventListener('change', () => {
     const index = Number(sourceSelect.value);
     if (!Number.isInteger(index)) return;
     if (typeof window.__nuvioSyncSourceUi === 'function') window.__nuvioSyncSourceUi(index);
     attemptedSourceIndexes.clear();
-    if (castContext && castContext.getCurrentSession()) castSelectedSource(); else playSource(index);
+    if (canCastSports() && castContext?.getCurrentSession()) castSelectedSource(); else playSource(index);
   });
 
   const sourcePickerBtnEl = document.getElementById('sourcePickerBtn');
@@ -2246,16 +1752,14 @@
   }
 
   function updateVolumeControls() {
-    const tv = remoteMovie();
-    const muted = tv ? remotePlayer.isMuted : video.muted;
-    const volume = tv ? remotePlayer.volumeLevel : video.volume;
+    const { muted, volume } = video;
     if (volumeControl) {
       volumeControl.value = muted ? '0' : String(volume);
-      volumeControl.setAttribute('aria-label', tv ? 'TV volume' : 'Volume');
+      volumeControl.setAttribute('aria-label', 'Volume');
     }
     if (muteButton) {
       muteButton.dataset.state = muted || !volume ? 'muted' : (volume < 0.5 ? 'low' : 'high');
-      const title = (muted || (!tv && !volume) ? 'Unmute' : 'Mute') + (tv ? ' TV' : '');
+      const title = muted || !volume ? 'Unmute' : 'Mute';
       muteButton.setAttribute('aria-label', title);
       muteButton.title = title;
     }
@@ -2263,23 +1767,11 @@
 
   if (volumeControl) volumeControl.addEventListener('input', () => {
     const nextVolume = Math.max(0, Math.min(1, Number(volumeControl.value)));
-    if (remoteMovie()) {
-      if (remotePlayer.canControlVolume === false) {
-        showStatus('Use your TV remote to change the volume.', true);
-        updateVolumeControls();
-        return;
-      }
-      remotePlayer.volumeLevel = nextVolume;
-      remoteController.setVolumeLevel();
-      if (remotePlayer.isMuted && nextVolume > 0) remoteController.muteOrUnmute();
-    } else {
-      video.volume = nextVolume;
-      video.muted = nextVolume === 0;
-    }
+    video.volume = nextVolume;
+    video.muted = nextVolume === 0;
     updateVolumeControls();
   });
   if (muteButton) muteButton.addEventListener('click', () => {
-    if (remoteMovie()) return remoteController.muteOrUnmute();
     video.muted = video.volume > 0 && !video.muted;
     if (!video.muted && video.volume === 0) video.volume = 0.5;
     updateVolumeControls();
@@ -2288,18 +1780,6 @@
   updateVolumeControls();
 
   function updatePlayerControls() {
-    if (remoteMovie()) {
-      playPauseButton.dataset.state = remotePlayer.isPaused ? 'paused' : 'playing';
-      playPauseButton.setAttribute('aria-label', remotePlayer.isPaused ? 'Play on TV' : 'Pause TV');
-      document.getElementById('videoDurationWrap')?.classList.remove('is-live');
-      if (durationLabel) durationLabel.textContent = formatPlayerTime(remotePlayer.duration);
-      if (currentTimeLabel) currentTimeLabel.textContent = formatPlayerTime(remotePlayer.currentTime);
-      if (seekControl && !seekingFromControl) {
-        seekControl.disabled = !remotePlayer.canSeek || !remotePlayer.duration;
-        if (remotePlayer.duration) seekControl.value = String(Math.round(remotePlayer.currentTime / remotePlayer.duration * 1000));
-      }
-      return;
-    }
     if (playPauseButton) {
       playPauseButton.dataset.state = video.paused ? 'paused' : 'playing';
       playPauseButton.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
@@ -2413,7 +1893,6 @@
   }
 
   if (playPauseButton) playPauseButton.addEventListener('click', () => {
-    if (remoteMovie()) return remoteController.playOrPause();
     if (video.paused) video.play().catch(() => showStatus('Tap Play to start this stream.'));
     else video.pause();
     updatePlayerControls();
@@ -2422,10 +1901,7 @@
     seekControl.addEventListener('input', () => { seekingFromControl = true; });
     seekControl.addEventListener('change', () => {
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-      if (remoteMovie() && remotePlayer.canSeek && remotePlayer.duration) {
-        remotePlayer.currentTime = remotePlayer.duration * Number(seekControl.value) / 1000;
-        remoteController.seek();
-      } else if (duration) video.currentTime = duration * Number(seekControl.value) / 1000;
+      if (duration) video.currentTime = duration * Number(seekControl.value) / 1000;
       seekingFromControl = false;
       updatePlayerControls();
     });
@@ -2572,34 +2048,12 @@
     }
   });
 
-  initializeAirPlay();
-  window.addEventListener('scores-cast-api', initializeCast);
-  if (window.__scoresCastAvailable && window.cast && window.cast.framework) initializeCast();
   window.streamPlayer.onFullscreenChange(setFullscreen);
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent || !currentPlayerPayload?.isMovie) return;
-    if ((event.data?.type === 'glass-switch-ready' || event.data?.type === 'glass-switch-failed') && useManualSelection()) return;
     if (event.data?.type === 'glass-switch-ready' && event.data.payload?.isMovie) {
-      const allowAlternate = !automaticMovieRetry;
-      preparingTVSource = false;
-      automaticMovieRetry = false;
-      receivePayload(event.data.payload, true, allowAlternate);
+      receivePayload(event.data.payload, true);
     } else if (event.data?.type === 'glass-switch-failed') {
-      if (preparingTVSource) {
-        preparingTVSource = false;
-        if (remoteMovie()) {
-          showStatus('That source was unavailable. Select another one.', true);
-          updateTVAudioAction();
-        } else if (castContext?.getCurrentSession()) {
-          if (triedOnTV.size < 3) startBestTVSource();
-          else void castSelectedSource(false);
-        } else if (!video.getAttribute('src')) playSource(0);
-        return;
-      }
-      if (automaticMovieRetry) {
-        automaticMovieRetry = false;
-        playSource(0);
-      }
       showStatus('Could not open that source. Try another one.', true);
     }
   });
@@ -2609,24 +2063,22 @@
         format:formatPlayerTime, sources:openSourceSheet, audio:openAudioSheet,
         reveal:showPlayerControls, hold:keepPlayerControlsVisible,
         state() {
-          const tv = !!remoteMovie(), movie = currentPlayerPayload;
-          const duration = tv ? remotePlayer.duration : video.duration;
+          const movie = currentPlayerPayload;
+          const duration = video.duration;
           const source = movie?.movieSources?.[movie.activeMovieSourceIndex] || streams[Number(sourceSelect.value || 0)];
           return {
-            time:Number(tv ? remotePlayer.currentTime : video.currentTime) || 0, duration, tv,
-            canSeek:Number.isFinite(duration) && duration > 0 && (!tv || remotePlayer.canSeek),
+            time:Number(video.currentTime) || 0, duration, tv:false,
+            canSeek:Number.isFinite(duration) && duration > 0,
             movie:!!movie?.isMovie, title:movie?.title || title.textContent,
             quality:source?.resolution || 'Auto'
           };
         },
         seek(seconds) {
-          if (remoteMovie()) { remotePlayer.currentTime = seconds; remoteController.seek(); }
-          else video.currentTime = seconds;
+          video.currentTime = seconds;
           updatePlayerControls();
         },
         pause() {
-          if (!remoteMovie()) video.pause();
-          else if (!remotePlayer.isPaused) remoteController.playOrPause();
+          video.pause();
         }
       });
     } catch (error) { console.warn('Player settings unavailable',error); }
