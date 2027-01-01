@@ -1,0 +1,39 @@
+/* Keep the existing sports setup above the cinema homepage. */
+body:has(#settingsDrawer:not([hidden])) #sportsCinema {display:none!important}
+.gs-tools {display:flex;align-items:center;justify-self:end;gap:8px}
+header .gs-tools #gsOpen, #sportsCinema header #gsOpen {
+  display:flex;align-items:center;gap:7px;background:#11151fd9;color:#fff;
+  border:1px solid #ffffff38;border-radius:24px;font:600 14px system-ui;
+  padding:0 15px;height:40px;cursor:pointer
+}
+header .gs-tools #gsOpen:hover, #sportsCinema header #gsOpen:hover {background:#384254}
+#gsPanel {
+  box-sizing:border-box;color-scheme:dark;color:#f8faff;text-align:left;
+  background:radial-gradient(ellipse at 100% 0%,#233455,transparent 65%),#10141e;
+  margin:auto;width:min(460px,92vw);max-height:90dvh;overflow:auto;
+  border:1px solid #ffffff25;border-radius:26px;box-shadow:0 32px 90px #0009;
+  padding:clamp(20px,4vw,34px);font:500 15px/1.45 system-ui
+}
+#gsPanel::backdrop {background:#050810cf;backdrop-filter:blur(18px)}
+#gsPanel small {color:#a7c5ff;font-size:11px;letter-spacing:.18em;font-weight:800}
+#gsPanel h2 {margin:8px 0 22px;font:750 clamp(24px,5vw,30px)/1.12 system-ui;letter-spacing:-.04em}
+#gsPanel button,#gsPanel select {
+  color:inherit;background:#ffffff0a;border:1px solid #ffffff24;
+  border-radius:14px;padding:12px 14px;cursor:pointer;font:inherit
+}
+#gsPanel option {background:#171e2e}
+#gsPanel button {display:block;text-align:left;width:100%;margin-top:10px}
+#gsPanel button strong {display:block;font-size:19px}
+#gsPanel button span {color:#bbc5d7;font-size:14px}
+#gsPanel button:hover,#gsPanel button:focus-visible {background:#304366;border-color:#89b8ff}
+#gsPanel label {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 0;border-top:1px solid #ffffff18}
+#gsPanel input {width:20px;height:20px;accent-color:#91beff}
+#gsPanel .gs-done {background:#e7efff;color:#131928;text-align:center;font-weight:750}
+@media(max-width:1100px){
+  header .gs-tools #gsOpen span {display:none}
+  header .gs-tools #gsOpen,#sportsCinema header #gsOpen {padding:0;width:38px;justify-content:center;height:38px}
+}
+@media(max-width:760px){
+  body>header:has(.gs-tools) {grid-template-columns:1fr auto}
+  #sportsCinema #sportMulti span:not(.sc-dot) {display:none}
+}
