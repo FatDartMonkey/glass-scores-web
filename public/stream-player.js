@@ -28,6 +28,8 @@
   const playerHeader = document.getElementById('playerHeader');
   const mobilePlayerLayout = document.documentElement.classList.contains('mobile-player-layout');
   let analyticsPlaybackSent = false;
+  const panel = document.getElementById('cinemaPanel');
+  let cinema = null;
   let currentPlayerPayload = null;
   const multiViewButtons = [
     document.getElementById('openMultiViewBtn'),
@@ -633,6 +635,8 @@
   async function scanForTV(movie, onlyCurrent = false, retry = false) {
     const session = castContext?.getCurrentSession();
     if (!session || preparingTVSource || castLoadInProgress) return;
+    localCheck++;
+    if (localAudioHelp) localAudioHelp.hidden = true;
     const id = ++audioScan;
     const valid = () => id === audioScan && currentPlayerPayload === movie &&
       castContext?.getCurrentSession() === session;
@@ -693,9 +697,112 @@
     updateTVAudioAction();
   }
 
+  // A playing video can have no decodable audio. Don't interrupt a stream that
+  // is already decoding sound, a mute choice, a manual track choice, or Cast.
+  const localAudioHelp = document.getElementById('localAudioHelp');
+  let localCheck = 0;
+  function localAudioScore(info, index) {
+    const track = info.tracks[index];
+    if (!track || (!info.selectable && index !== defaultAudio(info))) return -1;
+    const codec = track.codec.toUpperCase().replace(/^AAC\/.*$/, 'AAC');
+    const mime = {
+      AAC:'audio/mp4; codecs="mp4a.40.2"', MP3:'audio/mpeg', 'MPEG/L3':'audio/mpeg',
+      OPUS:'audio/webm; codecs="opus"', VORBIS:'audio/webm; codecs="vorbis"',
+      'AC-3':'audio/mp4; codecs="ac-3"', 'E-AC-3':'audio/mp4; codecs="ec-3"',
+      AC3:'audio/mp4; codecs="ac-3"', EAC3:'audio/mp4; codecs="ec-3"', FLAC:'audio/flac'
+    }[codec];
+    if (!mime || !video.canPlayType?.(mime)) return -1;
+    return (preferredLanguage && track.language === preferredLanguage ? 40 : 0) +
+      (track.channels === 2 ? 12 : track.channels === 1 ? 4 : 0) +
+      (codec === 'AAC' ? 10 : codec === 'OPUS' || codec === 'MP3' ? 7 : 0) + (track.enabled ? 1 : 0);
+  }
+  function localCandidate(info, except) {
+    let best = -1, score = -1;
+    info.tracks.forEach((track,i) => {
+      if (i === except) return;
+      const value = localAudioScore(info,i);
+      if (value > score) { best = i; score = value; }
+    });
+    return best;
+  }
+  function localValid(movie, id) {
+    return id === localCheck && movie === currentPlayerPayload && !!video.getAttribute('src') &&
+      !remoteMovie() && !preparingTVSource && !automaticMovieRetry && !castLoadInProgress && !video.ended;
+  }
+  function applyLocalAudio(movie, index, audio) {
+    const next = trackPayload(movie,index,audio);
+    next.localAudio = true;
+    receivePayload(next,true,false);
+    cinema?.toast('Switched to ' + trackTitle(movie.movieSources[index].inspected.tracks[audio],audio));
+  }
+  function showAudioHelp() {
+    if (!localAudioHelp) return;
+    localAudioHelp.hidden = false;
+    const id = localCheck;
+    window.setTimeout(() => { if (id === localCheck) localAudioHelp.hidden = true; },12000);
+    localAudioHelp.textContent = 'No sound? Find compatible audio';
+    localAudioHelp.onclick = () => {
+      localAudioHelp.hidden = true;
+      void findLocalAudio(currentPlayerPayload);
+    };
+  }
+  async function findLocalAudio(movie) {
+    if (!signedMovie(movie)) return openSourceSheet();
+    const id = ++localCheck;
+    const current = movie.activeMovieSourceIndex;
+    const order = movie.movieSources.map((item,index) => ({index, rank:streamQualityRank(item)}))
+      .sort((a,b) => (b.index === current) - (a.index === current) || b.rank - a.rank);
+    const start = Date.now();
+    for (const {index} of order) {
+      if (!localValid(movie,id)) return;
+      if (Date.now()-start > 30000) break;
+      cinema?.toast('Checking audio · Source ' + (index+1));
+      let info;
+      try { info = await sourceInfo(movie,index); }
+      catch (err) { if (/HTTP 429/.test(err.message)) break; continue; }
+      if (!localValid(movie,id)) return;
+      const skip = index === current ? movie.audioIndex ?? defaultAudio(info) : -1;
+      const best = localCandidate(info,skip);
+      if (best < 0) continue;
+      // For alternate files also require a known browser-friendly video format.
+      if (index !== current && !/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(info.video)) continue;
+      applyLocalAudio(movie,index,best);
+      return;
+    }
+    if (localValid(movie,id)) {
+      cinema?.toast('No compatible alternate found. Try another source.');
+      openSourceSheet();
+    }
+  }
+  video.addEventListener('playing', () => {
+    const movie = currentPlayerPayload;
+    if (!signedMovie(movie) || movie.audioIndex != null || video.webkitAudioDecodedByteCount > 0) return;
+    const id = localCheck, start = video.currentTime;
+    const check = () => localValid(movie,id) && !video.paused && !video.seeking &&
+      !video.muted && video.volume > 0 && video.currentTime > start + .5 &&
+      !(video.webkitAudioDecodedByteCount > 0) && !audioSheet?.open && !sourceSheetEl?.open && !panel?.open;
+    window.setTimeout(async () => {
+      if (!check()) return;
+      const index = movie.activeMovieSourceIndex;
+      let info;
+      try { info = await sourceInfo(movie,index); } catch { return; }
+      if (!check()) return;
+      const active = defaultAudio(info);
+      const codec = info.tracks[active].codec;
+      const incompatible = /^(E-?AC-?3|AC-?3|DTS.*|TRUEHD|MLP)$/i.test(codec) && localAudioScore(info,active) < 0;
+      const silent = video.webkitAudioDecodedByteCount === 0 && video.webkitVideoDecodedByteCount > 0;
+      if (!incompatible && !silent) return;
+      const best = localCandidate(info, active);
+      if (best >= 0 && incompatible) applyLocalAudio(movie,index,best);
+      else showAudioHelp();
+    },2500);
+  });
+
   async function openAudioSheet() {
     const movie = currentPlayerPayload;
     if (!movie?.isMovie || !audioSheet || audioSheet.open) return;
+    localCheck++;
+    if (localAudioHelp) localAudioHelp.hidden = true;
     audioList.replaceChildren();
     audioSummary.textContent = 'Reading audio tracks…';
     keepPlayerControlsVisible();
@@ -744,6 +851,9 @@
         'Tracks could not be read for this source. Try another source.';
       native.forEach((t,i) => row(t.label || t.language || 'Track ' + (i+1), t.enabled, !remoteMovie(),
         () => native.forEach(x => { x.enabled = x === t; })));
+    }
+    if (!remoteMovie() && localAudioHelp && signedMovie(movie)) {
+      row('No sound? Find compatible audio',false,true,()=>findLocalAudio(movie));
     }
   }
   audioButton?.addEventListener('click',openAudioSheet);
@@ -1122,7 +1232,7 @@
         ? chrome.cast.media.StreamType.BUFFERED
         : chrome.cast.media.StreamType.LIVE;
       const metadata = new chrome.cast.media.GenericMediaMetadata();
-      metadata.title = title.textContent || 'Glass Streams';
+      metadata.title = currentPlayerPayload?.title || title.textContent || 'Glass Streams';
       metadata.subtitle = source.name || (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Movie' : 'Sports stream');
       mediaInfo.metadata = metadata;
 
@@ -1622,6 +1732,11 @@
       if (nextEpSub) nextEpSub.textContent = 'Playing automatically in ' + nextEpCountdownLeft + 's…';
       if (nextEpPlayBtn) nextEpPlayBtn.textContent = 'Play now';
       nextEpCountdownTimer = window.setInterval(() => {
+        if (cinema?.allowNext() === false) {
+          clearNextEpisodeTimer();
+          showNextEpisodeCard(false);
+          return;
+        }
         nextEpCountdownLeft -= 1;
         if (nextEpCountdownLeft <= 0) {
           triggerNextEpisode();
@@ -1646,6 +1761,8 @@
     }
 
     audioScan++;
+    localCheck++;
+    if (localAudioHelp) localAudioHelp.hidden = true;
     if (audioSheet?.open) audioSheet.close();
     if (audioButton) audioButton.hidden = !payload.isMovie;
     currentPlayerPayload = payload;
@@ -1656,6 +1773,7 @@
 
     const isMovie = payload.isMovie === true;
     const isSeries = payload.isSeries === true;
+    if (panel && isSeries) title.textContent = title.textContent.replace(/ · S\d+ E\d+$/, '');
     const backBtn = document.getElementById('returnToScores');
     if (backBtn) backBtn.setAttribute('aria-label', isMovie ? 'Back to Movies & Shows' : 'Back to Sports');
     if (nextEpHeaderBtn) {
@@ -1703,7 +1821,7 @@
     const playerMetaSource = document.getElementById('playerMetaSource');
 
     if (playerMetaLeague) {
-      playerMetaLeague.textContent = payload.league ? String(payload.league).toUpperCase() : 'Glass Streams';
+      playerMetaLeague.textContent = payload.league ? (isSeries ? String(payload.league) : String(payload.league).toUpperCase()) : 'Glass Streams';
     }
 
     const movieSources = isMovie && Array.isArray(payload.movieSources) ? payload.movieSources : [];
@@ -1796,6 +1914,7 @@
     sourceSelect.value = String(initial);
     syncSourceUi(initial);
     window.__nuvioSyncSourceUi = syncSourceUi;
+    cinema?.change();
 
     if (payload.fullscreen) {
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
@@ -1825,6 +1944,8 @@
   function openSourceSheet() {
     if (!sourceSheetEl || sourceSheetEl.open) return;
     window.__nuvioSyncSourceUi?.(Number(sourceSelect.value || 0));
+    localCheck++;
+    if (localAudioHelp) localAudioHelp.hidden = true;
     keepPlayerControlsVisible();
     sourceSheetEl.showModal();
     const active = sourceSheetEl.querySelector('.is-active');
@@ -1862,7 +1983,7 @@
     }
     if (muteButton) {
       muteButton.dataset.state = muted || !volume ? 'muted' : (volume < 0.5 ? 'low' : 'high');
-      const title = (muted ? 'Unmute' : 'Mute') + (tv ? ' TV' : '');
+      const title = (muted || (!tv && !volume) ? 'Unmute' : 'Mute') + (tv ? ' TV' : '');
       muteButton.setAttribute('aria-label', title);
       muteButton.title = title;
     }
@@ -1887,7 +2008,7 @@
   });
   if (muteButton) muteButton.addEventListener('click', () => {
     if (remoteMovie()) return remoteController.muteOrUnmute();
-    video.muted = !video.muted;
+    video.muted = video.volume > 0 && !video.muted;
     if (!video.muted && video.volume === 0) video.volume = 0.5;
     updateVolumeControls();
   });
@@ -1930,6 +2051,7 @@
   function hidePlayerControls(force = false) {
     if (controlsHideTimer) window.clearTimeout(controlsHideTimer);
     controlsHideTimer = null;
+    if (panel?.open) return;
     if (!force && (video.paused || video.ended || seekingFromControl || sourceSheetEl?.open || audioSheet?.open)) return;
 
     videoStage?.classList.add('controls-hidden');
@@ -2116,7 +2238,7 @@
   video.addEventListener('ended', () => {
     postMovieProgress(true);
     if (currentPlayerPayload && currentPlayerPayload.isSeries && currentPlayerPayload.nextEpisode) {
-      showNextEpisodeCard(true);
+      showNextEpisodeCard(cinema?.allowNext() !== false);
     }
   });
   window.addEventListener('pagehide', () => postMovieProgress(true));
@@ -2155,7 +2277,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (sourceSheetEl?.open || audioSheet?.open) return;
+    if (sourceSheetEl?.open || audioSheet?.open || panel?.open) return;
     if (event.target && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return;
     if ((event.key === 'a' || event.key === 'A') && !event.ctrlKey && !event.metaKey && !event.altKey && currentPlayerPayload?.isMovie) {
       event.preventDefault();
@@ -2209,5 +2331,33 @@
       showStatus('Could not open that source. Try another one.', true);
     }
   });
+  if (panel && window.attachCinemaControls) {
+    try {
+      cinema = window.attachCinemaControls({
+        format:formatPlayerTime, sources:openSourceSheet, audio:openAudioSheet,
+        reveal:showPlayerControls, hold:keepPlayerControlsVisible,
+        state() {
+          const tv = !!remoteMovie(), movie = currentPlayerPayload;
+          const duration = tv ? remotePlayer.duration : video.duration;
+          const source = movie?.movieSources?.[movie.activeMovieSourceIndex] || streams[Number(sourceSelect.value || 0)];
+          return {
+            time:Number(tv ? remotePlayer.currentTime : video.currentTime) || 0, duration, tv,
+            canSeek:Number.isFinite(duration) && duration > 0 && (!tv || remotePlayer.canSeek),
+            movie:!!movie?.isMovie, title:movie?.title || title.textContent,
+            quality:source?.resolution || 'Auto'
+          };
+        },
+        seek(seconds) {
+          if (remoteMovie()) { remotePlayer.currentTime = seconds; remoteController.seek(); }
+          else video.currentTime = seconds;
+          updatePlayerControls();
+        },
+        pause() {
+          if (!remoteMovie()) video.pause();
+          else if (!remotePlayer.isPaused) remoteController.playOrPause();
+        }
+      });
+    } catch (error) { console.warn('Player settings unavailable',error); }
+  }
   window.streamPlayer.onLoad(receivePayload);
 })();
