@@ -354,7 +354,8 @@
       }
       if (autoPlayFirst) {
         panel.hidden = true;
-        launchStream(streamList, 0);
+        // Leave selectedIndex unset so autoplay uses the highest resolution.
+        launchStream(streamList);
       }
       statusEl.textContent = `${streamList.length} source${streamList.length === 1 ? '' : 's'} available · Select one to play`;
       streamList.forEach((stream, idx) => {
