@@ -825,6 +825,264 @@ async function fetchRottenTomatoesScores(rawInput, omdbKey) {
   return ratings;
 }
 
+// Read only metadata ranges. Skip mdat and sample tables, even for a tail moov.
+async function inspectMovie(source, allowed) {
+  let target = new URL(source.url);
+  let size, requests = 0;
+  const pages = [];
+  const signal = AbortSignal.timeout(12000);
+  const invalid = () => { throw Error("Unsupported media header"); };
+  async function read(offset, length) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || length < 1 || length > 65536) invalid();
+    for (const p of pages) {
+      if (offset >= p.start && offset + length <= p.start + p.data.length)
+        return p.data.subarray(offset - p.start, offset - p.start + length);
+    }
+    for (;;) {
+      if (++requests > 18 || !allowed(target)) invalid();
+      const res = await fetch(target.href, { signal, redirect: "manual",
+        headers: { Range: "bytes=" + offset + "-" + (offset + 65535), "Accept-Encoding": "identity" } });
+      if ([301,302,303,307,308].includes(res.status) && res.headers.has("Location")) {
+        await res.body?.cancel();
+        target = new URL(res.headers.get("Location"), target);
+        continue;
+      }
+      const m = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(res.headers.get("Content-Range") || "");
+      if (res.status !== 206 || !m || +m[1] !== offset || +m[2] > offset + 65535 ||
+          (size && size !== +m[3]) || !Number.isSafeInteger(+m[3]) || +m[3] <= +m[2]) {
+        await res.body?.cancel();
+        invalid();
+      }
+      size = +m[3];
+      const data = new Uint8Array(+m[2] - offset + 1);
+      const reader = res.body.getReader();
+      let total = 0;
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          data.set(chunk.value, total);
+          total += chunk.value.length;
+        }
+      } finally { await reader.cancel().catch(() => {}); }
+      if (total !== data.length || total < length) invalid();
+      pages.push({ start: offset, data });
+      return data.subarray(0, length);
+    }
+  }
+  const view = b => new DataView(b.buffer, b.byteOffset, b.length);
+  const text = b => new TextDecoder().decode(b).split("\0")[0].trim().slice(0, 80);
+  const tracks = [], layout = [];
+  let video = "", width = 0, height = 0, container = "mp4", fragmented = false;
+  let budget = 1400;
+  async function* boxes(start, end) {
+    for (let p = start; p + 8 <= end;) {
+      if (--budget < 0) invalid();
+      const head = await read(p, 8);
+      let n = view(head).getUint32(0), body = p + 8;
+      if (n === 1) {
+        n = Number(view(await read(body, 8)).getBigUint64(0));
+        body += 8;
+      } else if (n === 0) n = end - p;
+      if (n < body - p || p + n > end) invalid();
+      yield { start: p, body, end: p + n, type: text(head.subarray(4)) };
+      p += n;
+    }
+  }
+  async function child(parent, type, skip = 0) {
+    if (parent) for await (const box of boxes(parent.body + skip, parent.end)) {
+      if (box.type === type) return box;
+    }
+  }
+  const prefix = (box, n) => box && box.end - box.body >= n ? read(box.body, n) : invalid();
+
+  // Parse the MPEG-4 ES descriptor and AudioSpecificConfig. MP4 sample entry
+  // channelcount is often hard-coded to 2, including on 5.1 releases.
+  function audioConfig(b) {
+    let p = 4;
+    function descriptor(tag) {
+      if (b[p++] !== tag) return false;
+      for (let i = 0; i < 4 && p < b.length; i++) if (!(b[p++] & 128)) return true;
+      return false;
+    }
+    if (!descriptor(3)) return null;
+    p += 2;
+    const flags = b[p++];
+    if (flags & 128) p += 2;
+    if (flags & 64) p += 1 + b[p];
+    if (flags & 32) p += 2;
+    if (!descriptor(4)) return null;
+    const object = b[p];
+    if ([0x69, 0x6b].includes(object)) return { codec: "MP3" };
+    if (![0x40,0x66,0x67,0x68].includes(object)) return null;
+    p += 13;
+    if (!descriptor(5) || p + 2 > b.length) return null;
+    const profile = b[p] >> 3;
+    if (![2,5,29].includes(profile)) return null;
+    if (((b[p] & 7) * 2 + (b[p + 1] >> 7)) === 15) p += 3;
+    const channels = [0,1,2,3,4,5,6,8][(b[p + 1] >> 3) & 15] || 0;
+    return { codec: "AAC", channels, profile };
+  }
+  async function mp4Track(box) {
+    const mdia = await child(box, "mdia");
+    if (!mdia) return;
+    const handler = text((await prefix(await child(mdia, "hdlr"),12)).subarray(8));
+    if (!["soun","vide"].includes(handler)) return;
+    const table = await child(await child(mdia,"minf"),"stbl");
+    const desc = await child(table,"stsd");
+    if (!desc || view(await prefix(desc,8)).getUint32(4) !== 1) invalid();
+    const entry = (await boxes(desc.body + 8, desc.end).next()).value;
+    if (!entry) invalid();
+    if (handler === "vide") {
+      const h = view(await prefix(entry,28)).getUint16(26);
+      if (h > height) { height = h; width = view(await prefix(entry,28)).getUint16(24); video = entry.type; }
+      return;
+    }
+    const tk = await child(box,"tkhd"), md = await child(mdia,"mdhd");
+    const flags = (await prefix(tk,4))[3];
+    const langOffset = (await prefix(md,1))[0] ? 32 : 20;
+    const lang = view(await prefix(md,langOffset + 2)).getUint16(langOffset);
+    const language = [10,5,0].map(s => String.fromCharCode(96 + ((lang >> s) & 31))).join("");
+    const sample = view(await prefix(entry,28));
+    const t = { language: /^[a-z]{3}$/.test(language) ? language : "und",
+      codec: entry.type, channels: sample.getUint16(16), enabled: !!(flags & 1) };
+    if (entry.type === "mp4a") {
+      const es = await child(entry,"esds",sample.getUint16(8) === 1 ? 44 : 28);
+      t.codec = "Unknown";
+      if (es && es.end > es.body) Object.assign(t, audioConfig(await prefix(es,Math.min(512,es.end-es.body))));
+    } else if (entry.type === ".mp3") t.codec = "MP3";
+    else if (entry.type === "ac-3") t.codec = "AC-3";
+    else if (entry.type === "ec-3") t.codec = "E-AC-3";
+    tracks.push(t);
+    layout.push([box.start+4,tk.body+3,flags]);
+  }
+  const header = await read(0,8);
+  if (view(header).getUint32(0) === 0x1a45dfa3) {
+    // Matroska and WebM use EBML variable-length integers.
+    const data = pages[0].data;
+    function vint(p, id) {
+      if (!data[p]) invalid();
+      const n = Math.clz32(data[p])-23;
+      if (n > 8 || p+n > data.length) invalid();
+      let value = id ? data[p] : (data[p] & (255 >> n));
+      for (let j = 1; j < n; j++) value = value*256 + data[p+j];
+      return [value,p+n];
+    }
+    function* elements(start,end) {
+      for (let p=start; p<end && p<data.length;) {
+        if (--budget < 0) invalid();
+        const [id,q] = vint(p,true), [n,body] = vint(q,false);
+        yield { id, start:p, body, end: Math.min(body+n,end) };
+        p = body+n;
+      }
+    }
+    function get(root,id) {
+      if (root) for (const e of elements(root.body,root.end)) if (e.id===id) return e;
+    }
+    const str = e => e ? text(data.subarray(e.body,e.end)) : "";
+    const num = e => e ? data.subarray(e.body,e.end).reduce((a,b)=>a*256+b,0) : 0;
+    const root = {body:0,end:size};
+    container = str(get(get(root,0x1a45dfa3),0x4282)) === "webm" ? "webm" : "mkv";
+    const list = get(get(root,0x18538067),0x1654ae6b);
+    if (!list || list.end>data.length) invalid();
+    for (const e of elements(list.body,list.end)) {
+      if (e.id !== 0xae) continue;
+      const type = num(get(e,0x83)), codec = str(get(e,0x86));
+      if (type===1) { video = codec; width = num(get(get(e,0xe0),0xb0)); height = num(get(get(e,0xe0),0xba)); }
+      if (type!==2) continue;
+      const flag = get(e,0x88);
+      tracks.push({ language:str(get(e,0x22b59d)) || str(get(e,0x22b59c)) || "eng",
+        name:str(get(e,0x536e)), codec:codec.replace(/^A_/,""), channels:num(get(get(e,0xe1),0x9f)) || 1,
+        enabled:!flag || !!num(flag) });
+      const lacing = get(e,0x9c);
+      // The default FlagLacing value permits both laced and unlaced blocks.
+      // A zero flag can be repurposed to explicitly clear FlagDefault.
+      layout.push([e.start, e.end, flag ? flag.end-1 : 0,
+        !flag && lacing && !num(lacing) ? lacing.start : 0, get(e,0xbf)?.start || 0]);
+    }
+    const crc = get(list,0xbf);
+    if (layout.length > 1) {
+      const start = layout[0][0], end = layout[layout.length-1][1];
+      if (end-start > 4096) fragmented = true;
+      else {
+        const entries = layout.splice(0);
+        layout.push({start, entries, crc: crc?.start, data:bytesToBase64Url(data.subarray(start,end))});
+      }
+    }
+  } else {
+    const moov = await child({body:0,end:size},"moov");
+    if (!moov) invalid();
+    for await (const box of boxes(moov.body,moov.end)) {
+      if (box.type === "mvex") fragmented = true;
+      if (box.type === "trak") await mp4Track(box);
+    }
+  }
+  if (!video || !tracks.length || tracks.length>32 || height>16384) invalid();
+  return { container, video, width, height, tracks, tracksCount:tracks.length, layout, size, fragmented };
+}
+
+// Only patch offsets from an authenticated relay token, never from client data.
+// Replacing other track headers in MP4 with same-size free elements keeps every
+// video offset, seek table and HTTP byte range intact.
+function audioPatches(source, selected) {
+  const patches = [];
+  if (source.container === "mp4") {
+    source.layout.forEach(([at,flag,value],i) => {
+      if (i !== selected) patches.push([at,[102,114,101,101]]);
+      else patches.push([flag,[value|3]]);
+    });
+  } else if (source.tracksCount > 1) {
+    // Preserve all Matroska track numbers and block references. Put the chosen
+    // entry first and change default flags without shifting the cluster index.
+    const {start,entries,crc,data} = source.layout[0];
+    const old = base64UrlToBytes(data);
+    const bytes = new Uint8Array(old.length);
+    const [from,to] = entries[selected];
+    for (const [a,b,flag,lacing,checksum] of entries) {
+      if (flag) old[flag-start] = a === from ? 1 : 0;
+      if (lacing && a !== from) old[lacing-start] = 0x88;
+      if (checksum) old[checksum-start] = 0xec;
+    }
+    bytes.set(old.subarray(from-start,to-start));
+    bytes.set(old.subarray(0,from-start),to-from);
+    bytes.set(old.subarray(to-start),to-start);
+    if (crc) patches.push([crc,[0xec]]);
+    patches.push([start,bytes]);
+  }
+  return patches.sort((a,b)=>a[0]-b[0]);
+}
+
+function trackBody(body, start, length, patches) {
+  const relevant = patches.filter(([at,bytes]) => at < start+length && at+bytes.length > start);
+  if (!body || !relevant.length) return body;
+  const pair = typeof FixedLengthStream === "function" ? new FixedLengthStream(length) : new TransformStream();
+  const reader = body.getReader(), writer = pair.writable.getWriter();
+  let offset = start;
+  const last = relevant[relevant.length-1];
+  writer.closed.catch(() => { reader.cancel().catch(()=>{}); });
+  (async () => {
+    while (offset < last[0]+last[1].length) {
+      const {done,value} = await reader.read();
+      if (done) { await writer.close(); return; }
+      for (const [at,bytes] of relevant) {
+        for (let i=0; i<bytes.length; i++) {
+          const j = at+i-offset;
+          if (j>=0 && j<value.length) value[j]=bytes[i];
+        }
+      }
+      offset += value.length;
+      await writer.write(value);
+    }
+    reader.releaseLock();
+    writer.releaseLock();
+    await body.pipeTo(pair.writable);
+  })().catch(() => {
+    reader.cancel().catch(()=>{});
+    writer.abort().catch(()=>{});
+  });
+  return pair.readable;
+}
+
 async function sharedMovies(request, env, url) {
   const key = extractTorboxKeyFromEnv(env);
   const enabled = Boolean(key);
@@ -1064,6 +1322,23 @@ async function sharedMovies(request, env, url) {
   if (!allowRequest(request, "movie-play", 180)) return fail(429);
   const source = await decryptRelayToken(match[1], tokenEnv);
   if (!source?.url) return fail(403);
+  if (url.searchParams.has("inspect")) {
+    if (request.method !== "GET" || source.layout || !allowRequest(request,"audio-info",30)) return fail(400);
+    try {
+      const info = await inspectMovie(source, u => allowedApi(u) || allowedMedia(u));
+      const { container, video, width, height, tracks, layout, tracksCount, size, fragmented } = info;
+      let playPath = url.pathname;
+      const selectable = tracksCount > 1 && !fragmented;
+      if (selectable) {
+        const mimeType = container === "mp4" ? "video/mp4" : container === "webm" ? "video/webm" : "video/x-matroska";
+        const token = await encryptRelayToken({ ...source, mimeType, layout, tracksCount, container, size }, tokenEnv);
+        playPath = "/api/movies/play/" + token;
+      }
+      return jsonResponse(200,{container, video, width, height, tracks, playPath, selectable});
+    } catch { return fail(422,"Audio metadata unavailable"); }
+  }
+  const audio = url.searchParams.get("audio");
+  if (audio !== null && (!source.layout || !/^\d{1,2}$/.test(audio) || Number(audio) >= source.tracksCount)) return fail(400);
   const range = request.headers.get("Range");
   if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
   let target = new URL(source.url);
@@ -1108,6 +1383,18 @@ async function sharedMovies(request, env, url) {
     });
     for (const h of ["Accept-Ranges", "Content-Length", "Content-Range"]) {
       if (upstream.headers.has(h)) headers.set(h, upstream.headers.get(h));
+    }
+    if (audio !== null && request.method === "GET" && upstream.body) {
+      const part = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(headers.get("Content-Range") || "");
+      const start = part ? +part[1] : 0;
+      const length = part ? +part[2]-start+1 : Number(headers.get("Content-Length")) || source.size;
+      if ((upstream.status === 206 && !part) || length < 1 ||
+          (part ? +part[3] !== source.size : length !== source.size)) {
+        await upstream.body.cancel();
+        return fail(502,"Media changed. Reopen the movie.");
+      }
+      const body = trackBody(upstream.body,start,length,audioPatches(source,Number(audio)));
+      return new Response(body, {status:upstream.status,headers});
     }
     return new Response(upstream.body, { status: upstream.status, headers });
   }
