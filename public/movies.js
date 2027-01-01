@@ -305,6 +305,22 @@
     return 'movie:' + item.id;
   }
 
+  // Keep only format hints. Never pass raw provider titles, file paths or URLs
+  // to the source picker. Prefer the file name over release/folder names.
+  function mediaHints(stream) {
+    const label = [stream.behaviorHints?.filename, stream.title, stream.description, stream.name]
+      .filter(Boolean).join(' ').replace(/_/g, ' ');
+    const video = label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1|AVC)\b/i)?.[0] || '';
+    const container = label.match(/\b(mp4|m4v|mkv|webm|mov|avi)\b/i)?.[1]?.toUpperCase() || '';
+    const sound = label.match(/\b(?:true[ .-]?hd|dts(?:[ .-]?hd)?|e[ .-]?ac[ .-]?3|ac[ .-]?3|ddp|dd\+|dd(?=[ .-]?[257][.]\d)|atmos|(?:he[ .-]?)?aac(?:[ .-]?lc)?|flac|opus|mp3)(?=[^a-z]|$)/i);
+    const audio = sound ? sound[0].toUpperCase().replace(/[ .-]/g, '') : '';
+    const tail = sound ? label.slice(sound.index + sound[0].length, sound.index + sound[0].length + 16) : '';
+    const channels = tail.match(/^[ .-]*([1257][.][01]|[268]ch|stereo)(?!\d)/i)?.[1] ||
+      label.match(/\b(stereo|[268]ch|[57]\.1)\b/i)?.[1] || '';
+    const flags = label.match(/\b(?:10[ .-]?bit|HDR(?:10)?|Dolby[ .-]?Vision|DV)\b/i)?.[0] || '';
+    return [video, container, audio, channels, flags].filter(Boolean).join(' · ');
+  }
+
   const lookups = new Map();
   async function discover(item, ep) {
     const isSeries = item.type === 'series' && ep;
@@ -341,13 +357,10 @@
     for (const s of results.streams || []) {
       const hash = String(s.infoHash || '').toLowerCase();
       if (!/^[a-f0-9]{40}$/.test(hash) || labels.has(hash)) continue;
-      const label = [s.name, s.title, s.description].join(' ');
-      const codec = label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1)\b/i)?.[0] || '';
-      const container = label.match(/\.(mp4|mkv|webm|mov|avi)\b/i)?.[1]?.toUpperCase() || '';
+      const label = [s.name, s.title, s.description, s.behaviorHints?.filename].join(' ');
       labels.set(hash, {
         quality: label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video',
-        codec,
-        container,
+        formats: mediaHints(s),
         epSize: isSeries ? parseTorrentioEpisodeSize(s.title || s.description) : ''
       });
       if (labels.size === 50) break;
@@ -366,7 +379,7 @@
         ticket: s.ticket,
         cached: true,
         quality: label.quality,
-        info: [sizeText, label.codec, label.container, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
+        info: [sizeText, label.formats, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
       };
     });
     streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
@@ -1139,6 +1152,16 @@
         : await json(api.endpoint(secret, targetItem.id, targetItem.type, targetEp?.season, targetEp?.episode), 25000);
       if (id !== loadID || rev !== providerRevision) return false;
       const choices = shared ? data.streams : api.sources(data.streams);
+      if (!shared) {
+        const byURL = new Map((data.streams || []).map(item => [item?.url, item]));
+        for (const choice of choices) {
+          const original = byURL.get(choice.url);
+          if (!original) continue;
+          const extra = mediaHints(original).split(' · ').filter(tag =>
+            tag && !choice.info.toLowerCase().includes(tag.toLowerCase()));
+          choice.info = [choice.info, ...extra].join(' · ');
+        }
+      }
       movieChoices = choices;
       if (!choices.length) {
         $('streamStatus').textContent = 'No compatible cached sources found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. Try another ' + (targetEp ? 'episode.' : 'movie.');
