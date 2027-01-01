@@ -599,6 +599,16 @@
       (channels === 2 ? 14 : channels === 1 ? 9 : channels > 2 ? 1 : 5) +
       (track.enabled ? 1 : 0);
   }
+
+  // Keep stereo first. Surround, Dolby and Matroska depend on the receiver.
+  // A nonnegative score is permission to try, not a guarantee of sound.
+  function tvTrackTier(info, index) {
+    if (castAudioScore(info,index) < 0) return -1;
+    const t = info.tracks[index];
+    if (info.container === 'mkv') return 3;
+    if (/AC-?3|EC-3|FLAC/i.test(t.codec)) return 2;
+    return t.channels === 1 || t.channels === 2 ? 0 : 1;
+  }
   function bestAudio(info) {
     let best = -1, score = -1;
     info.tracks.forEach((track,index) => {
@@ -609,7 +619,7 @@
   }
   function actualHeight(info) {
     // Account for letterboxed widescreen encodes (e.g. 3840 × 1600).
-    return Math.max(info.height, Math.round(info.width * 9 / 16));
+    return Math.max(Number(info.height) || 0, Math.round((Number(info.width) || 0) * 9 / 16));
   }
   function sourceInfo(movie, index, timeoutMs = 15000) {
     const item = movie.movieSources[index];
@@ -666,7 +676,41 @@
       }] };
   }
 
-  async function scanForTV(movie, onlyCurrent = false, retry = false) {
+  const TV_SOURCE_LIMIT = 4;
+  const TV_PROBE_LIMIT = 10;
+  const TV_RETRY_WINDOW_MS = 65000;
+
+  function restoreLocalMovie(run, time) {
+    receivePayload({...run.original, localAudio:true, startTime:time, fullscreen:false}, true, false);
+  }
+
+  function tvHint(item, retry) {
+    const info = item.inspected;
+    if (info) {
+      const audio = bestAudio(info);
+      if (audio < 0) return 5;
+      const tier = tvTrackTier(info, audio);
+      if (retry && tier === 0 && /^avc/.test(info.video) && info.tracks[audio].codec === 'AAC') return -1;
+      return tier;
+    }
+    const label = item.name || '';
+    if (/\b(mkv|avi)\b|dts|truehd|flac/i.test(label)) return 3;
+    if (/ac.?3|\bddp?\b|atmos|av1|dolby|\bdv\b/i.test(label)) return 2;
+    if (/[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(label)) return 1;
+    if (retry && /[xh].?264|avc/i.test(label) && /aac|mp4/i.test(label)) return -1;
+    return 0;
+  }
+
+  function tvNotice(message) {
+    showStatus(message, true);
+    const notice = document.getElementById('castNotice');
+    if (!notice) return;
+    notice.textContent = message + ' · Dismiss';
+    notice.hidden = false;
+    notice.onclick = () => { notice.hidden = true; };
+  }
+
+  async function scanForTV(movie, onlyCurrent = false, run = null) {
     const session = castContext?.getCurrentSession();
     if (!session || preparingTVSource || castLoadInProgress) return;
     localCheck++;
@@ -675,67 +719,92 @@
     const valid = () => id === audioScan && currentPlayerPayload === movie &&
       castContext?.getCurrentSession() === session;
     preparingTVSource = true;
-    let best = null, error = '';
+    const notice = document.getElementById('castNotice');
+    if (notice) notice.hidden = true;
+    // All retries share one budget. Selection and direct-link requests both
+    // count against the same server limit. Never repeat a failed inspection.
+    run ??= { original:movie, started:Date.now(), attempts:0, probes:0, skipped:new Set(),
+      incompatible:new Set(), issue:'', lastError:'' };
+    const retry = run.attempts > 0;
+    const scanStart = Date.now();
     const order = movie.movieSources.map((item,index) => ({
-      index,
-      height:streamQualityRank(item),
-      langEligible:(typeof item.langRank === 'number' ? item.langRank : 2) > 0 ? 1 : 0,
-      hint:tvScore(item)
-    })).filter(row => onlyCurrent ? row.index === movie.activeMovieSourceIndex : !triedOnTV.has(row.index))
-      .sort((a,b) => b.langEligible-a.langEligible || b.height-a.height || b.hint-a.hint);
-    const started = Date.now();
+      index, item, height:streamQualityRank(item), hint:tvHint(item,retry),
+      langRisk:isEnglishPref() && item.langRank === 0 ? 1 : 0
+    })).filter(row => onlyCurrent ? row.index === movie.activeMovieSourceIndex :
+      !triedOnTV.has(row.index) && !run.skipped.has(row.index) && !run.incompatible.has(row.index))
+      .sort((a,b) => a.langRisk-b.langRisk || a.hint-b.hint || b.height-a.height ||
+        tvScore(b.item)-tvScore(a.item));
+    let best = null;
     try {
-      for (const row of order) {
-        if (!valid() || manualSelection) break;
-        if (best && (!preferredLanguage || best.matchesLang) && row.height < best.height) break;
-        if (Date.now()-started > 30000) { error = 'Track check timed out.'; break; }
-        const item = movie.movieSources[row.index];
-        showStatus('Checking TV audio · ' + (item.resolution || 'Video') + ' · Source ' + (row.index+1), false);
+      for (const {index,item,height:declared,hint,langRisk} of order) {
+        if (!valid() || manualSelection || run.attempts >= TV_SOURCE_LIMIT) break;
+        if (Date.now() - run.started >= TV_RETRY_WINDOW_MS) { run.issue = 'Cast timed out.'; break; }
+        // Stop probing lower-priority labels once a good match is in hand.
+        // Always consider cached metadata, even after hitting the probe limit.
+        if (best && Date.now() - scanStart >= 12000 && !item.inspected) continue;
+        if (!item.inspected && best?.match && !best.secondary) {
+          if (langRisk || hint > best.priority) continue;
+          if (hint === best.priority && declared < best.height) continue;
+          if (hint > 0 && hint === best.priority && declared === best.height) continue;
+        }
+        if (!item.inspected && !item.probe) {
+          if (run.issue || run.probes >= TV_PROBE_LIMIT) continue;
+          run.probes++;
+        }
+        showStatus('Checking TV audio · ' + (item.resolution || 'Video') + ' · Source ' + (index+1), false);
         let info;
-        try { info = await sourceInfo(movie,row.index); }
+        try { info = await sourceInfo(movie,index,8000); }
         catch (e) {
-          if (/HTTP 429/.test(e.message)) { error = 'Source limit reached. Try again shortly.'; break; }
-          error = 'Some sources could not be inspected.';
+          run.skipped.add(index);
+          if (/HTTP 429/.test(e.message)) run.issue = 'Source limit reached. Wait a minute and retry.';
+          if (/HTTP 403/.test(e.message)) run.issue = 'Link expired. Reopen the movie.';
           continue;
         }
+        if (!valid() || manualSelection) break;
         const audio = bestAudio(info);
-        if (audio < 0) continue;
-        const height = actualHeight(info) || row.height;
-        const score = castAudioScore(info,audio);
-        const matchesLang = matchesPreferredLanguage(info.tracks[audio], preferredLanguage);
-        const beatsBest = !best ||
-          (preferredLanguage && matchesLang && !best.matchesLang) ||
-          ((!preferredLanguage || matchesLang === best.matchesLang) &&
-            (height > best.height || (height === best.height && score > best.score)));
-        if (beatsBest) best = {index:row.index, audio, height, score, matchesLang};
-        // No need to resolve other downloads at this resolution once we have
-        // a universal MP4 H.264 stereo AAC match in the preferred language.
+        if (audio < 0) { run.incompatible.add(index); continue; }
         const t = info.tracks[audio];
-        if (height >= row.height && info.container === 'mp4' && /^avc/i.test(info.video) &&
-            t.codec === 'AAC' && t.channels === 2 &&
-            (!preferredLanguage || matchesLang) && !isSecondaryEnglishTrack(t)) break;
+        const match = !preferredLanguage || matchesPreferredLanguage(t);
+        const secondary = isSecondaryEnglishTrack(t);
+        const priority = tvHint(item,retry);
+        const height = actualHeight(info) || declared;
+        const score = castAudioScore(info,audio);
+        // Language and main audio win, then receiver compatibility, then resolution.
+        const rank = (match ? 0 : 20) + (secondary ? 10 : 0) + priority;
+        if (!best || rank < best.rank || (rank === best.rank &&
+            (height > best.height || (height === best.height && score > best.score))))
+          best = {index, audio, height, score, match, secondary, priority, rank};
+        if (match && !secondary && priority === (retry ? -1 : 0) &&
+            height >= declared && /^avc/.test(info.video) && t.codec === 'AAC' && t.channels === 2) break;
       }
     } finally {
       if (audioScan === id) preparingTVSource = false;
     }
     if (!valid()) {
-      if (movie === currentPlayerPayload && !castContext?.getCurrentSession() && !video.getAttribute('src')) playSource(0);
+      if (movie === currentPlayerPayload && !castContext?.getCurrentSession() && !video.getAttribute('src'))
+        restoreLocalMovie(run, run.time ?? movie.startTime);
       return;
     }
     if (useManualSelection()) return;
     if (best) {
-      receivePayload(trackPayload(movie,best.index,best.audio), true, !retry);
+      const next = trackPayload(movie,best.index,best.audio);
+      run.time ??= next.startTime;
+      next.startTime = run.time;
+      run.attempts++;
+      receivePayload(next,true,true,run);
       return;
     }
-    if (!video.getAttribute('src') && !remoteMovie()) playSource(0);
-    const message = error || 'No TV-compatible audio track found. Try another source (MP4, WebM, or MKV with AAC/AC-3).';
-    showStatus(message,true);
-    const notice = document.getElementById('castNotice');
-    if (notice) {
-      notice.textContent = message + ' · Dismiss';
-      notice.hidden = false;
-      notice.onclick = () => { notice.hidden = true; };
-    }
+    if (!video.getAttribute('src') && (retry || !remoteMovie()))
+      restoreLocalMovie(run, run.time ?? movie.startTime);
+    const reasons = [
+      run.attempts && ('TV failed to start ' + run.attempts + (run.attempts === 1 ? ' source' : ' sources') +
+        (run.lastError ? ' (' + run.lastError + ')' : '')),
+      run.incompatible.size && (run.incompatible.size + ' unsupported'),
+      run.skipped.size && (run.skipped.size + ' unreadable'),
+      run.probes >= TV_PROBE_LIMIT && 'Scan limit reached', run.issue
+    ].filter(Boolean);
+    const summary = reasons.join(' · ') || 'No more TV sources';
+    tvNotice(run.issue ? summary : summary + '. Try an H.264 MP4 with AAC.');
     updateTVAudioAction();
   }
 
@@ -976,13 +1045,13 @@
       const tv = !!remoteMovie();
       audioSummary.textContent = info.container.toUpperCase() + ' · ' + info.tracks.length +
         (info.tracks.length === 1 ? ' audio track' : ' audio tracks') +
-        (tv ? ' · Only TV-compatible tracks can be selected.' : '');
+        (tv ? ' · Some tracks require TV support.' : '');
       if (!info.selectable && info.tracks.length > 1)
         audioSummary.textContent += ' This file cannot switch tracks through the relay.';
       info.tracks.forEach((track,i) => {
-        const safe = castAudioScore(info,i) >= 0;
-        row(trackTitle(track,i) + (safe ? ' · TV' : ''), active === i,
-          info.selectable && (!tv || safe), () => {
+        const tier = tvTrackTier(info,i);
+        row(trackTitle(track,i) + (tier === 0 ? ' · TV' : tier > 0 ? ' · Try on TV' : ''), active === i,
+          info.selectable && (!tv || tier >= 0), () => {
             if (movie !== currentPlayerPayload) return;
             preferredLanguage = track.language && track.language !== 'und' ? track.language : '';
             const next = trackPayload(movie,index,i);
@@ -1008,6 +1077,7 @@
   audioSheet?.addEventListener('click',event => { if (event.target === audioSheet) audioSheet.close(); });
 
   let sentMovieSession = null;
+  let startingMovie = null;
   function handOffMovie(force = false) {
     const session = castContext?.getCurrentSession();
     if (!session || !currentPlayerPayload?.isMovie || !streams.length || castLoadInProgress || automaticMovieRetry || preparingTVSource) return;
@@ -1113,17 +1183,31 @@
       remoteController.addEventListener(cast.framework.RemotePlayerEventType.PLAYER_STATE_CHANGED, () => {
         if (!remotePlayer) return;
         const pState = remotePlayer.playerState;
-        if (!currentPlayerPayload?.isMovie || castLoadInProgress) return;
+        if (!currentPlayerPayload?.isMovie || castLoadInProgress || preparingTVSource) return;
         const mediaSession = castContext.getCurrentSession()?.getMediaSession?.();
         if (pState === 'IDLE' && mediaSession?.idleReason === 'ERROR') {
-          showStatus('Your TV could not decode this video format. Try another source (e.g., 1080p x264 / MP4).', hasAlternateSources());
+          // Some receivers start the clock, then fail while decoding the
+          // first segment. Never retry on stop, end, or another sender's load.
+          const start = startingMovie;
+          if (start && start.movie === currentPlayerPayload && start.session === castContext.getCurrentSession() &&
+              matchesCastMedia(mediaSession, start.media) && Date.now() - start.at < 15000 && !manualSelection) {
+            startingMovie = null;
+            start.run.lastError = 'media error';
+            start.run.time = Number(mediaSession.currentTime) || start.run.time;
+            void scanForTV(start.movie, false, start.run);
+          } else {
+            showStatus('TV playback stopped with a media error. Try an H.264 MP4 with AAC.', hasAlternateSources());
+          }
         }
       });
       castContext.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastControls);
       castContext.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
         updateCastControls();
         const state = event && event.sessionState;
-        if (state === cast.framework.SessionState.SESSION_ENDED) sentMovieSession = null;
+        if (state === cast.framework.SessionState.SESSION_ENDED) {
+          sentMovieSession = null;
+          startingMovie = null;
+        }
         if (state === cast.framework.SessionState.SESSION_STARTED || state === cast.framework.SessionState.SESSION_RESUMED) {
           if (currentPlayerPayload?.isMovie) handOffMovie();
           else if (streams.length) castSelectedSource();
@@ -1133,6 +1217,22 @@
       handOffMovie();
     } catch (error) { console.warn('Google Cast could not initialize:', error); }
   }
+  function matchesCastMedia(media, requested) {
+    const id = media?.media?.contentId;
+    const url = requested.contentUrl || requested.contentId;
+    return !!url && (id === requested.contentId || id === url || media?.media?.contentUrl === url);
+  }
+
+  // Only show the category or a known code. SDK messages can include a signed URL.
+  function tvFailure(error) {
+    const detail = String(error?.code || error?.message || error || '');
+    if (/clock stalled/i.test(detail)) return 'playback stalled';
+    if (/did not start|timeout/i.test(detail)) return 'timeout';
+    if (/media error/i.test(detail)) return 'media error';
+    if (/^(load_media_failed|session_error|channel_error|[0-9]{3,6})$/i.test(detail)) return detail;
+    return 'load failed';
+  }
+
   // A successful LOAD response can precede a decoder error or endless buffering.
   // Only accept playback from this URL, never the previous Cast media session.
   async function loadMovieOnTV(session, request) {
@@ -1149,7 +1249,7 @@
           if (manualSelection) return reject(Error('Changing source'));
           if (castContext.getCurrentSession() !== session) return reject(Error('TV disconnected'));
           const media = session.getMediaSession?.();
-          if (media?.media && (media.media.contentId === request.media.contentId || media.media.contentId === request.media.contentUrl)) {
+          if (matchesCastMedia(media,request.media)) {
             lastState = media.playerState || 'loading';
             // Check receiver-reported progress, not a sender-side time estimate.
             if (lastState === 'PLAYING') {
@@ -1265,7 +1365,7 @@
     status.classList.add('has-action');
   }
 
-  async function castSelectedSource(allowAlternate = true) {
+  async function castSelectedSource(allowAlternate = true, tvRun = null) {
     if (!castContext || !castContext.getCurrentSession()) {
       showStatus('Choose a Chromecast or Google TV device using the Cast icon.');
       return;
@@ -1329,21 +1429,8 @@
       if (!movie) await new Promise(resolve => window.setTimeout(resolve, 1200));
 
       let mediaUrl = resolvedSourceUrl;
-      // Start the signed movie immediately. Resolve the second URL in parallel
-      // so a slow CDN probe cannot leave an idle receiver on its splash screen.
-      let directLink = Promise.resolve(null);
-      if (movie) {
-        const play = new URL(resolvedSourceUrl);
-        if (!play.search && play.origin === location.origin && /^\/api\/movies\/play\/[\w-]+$/.test(play.pathname)) {
-          directLink = fetch('/api/movies/cast-url', {
-            method: 'POST', credentials: 'same-origin', cache: 'no-store',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ playUrl: play.pathname }),
-            signal: AbortSignal.timeout(10000)
-          }).then(r => r.ok ? r.json() : null).catch(() => null);
-        } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/x-matroska';
-        else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/webm';
-      }
+      if (movie && /\.mkv(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/x-matroska';
+      else if (movie && /\.webm(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/webm';
       if (source.castSourceId && source.castRequiresRelay) {
         showStatus('Preparing a secure TV stream…');
         const response = await fetch('/api/cast/session', {
@@ -1407,19 +1494,40 @@
           request.autoplay = true;
           if (savedResumeTime > 0) request.currentTime = savedResumeTime;
           await loadMovieOnTV(session, request);
+          if (tvRun && movie === currentPlayerPayload)
+            startingMovie = {movie, session, media:info, run:tvRun, at:Date.now()};
         };
-        showStatus('Waiting for the TV to start the movie…', false);
+        const attempt = tvRun ? ' · Attempt ' + tvRun.attempts + '/' + TV_SOURCE_LIMIT : '';
+        showStatus('Starting on TV · ' + (source.resolution || 'Movie') + attempt, false);
         try {
           await sendMovie(mediaUrl);
         } catch (error) {
-          if (manualSelection || session !== castContext.getCurrentSession()) throw error;
-          const direct = await directLink;
-          if (manualSelection || !direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
-          if (direct.contentType?.startsWith('video/')) contentType = direct.contentType;
+          if (manualSelection || movie !== currentPlayerPayload || session !== castContext.getCurrentSession()) throw error;
+          // A direct URL bypasses track selection. Only retry the original
+          // file when its first and default tracks both match the selection.
+          const play = new URL(resolvedSourceUrl);
+          if (play.origin !== location.origin || !relayPath.test(play.pathname)) throw error;
+          const item = movie.movieSources?.[movie.activeMovieSourceIndex];
+          if (play.search && (!item?.inspected || movie.audioIndex !== 0 ||
+              defaultAudio(item.inspected) !== 0 || !item.inspected.tracks[0]?.enabled ||
+              play.search !== '?audio=0')) throw error;
+          const path = play.search ? item.originalPath : play.pathname;
+          if (!relayPath.test(path) || tvRun?.issue || (tvRun && Date.now() - tvRun.started >= TV_RETRY_WINDOW_MS - 10000)) throw error;
+          const direct = await fetch('/api/movies/cast-url', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ playUrl: path }), signal: AbortSignal.timeout(8000)
+          }).then(r => {
+            if (r.status === 429 && tvRun) tvRun.issue = 'Source limit reached. Wait a minute and retry.';
+            return r.ok ? r.json() : null;
+          }).catch(() => null);
+          if (manualSelection || movie !== currentPlayerPayload || !direct?.ok || !/^https:\/\//i.test(direct.url) || session !== castContext.getCurrentSession()) throw error;
+          if (!item?.inspected && direct.contentType?.startsWith('video/')) contentType = direct.contentType;
           showStatus('TV could not start the first link. Trying the direct link…', false);
           mediaUrl = direct.url;
           await sendMovie(mediaUrl);
         }
+        if (movie !== currentPlayerPayload) return;
         const quality = movie.movieSources?.[movie.activeMovieSourceIndex]?.resolution || source.resolution;
         const track = movie.movieSources?.[movie.activeMovieSourceIndex]?.inspected?.tracks[movie.audioIndex];
         const details = [quality !== 'Video' ? quality : '', track && trackTitle(track, movie.audioIndex)];
@@ -1444,10 +1552,15 @@
       if (movie && phonePlaybackStopped) {
         movie.startTime = savedResumeTime;
         if (useManualSelection()) return;
-        if (signedMovie(movie) && allowAlternate && session === castContext.getCurrentSession()) {
+        if (movie !== currentPlayerPayload) return;
+        if (tvRun && allowAlternate && session === castContext.getCurrentSession()) {
+          tvRun.lastError = tvFailure(error);
+          tvRun.time = savedResumeTime;
           queueMicrotask(() => {
-            if (movie === currentPlayerPayload && castContext?.getCurrentSession() === session)
-              void scanForTV(movie,false,true);
+            if (movie !== currentPlayerPayload) return;
+            if (castContext?.getCurrentSession() === session) void scanForTV(movie,false,tvRun);
+            else if (!castContext?.getCurrentSession())
+              restoreLocalMovie(tvRun, savedResumeTime);
           });
           return;
         }
@@ -1462,23 +1575,18 @@
           return;
         }
       }
-      console.error('Cast media load failed:', error);
-      const detail = String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
+      console.error('Cast media load failed:', movie ? tvFailure(error) : error);
+      const detail = movie ? tvFailure(error) : String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
       const hint = currentPlayerPayload && currentPlayerPayload.isMovie && hasAlternateSources()
         ? ' Try another source (MP4 H.264 stereo AAC is most compatible).'
         : '';
       const message = 'Chromecast could not load this stream: ' + detail + '.' + hint;
       if (phonePlaybackStopped) {
         // Restore the phone player if TV handoff fails.
-        playSource(selectedIndex);
+        if (tvRun) restoreLocalMovie(tvRun, savedResumeTime);
+        else playSource(selectedIndex);
         if (movie) {
-          const notice = document.getElementById('castNotice');
-          if (notice) {
-            notice.textContent = 'TV playback failed · ' + contentType.replace('video/', '') + ' · ' +
-              (/^TV [a-zA-Z ()]+$/.test(detail) ? detail : 'Load failed') + ' · Dismiss';
-            notice.hidden = false;
-            notice.onclick = () => { notice.hidden = true; };
-          }
+          tvNotice('TV playback failed · ' + contentType.replace('video/', '') + ' · ' + detail);
         }
         showStatus(message + ' Restarting local playback…', hasAlternateSources());
       } else {
@@ -1501,7 +1609,7 @@
       const tracks = movie.movieSources[movie.activeMovieSourceIndex]?.inspected;
       if (tracks?.tracks.some((t,i) => i !== movie.audioIndex && castAudioScore(tracks,i) >= 0))
         return openAudioSheet();
-      return void scanForTV(movie,false,true);
+      return void scanForTV(movie);
     }
     // For a manual audio retry, prefer alternatives without surround sound.
     const index = tvCandidate(currentPlayerPayload, true, true) ?? tvCandidate(currentPlayerPayload, true);
@@ -1912,13 +2020,16 @@
   if (nextEpCancelBtn) nextEpCancelBtn.addEventListener('click', (e) => { e.stopPropagation(); hideNextEpisodeCard(true); });
   if (nextEpHeaderBtn) nextEpHeaderBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerNextEpisode(); });
 
-  function receivePayload(payload, switchingSource = false, allowAlternate = true) {
+  function receivePayload(payload, switchingSource = false, allowAlternate = true, tvRun = null) {
     if (!payload || !Array.isArray(payload.streams)) {
       showStatus('The player did not receive a valid stream list.');
       return;
     }
 
     audioScan++;
+    startingMovie = null;
+    if (!switchingSource) sentMovieSession = null;
+    preparingTVSource = false;
     localCheck++;
     if (localAudioHelp) localAudioHelp.hidden = true;
     if (audioSheet?.open) audioSheet.close();
@@ -2003,7 +2114,8 @@
           const ranked = movieSources.map((src, idx) => ({ src, idx, score: tvScore(src) }));
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
           ranked.forEach(({ src, idx }) => {
-            const recommended = src.inspected && bestAudio(src.inspected) >= 0;
+            const audio = src.inspected ? bestAudio(src.inspected) : -1;
+            const recommended = audio >= 0 && tvTrackTier(src.inspected,audio) === 0;
             const measured = src.inspected?.tracks.map(t => t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ');
             const row = document.createElement('button');
             row.type = 'button';
@@ -2013,7 +2125,7 @@
             qual.textContent = src.resolution || 'HD';
             const nameEl = document.createElement('small');
             nameEl.textContent = measured
-              ? (recommended ? 'TV audio · ' : '') + src.inspected.video + ' · ' + measured
+              ? (recommended ? 'TV audio · ' : audio >= 0 ? 'Try on TV · ' : 'Unsupported on Cast · ') + src.inspected.video + ' · ' + measured
               : (src.name || `Source ${idx + 1}`);
             const action = document.createElement('span');
             action.className = 'source-action';
@@ -2080,7 +2192,7 @@
     if (isMovie && castContext?.getCurrentSession() && !payload.localAudio) {
       if (switchingSource && signedMovie(payload) && payload.audioIndex == null)
         void scanForTV(payload,true);
-      else if (switchingSource) void castSelectedSource(allowAlternate);
+      else if (switchingSource) void castSelectedSource(allowAlternate,tvRun);
       else handOffMovie();
     } else if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
       void ensureEnglishAudio(payload, initial, !switchingSource);
