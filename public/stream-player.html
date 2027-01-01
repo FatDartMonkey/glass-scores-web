@@ -511,6 +511,13 @@
       flex-wrap: wrap;
     }
 
+    #castNotice {
+      position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
+      z-index: 50; max-width: 90vw; padding: 12px 18px; border-radius: 16px;
+      color: white; background: #311e24f5; border: 1px solid #e98a9e;
+      cursor: pointer; font: 500 14px/1.5 system-ui;
+    }
+    #castNotice[hidden] {display: none}
     .status.has-action {
       pointer-events: auto;
     }
@@ -911,6 +918,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18v3h3a3 3 0 0 0-3-3Zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10Zm20-6H3a2 2 0 0 0-2 2v2h2V6h18v12h-9v2h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>
     </button>
 
+    <button id="castNotice" type="button" aria-live="polite" hidden></button>
     <div class="status" id="playerStatus" role="status" aria-live="polite">
       <span id="playerStatusText">Preparing stream…</span>
       <button type="button" id="statusSwitchSource" class="status-action-btn" hidden>Switch source</button>
@@ -993,6 +1001,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
-  <script src="/stream-player.js?v=cast-recovery-3"></script>
+  <script src="/stream-player.js?v=cast-handoff-4"></script>
 </body>
 </html>
