@@ -576,17 +576,28 @@
     return Math.max(0, info.tracks.findIndex(t => t.enabled));
   }
   function castAudioScore(info, index) {
+    if (audioLang?.castTrackScore) return audioLang.castTrackScore(info, index, preferredLanguage);
     const track = info.tracks[index];
     if (!track || (!info.selectable && defaultAudio(info) !== index)) return -1;
-    const mp4 = info.container === 'mp4' && /^(avc1|avc3|hvc1|hev1)$/.test(info.video);
-    const webm = info.container === 'webm' && /^V_VP[89]$/.test(info.video);
-    if (!(mp4 && /^(AAC|MP3)$/.test(track.codec)) &&
-        !(webm && /^(OPUS|VORBIS)$/.test(track.codec))) return -1;
-    if (!(track.channels >= 1 && track.channels <= 2)) return -1;
-    return (matchesPreferredLanguage(track, preferredLanguage) ? 40 : 0) +
-      (isSecondaryEnglishTrack(track) ? -8 : 0) +
-      (track.codec === 'AAC' ? 12 : 0) + (track.channels === 2 ? 6 : 0) +
-      (track.enabled ? 2 : 0) + (/^avc/.test(info.video) ? 1 : 0);
+    const container = String(info.container || '').toLowerCase();
+    const video = String(info.video || '');
+    const codec = String(track.codec || '').toUpperCase().replace(/^A_/, '')
+      .replace(/^AAC\/.*$/, 'AAC').replace(/^MPEG\/L3$/, 'MP3')
+      .replace(/^EAC3$/, 'E-AC-3').replace(/^AC3$/, 'AC-3');
+    const mp4 = container === 'mp4' && /^(avc1|avc3|hvc1|hev1)$/i.test(video);
+    const webm = container === 'webm' && /^V_VP[89]$/i.test(video);
+    const mkv = container === 'mkv' && /^(V_MPEG4\/ISO\/AVC|V_MPEGH\/ISO\/HEVC|V_VP[89])$/i.test(video);
+    if (!(mp4 && /^(AAC|MP3|AC-3|E-AC-3|FLAC)$/.test(codec)) &&
+        !(webm && /^(OPUS|VORBIS)$/.test(codec)) &&
+        !(mkv && /^(AAC|MP3|OPUS|VORBIS|FLAC|AC-3|E-AC-3)$/.test(codec))) return -1;
+    const langScore = matchesPreferredLanguage(track, preferredLanguage)
+      ? (isSecondaryEnglishTrack(track) ? 80 : 160) : 0;
+    const channels = Number(track.channels) || 0;
+    return langScore + (container === 'mp4' ? 20 : container === 'webm' ? 18 : 6) +
+      (/^(avc1|avc3|V_MPEG4\/ISO\/AVC)$/i.test(video) ? 12 : /^V_VP[89]$/i.test(video) ? 8 : 4) +
+      (codec === 'AAC' ? 14 : codec === 'MP3' ? 10 : /^(OPUS|VORBIS)$/.test(codec) ? 9 : codec === 'FLAC' ? 7 : codec === 'E-AC-3' ? 5 : 3) +
+      (channels === 2 ? 14 : channels === 1 ? 9 : channels > 2 ? 1 : 5) +
+      (track.enabled ? 1 : 0);
   }
   function bestAudio(info) {
     let best = -1, score = -1;
@@ -698,10 +709,11 @@
             (height > best.height || (height === best.height && score > best.score)));
         if (beatsBest) best = {index:row.index, audio, height, score, matchesLang};
         // No need to resolve other downloads at this resolution once we have
-        // a stereo AAC match in the requested language.
+        // a universal MP4 H.264 stereo AAC match in the preferred language.
         const t = info.tracks[audio];
-        if (height >= row.height && t.codec === 'AAC' && t.channels === 2 &&
-            (!preferredLanguage || matchesLang)) break;
+        if (height >= row.height && info.container === 'mp4' && /^avc/i.test(info.video) &&
+            t.codec === 'AAC' && t.channels === 2 &&
+            (!preferredLanguage || matchesLang) && !isSecondaryEnglishTrack(t)) break;
       }
     } finally {
       if (audioScan === id) preparingTVSource = false;
@@ -716,7 +728,7 @@
       return;
     }
     if (!video.getAttribute('src') && !remoteMovie()) playSource(0);
-    const message = error || 'No verified TV audio found. Choose another source with stereo AAC.';
+    const message = error || 'No TV-compatible audio track found. Try another source (MP4, WebM, or MKV with AAC/AC-3).';
     showStatus(message,true);
     const notice = document.getElementById('castNotice');
     if (notice) {
@@ -1173,26 +1185,38 @@
   }
 
   // Only rank plausible Cast sources. The receiver confirms actual playback.
-  // Resolution wins first. Format points below 100 can only break ties.
+  // Resolution wins first. Format points below 1000 can only break ties.
   function tvScore(source) {
     if (!source) return -1;
     if (source.inspected) {
       const best = bestAudio(source.inspected);
-      return best < 0 ? -1 : actualHeight(source.inspected)*100 + castAudioScore(source.inspected,best);
+      return best < 0 ? -1 : actualHeight(source.inspected) * 1000 + castAudioScore(source.inspected, best);
     }
     const label = source.name + ' ' + source.resolution;
-    if (/av1|dolby|\bdv\b|mkv|avi|webm|dts|truehd|atmos|ac.?3|\bddp?\b|flac|opus/i.test(label)) return -1;
-    const aac = /aac/i.test(label);
-    const stereo = /stereo|2ch|\b2\.0(?!\d|\s*[GM]B)/i.test(label);
-    const surround = /[57]\.1(?!\d|\s*[GM]B)|[68]ch/i.test(label);
-    const avc = /[xh].?264|avc/i.test(label);
-    const hevc = /[xh].?265|hevc/i.test(label);
-    const mp4 = /mp4|m4v/i.test(label);
-    if (!avc && !mp4 && !aac) return -1;
-    if (!hevc && /10.?bit|hdr/i.test(label)) return -1;
-    const format = (mp4 ? 10 : 0) + (avc ? 6 : 0) + (aac ? 8 : 0)
-      + (stereo ? 6 : 0) + (surround ? 0 : 7);
-    return streamQualityRank(source) * 100 + format;
+    if (/\b(?:av1|avi|xvid|divx|dts(?:[- .]?hd)?|truehd|wmv|flv)\b/i.test(label)) return -1;
+    const mp4 = /\b(?:mp4|m4v)\b/i.test(label);
+    const webm = /\bwebm\b/i.test(label);
+    const mkv = /\bmkv\b/i.test(label);
+    const avc = /[xh].?264|\bavc\b/i.test(label);
+    const vp = /\bvp[89]\b/i.test(label);
+    const hevc = /[xh].?265|\bhevc\b/i.test(label);
+    const aac = /\baac\b/i.test(label);
+    const opusOrVorbis = /\b(?:opus|vorbis|mp3)\b/i.test(label);
+    const flac = /\bflac\b/i.test(label);
+    const eac3 = /\b(?:e[ .-]?ac[ .-]?3|ddp|dd\+|eac3)\b/i.test(label);
+    const ac3 = /\b(?:ac[ .-]?3|ac3|dd(?=[ .-]?[257][.]\d))\b/i.test(label);
+    const stereo = /\b(?:stereo|2ch|2\.0)\b(?!\s*[GM]B)/i.test(label);
+    const surround = /[57]\.1(?!\d|\s*[GM]B)|\b[68]ch\b/i.test(label);
+    const hdrPenalty = /\b(?:dolby[ .-]?vision|dovi|dv)\b/i.test(label) ? -12
+      : /\b(?:hdr10\+?|hdr)\b/i.test(label) ? -6 : 0;
+    const format = Math.max(1,
+      (mp4 ? 20 : webm ? 18 : mkv ? 6 : 10) +
+      (avc ? 12 : vp ? 8 : hevc ? 4 : 6) +
+      (aac ? 14 : opusOrVorbis ? 9 : flac ? 7 : eac3 ? 5 : ac3 ? 3 : 6) +
+      (stereo ? 14 : surround ? 1 : 8) +
+      hdrPenalty
+    );
+    return streamQualityRank(source) * 1000 + format;
   }
 
   const triedOnTV = new Set();
@@ -1441,7 +1465,7 @@
       console.error('Cast media load failed:', error);
       const detail = String(error && (error.description || error.message || error.code) || error || 'Unknown Cast error');
       const hint = currentPlayerPayload && currentPlayerPayload.isMovie && hasAlternateSources()
-        ? ' Try another source (e.g., 1080p MP4).'
+        ? ' Try another source (MP4 H.264 stereo AAC is most compatible).'
         : '';
       const message = 'Chromecast could not load this stream: ' + detail + '.' + hint;
       if (phonePlaybackStopped) {

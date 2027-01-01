@@ -94,6 +94,53 @@
     return SECONDARY_TRACK.test(String(track.name || ''));
   }
 
+  const DV_TAG = /\b(?:dolby[ .-]?vision|dovi|dv)\b/i;
+  const HDR10_PLUS_TAG = /\bhdr10\s*(?:\+|plus\b)/i;
+  const HDR10_TAG = /\bhdr10\b/i;
+  const HDR_TAG = /\bhdr\b/i;
+  const HLG_TAG = /\bhlg\b/i;
+  const BIT10_TAG = /\b(?:10[ .-]?bit|hi10p|main10)\b/i;
+  const IMAX_TAG = /\bimax(?:[ .-]?enhanced)?\b/i;
+  const JUNK_CAM_TAG = /\b(?:hdcam|camrip|hd[ .-]?ts|telesync|telecine|dvdscr|screener|workprint)\b/i;
+  const JUNK_SHORT_TAG = /\b(?:CAM|TC|SCR)\b/;
+  const TS_TAG = /\bTS\b/;
+  const REMUX_TAG = /\b(?:bd|uhd[ .-]?)?remux\b/i;
+  const BLURAY_TAG = /\b(?:blu[ .-]?ray|uhd[ .-]?bd)\b/i;
+  const BDRIP_TAG = /\b(?:bdrip|brrip)\b/i;
+  const WEBDL_TAG = /\bweb[ .-]?dl\b/i;
+  const WEBRIP_TAG = /\bweb[ .-]?rip\b/i;
+  const WEB_TAG = /\bweb\b/i;
+  const HDTV_TAG = /\bhdtv\b/i;
+  const DVDRIP_TAG = /\bdvdrip\b/i;
+  const AV1_TAG = /\bav1\b/i;
+  const HEVC_TAG = /\b(?:hevc|[xh][. ]?265)\b/i;
+  const VP9_TAG = /\bvp9\b/i;
+  const AVC_TAG = /\b(?:[xh][. ]?264|avc)\b/i;
+  const XVID_TAG = /\b(?:xvid|divx)\b/i;
+  const ATMOS_TAG = /\batmos\b/i;
+  const TRUEHD_TAG = /\btrue[ .-]?hd\b/i;
+  const DTS_HD_MA_TAG = /\bdts[ .-]?hd[ .-]?ma\b|\bdts[ :.-]?x\b/i;
+  const DTS_HD_TAG = /\bdts[ .-]?hd\b/i;
+  const DTS_TAG = /\bdts\b/i;
+  const LOSSLESS_AUDIO_TAG = /\b(?:flac|lpcm|pcm)\b/i;
+  const EAC3_TAG = /\b(?:e[ .-]?ac[ .-]?3|ddp|dd\+|eac3)\b/i;
+  const AC3_TAG = /\b(?:ac[ .-]?3|ac3|dd(?=[ .-]?[257][.]\d))\b/i;
+  const OPUS_TAG = /\bopus\b/i;
+  const AAC_TAG = /\b(?:he[ .-]?)?aac(?:[ .-]?lc)?\b/i;
+  const CH8_TAG = /\b(?:7\.1|8ch)\b/i;
+  const CH6_TAG = /\b(?:5\.1|6ch)\b/i;
+  const CH2_TAG = /\b(?:2\.0|2ch|stereo)\b/i;
+
+  function parseSizeGB(label, sizeBytes) {
+    const bytes = Number(sizeBytes);
+    if (Number.isFinite(bytes) && bytes > 0) return bytes / (1024 ** 3);
+    const match = String(label || '').match(/\b(\d+(?:[.,]\d+)?)\s*(GB|MB)\b/i);
+    if (!match) return 0;
+    const val = parseFloat(match[1].replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return match[2].toUpperCase() === 'MB' ? val / 1024 : val;
+  }
+
   function resRank(q) {
     const m = String(q || '').toLowerCase();
     if (m === '4k' || m === '2160p' || m === 'uhd') return 2160;
@@ -101,19 +148,192 @@
     return Number.isFinite(n) ? n : 0;
   }
 
+  function inferResolution(label, quality) {
+    const declared = resRank(quality);
+    if (declared > 0) return declared;
+    const raw = String(label || '').replace(/_/g, ' ');
+    const m = raw.match(/\b(4k|uhd|(?:2160|1440|1080|900|720|576|540|480|360|240)p)\b/i);
+    if (m) return resRank(m[1]);
+    const dims = raw.match(/\b\d{3,4}\s*[x×]\s*(\d{3,4})\b/i);
+    return dims ? Number(dims[1]) || 0 : 0;
+  }
+
+  function qualityProfile(label, quality, sizeBytes) {
+    const raw = String(label || '').replace(/_/g, ' ');
+    const isTsExt = /\.ts(?:\s|$)/i.test(String(label || '').trim());
+    const cleaned = isTsExt ? raw.replace(/\.ts\b/gi, '') : raw;
+    const resolution = inferResolution(raw, quality);
+    const tags = [];
+    let score = 0;
+
+    // Dominant resolution tier
+    if (resolution >= 2160) score += 4000;
+    else if (resolution >= 1440) score += 3000;
+    else if (resolution >= 1080) score += 2000;
+    else if (resolution >= 720) score += 1000;
+    else if (resolution >= 540) score += 600;
+    else if (resolution >= 480) score += 400;
+    else if (resolution >= 240) score += 200;
+    else score += 800;
+
+    // Penalize CAM / Telesync / Screener captures heavily
+    if (JUNK_CAM_TAG.test(cleaned) || JUNK_SHORT_TAG.test(cleaned) || (!isTsExt && TS_TAG.test(cleaned))) {
+      score -= 5000;
+      tags.push('CAM');
+    }
+
+    // Dynamic range (Dolby Vision, HDR10+, HDR10, HDR, HLG) + 10-bit + IMAX
+    const hasDV = DV_TAG.test(raw);
+    const hasHDR10Plus = HDR10_PLUS_TAG.test(raw);
+    const hasHDR10 = !hasHDR10Plus && HDR10_TAG.test(raw);
+    const hasHDR = !hasHDR10Plus && !hasHDR10 && HDR_TAG.test(raw);
+    const hasHLG = HLG_TAG.test(raw);
+    const hasAnyHDR = hasHDR10Plus || hasHDR10 || hasHDR;
+
+    if (hasDV && hasAnyHDR) score += 280;
+    else if (hasDV) score += 240;
+    else if (hasHDR10Plus) score += 210;
+    else if (hasHDR10) score += 170;
+    else if (hasHDR || hasHLG) score += 140;
+
+    if (hasDV) tags.push('DV');
+    if (hasHDR10Plus) tags.push('HDR10+');
+    else if (hasHDR10) tags.push('HDR10');
+    else if (hasHDR) tags.push('HDR');
+    if (hasHLG) tags.push('HLG');
+
+    if (BIT10_TAG.test(raw)) { score += 50; tags.push('10-bit'); }
+    if (IMAX_TAG.test(raw)) { score += 35; tags.push('IMAX'); }
+    if (/\b(?:repack|proper)\b/i.test(raw)) score += 10;
+
+    // Mastering / release source tier
+    if (REMUX_TAG.test(raw)) { score += 220; tags.push('Remux'); }
+    else if (BLURAY_TAG.test(raw)) { score += 140; tags.push('BluRay'); }
+    else if (BDRIP_TAG.test(raw)) { score += 95; tags.push('BDRip'); }
+    else if (WEBDL_TAG.test(raw)) { score += 115; tags.push('WEB-DL'); }
+    else if (WEBRIP_TAG.test(raw)) { score += 75; tags.push('WEBRip'); }
+    else if (WEB_TAG.test(raw)) { score += 90; tags.push('WEB'); }
+    else if (HDTV_TAG.test(raw)) { score += 30; tags.push('HDTV'); }
+    else if (DVDRIP_TAG.test(raw)) { score -= 20; tags.push('DVDRip'); }
+
+    // Video codec efficiency
+    if (AV1_TAG.test(raw)) score += 55;
+    else if (HEVC_TAG.test(raw)) score += 45;
+    else if (VP9_TAG.test(raw)) score += 30;
+    else if (AVC_TAG.test(raw)) score += 20;
+    else if (XVID_TAG.test(raw)) score -= 30;
+
+    // Audio codec + channel tier
+    if (ATMOS_TAG.test(raw)) { score += 80; tags.push('Atmos'); }
+    else if (TRUEHD_TAG.test(raw)) score += 75;
+    else if (DTS_HD_MA_TAG.test(raw)) score += 70;
+    else if (DTS_HD_TAG.test(raw)) score += 55;
+    else if (LOSSLESS_AUDIO_TAG.test(raw)) score += 50;
+    else if (EAC3_TAG.test(raw)) score += 40;
+    else if (DTS_TAG.test(raw)) score += 35;
+    else if (AC3_TAG.test(raw)) score += 25;
+    else if (OPUS_TAG.test(raw)) score += 20;
+    else if (AAC_TAG.test(raw)) score += 15;
+
+    if (CH8_TAG.test(raw)) score += 20;
+    else if (CH6_TAG.test(raw)) score += 12;
+    else if (CH2_TAG.test(raw)) score += 5;
+
+    // Gentle bitrate / file-size tiebreaker within the 6 GB cap
+    const sizeGB = parseSizeGB(raw, sizeBytes);
+    if (sizeGB > 0) score += Math.round((Math.min(sizeGB, 6) / 6) * 40);
+
+    return {
+      score,
+      resolution,
+      hasDV,
+      hasHDR: hasDV || hasAnyHDR || hasHLG,
+      tags
+    };
+  }
+
+  function qualityScore(label, quality, sizeBytes) {
+    return qualityProfile(label, quality, sizeBytes).score;
+  }
+
+  function qualityTags(label, quality) {
+    return qualityProfile(label, quality).tags;
+  }
+
   // Always keep foreign-only (rank 0) below English-capable (rank >= 1).
-  // Among English-capable streams: resolution desc -> cached first -> pure English over Multi.
+  // Among English-capable streams: cached first -> overall qualityScore desc
+  // (resolution + HDR/DV + source tier + codec + audio + size) -> pure English tiebreak.
   function compareSources(a, b) {
     const aRank = typeof a.langRank === 'number' ? a.langRank : 2;
     const bRank = typeof b.langRank === 'number' ? b.langRank : 2;
     const aEligible = aRank > 0 ? 1 : 0;
     const bEligible = bRank > 0 ? 1 : 0;
     if (aEligible !== bEligible) return bEligible - aEligible;
-    const resDiff = resRank(b.quality) - resRank(a.quality);
-    if (resDiff !== 0) return resDiff;
     const cachedDiff = Number(Boolean(b.cached)) - Number(Boolean(a.cached));
     if (cachedDiff !== 0) return cachedDiff;
+    const aScore = Number.isFinite(a.qualityScore) ? a.qualityScore : qualityScore(a.info || '', a.quality);
+    const bScore = Number.isFinite(b.qualityScore) ? b.qualityScore : qualityScore(b.info || '', b.quality);
+    if (aScore !== bScore) return bScore - aScore;
     return bRank - aRank;
+  }
+
+  function normalizeCastAudioCodec(codec) {
+    const c = String(codec || '').trim().toUpperCase().replace(/^A_/, '');
+    if (c === 'AAC' || /^AAC\//.test(c) || c === 'MP4A') return 'AAC';
+    if (c === 'MP3' || c === 'MPEG/L3' || c === '.MP3') return 'MP3';
+    if (c === 'OPUS') return 'OPUS';
+    if (c === 'VORBIS') return 'VORBIS';
+    if (c === 'FLAC') return 'FLAC';
+    if (c === 'EAC3' || c === 'E-AC-3' || c === 'EC-3') return 'E-AC-3';
+    if (c === 'AC3' || c === 'AC-3') return 'AC-3';
+    return c;
+  }
+
+  // Stratified Cast receiver compatibility score for an inspected audio track.
+  // Returns -1 only for genuinely unsupported formats (DTS, TrueHD, MLP, AV1, etc.)
+  // or non-default tracks in non-selectable containers.
+  // Tiers:
+  //   Main preferred language (+160) > secondary/commentary (+80) > other (+0)
+  //   MP4 H.264 stereo AAC > WebM VP8/VP9 stereo Opus/Vorbis > MP4 surround > MKV H.264/HEVC
+  function castTrackScore(info, index, preferredLanguage = 'eng') {
+    const tracks = info && Array.isArray(info.tracks) ? info.tracks : [];
+    const track = tracks[index];
+    if (!track) return -1;
+    const defaultIndex = Math.max(0, tracks.findIndex(t => t && t.enabled));
+    if (!info.selectable && defaultIndex !== index) return -1;
+
+    const container = String(info.container || '').toLowerCase();
+    const video = String(info.video || '');
+    const codec = normalizeCastAudioCodec(track.codec);
+
+    const mp4Video = container === 'mp4' && /^(?:avc1|avc3|hvc1|hev1)$/i.test(video);
+    const webmVideo = container === 'webm' && /^V_VP[89]$/i.test(video);
+    const mkvVideo = container === 'mkv' && /^(?:V_MPEG4\/ISO\/AVC|V_MPEGH\/ISO\/HEVC|V_VP[89])$/i.test(video);
+    if (!mp4Video && !webmVideo && !mkvVideo) return -1;
+
+    const mp4Audio = mp4Video && /^(?:AAC|MP3|AC-3|E-AC-3|FLAC)$/.test(codec);
+    const webmAudio = webmVideo && /^(?:OPUS|VORBIS)$/.test(codec);
+    const mkvAudio = mkvVideo && /^(?:AAC|MP3|OPUS|VORBIS|FLAC|AC-3|E-AC-3)$/.test(codec);
+    if (!mp4Audio && !webmAudio && !mkvAudio) return -1;
+
+    const matchesLang = matchesPreferredLanguage(track, preferredLanguage);
+    const langScore = matchesLang ? (isSecondaryEnglishTrack(track) ? 80 : 160) : 0;
+
+    const containerScore = container === 'mp4' ? 20 : container === 'webm' ? 18 : 6;
+    const videoScore = /^(?:avc1|avc3|V_MPEG4\/ISO\/AVC)$/i.test(video) ? 12
+      : /^V_VP[89]$/i.test(video) ? 8
+      : 4;
+    const audioScore = codec === 'AAC' ? 14
+      : codec === 'MP3' ? 10
+      : (codec === 'OPUS' || codec === 'VORBIS') ? 9
+      : codec === 'FLAC' ? 7
+      : codec === 'E-AC-3' ? 5
+      : 3;
+    const channels = Number(track.channels) || 0;
+    const channelScore = channels === 2 ? 14 : channels === 1 ? 9 : channels > 2 ? 1 : 5;
+    const defaultScore = track.enabled ? 1 : 0;
+
+    return langScore + containerScore + videoScore + audioScore + channelScore + defaultScore;
   }
 
   const api = {
@@ -124,6 +344,11 @@
     isForeignTrack,
     isSecondaryEnglishTrack,
     matchesPreferredLanguage,
+    castTrackScore,
+    parseSizeGB,
+    qualityProfile,
+    qualityScore,
+    qualityTags,
     resRank,
     compareSources
   };

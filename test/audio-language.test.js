@@ -92,3 +92,82 @@ test('movie-addon sources() sorts English 1080p ahead of French-only 4K', () => 
   assert.ok(sources[2].info.includes('Non-English'));
   assert.ok(!sources[1].info.includes(key));
 });
+
+test('qualityScore ranks DV/HDR10+/Remux/Atmos/codec/size accurately and rejects CAM/TS', () => {
+  const dvHdrRemux = lang.qualityScore('Movie.2024.2160p.UHD.BluRay.Remux.DV.HDR10+.10bit.HEVC.TrueHD.Atmos.7.1', '4K', 5.5 * 1024 ** 3);
+  const dvWebDl = lang.qualityScore('Movie.2024.2160p.WEB-DL.DoVi.HEVC.DDP5.1.Atmos', '4K', 4.8 * 1024 ** 3);
+  const hdr10Bluray = lang.qualityScore('Movie.2024.2160p.BluRay.HDR10.x265.DDP5.1', '4K', 5.0 * 1024 ** 3);
+  const sdrWebrip = lang.qualityScore('Movie.2024.2160p.WEBRip.x265.AAC.2.0', '4K', 3.0 * 1024 ** 3);
+  const hd1080 = lang.qualityScore('Movie.2024.1080p.BluRay.x264.DTS.5.1', '1080p', 4.2 * 1024 ** 3);
+  const hd720 = lang.qualityScore('Movie.2024.720p.WEB-DL.x264.AAC', '720p', 1.4 * 1024 ** 3);
+  const fake4kCam = lang.qualityScore('Movie.2024.2160p.HDCAM.AAC', '4K', 2.0 * 1024 ** 3);
+
+  assert.ok(dvHdrRemux > dvWebDl);
+  assert.ok(dvWebDl > hdr10Bluray);
+  assert.ok(hdr10Bluray > sdrWebrip);
+  assert.ok(sdrWebrip > hd1080);
+  assert.ok(hd1080 > hd720);
+  assert.ok(hd720 > fake4kCam);
+
+  const profile = lang.qualityProfile('Movie.2024.2160p.IMAX.BluRay.DV.HDR10+.10-bit.Atmos', '4K');
+  assert.equal(profile.hasDV, true);
+  assert.equal(profile.hasHDR, true);
+  assert.deepEqual(profile.tags, ['DV', 'HDR10+', '10-bit', 'IMAX', 'BluRay', 'Atmos']);
+
+  // .ts file extension must not be flagged as a Telesync CAM capture
+  const tsProfile = lang.qualityProfile('Movie.2024.1080p.WEB-DL.AAC.ts', '1080p');
+  assert.ok(!tsProfile.tags.includes('CAM'));
+  assert.ok(tsProfile.score > 2000);
+});
+
+test('movie-addon sources() chooses 4K DV HDR10 Atmos over 4K SDR and CAM', () => {
+  const sources = addon.sources([
+    { url: 'https://cdn.torbox.app/cam', name: '[TB+] Torrentio 4k', title: 'Movie.2024.2160p.HDCAM.AAC 2.0 GB' },
+    { url: 'https://cdn.torbox.app/sdr', name: '[TB+] Torrentio 4k', title: 'Movie.2024.2160p.WEBRip.x265.AAC 2.8 GB' },
+    { url: 'https://cdn.torbox.app/dv', name: '[TB+] Torrentio 4k', title: 'Movie.2024.2160p.WEB-DL.DV.HDR10+.10bit.HEVC.DDP5.1.Atmos 5.1 GB' },
+    { url: 'https://cdn.torbox.app/hdr', name: '[TB+] Torrentio 4k', title: 'Movie.2024.2160p.BluRay.HDR10.x265.DDP5.1 4.6 GB' },
+    { url: 'https://cdn.torbox.app/hd', name: '[TB+] Torrentio 1080p', title: 'Movie.2024.1080p.WEB-DL.x264.AAC 2.1 GB' }
+  ]);
+  assert.deepEqual(sources.map(s => s.url.split('/').pop()), ['dv', 'hdr', 'sdr', 'hd', 'cam']);
+  assert.ok(sources[0].info.includes('DV'));
+  assert.ok(sources[0].info.includes('HDR10+'));
+  assert.ok(sources[0].info.includes('Atmos'));
+});
+
+test('castTrackScore allows MKV, WebM, and surround tracks while ranking universal MP4 H.264 AAC 2.0 and main English highest', () => {
+  const mk = (container, video, tracks, selectable = true) => ({ container, video, tracks, selectable });
+
+  const mp4EngStereo = lang.castTrackScore(mk('mp4', 'avc1', [{ language: 'eng', codec: 'AAC', channels: 2, enabled: true }]), 0);
+  const webmEngOpus = lang.castTrackScore(mk('webm', 'V_VP9', [{ language: 'eng', codec: 'OPUS', channels: 2, enabled: true }]), 0);
+  const mp4Eng51 = lang.castTrackScore(mk('mp4', 'avc1', [{ language: 'eng', codec: 'AAC', channels: 6, enabled: true }]), 0);
+  const mkvEngAac2 = lang.castTrackScore(mk('mkv', 'V_MPEG4/ISO/AVC', [{ language: 'eng', codec: 'AAC/MPEG4/LC', channels: 2, enabled: true }]), 0);
+  const mkvEngHevcEac3 = lang.castTrackScore(mk('mkv', 'V_MPEGH/ISO/HEVC', [{ language: 'eng', codec: 'EAC3', channels: 6, enabled: true }]), 0);
+  const mkvEngAc371 = lang.castTrackScore(mk('mkv', 'V_MPEG4/ISO/AVC', [{ language: 'eng', codec: 'AC3', channels: 8, enabled: true }]), 0);
+  const mkvEngFlac = lang.castTrackScore(mk('mkv', 'V_MPEG4/ISO/AVC', [{ language: 'eng', codec: 'FLAC', channels: 2, enabled: true }]), 0);
+  const mp4EngCommentary = lang.castTrackScore(mk('mp4', 'avc1', [{ language: 'eng', name: 'Director Commentary', codec: 'AAC', channels: 2, enabled: true }]), 0);
+  const mp4RusStereo = lang.castTrackScore(mk('mp4', 'avc1', [{ language: 'rus', codec: 'AAC', channels: 2, enabled: true }]), 0);
+
+  // All valid MKV, WebM, surround, AC-3, E-AC-3, FLAC tracks are accepted
+  for (const s of [mp4EngStereo, webmEngOpus, mp4Eng51, mkvEngAac2, mkvEngHevcEac3, mkvEngAc371, mkvEngFlac, mp4EngCommentary, mp4RusStereo]) {
+    assert.ok(s >= 0, `expected non-negative score, got ${s}`);
+  }
+
+  // Exact stratified ordering
+  assert.ok(mp4EngStereo > webmEngOpus);
+  assert.ok(webmEngOpus > mp4Eng51);
+  assert.ok(mp4Eng51 > mkvEngAac2);
+  assert.ok(mkvEngAac2 > mkvEngHevcEac3);
+  assert.ok(mkvEngHevcEac3 > mp4EngCommentary);
+  assert.ok(mp4EngCommentary > mp4RusStereo);
+
+  // Genuinely unsupported formats and non-selectable non-default tracks are rejected
+  assert.equal(lang.castTrackScore(mk('mkv', 'V_MPEG4/ISO/AVC', [{ language: 'eng', codec: 'DTS', channels: 6, enabled: true }]), 0), -1);
+  assert.equal(lang.castTrackScore(mk('mkv', 'V_MPEGH/ISO/HEVC', [{ language: 'eng', codec: 'TRUEHD', channels: 8, enabled: true }]), 0), -1);
+  assert.equal(lang.castTrackScore(mk('mp4', 'av01', [{ language: 'eng', codec: 'AAC', channels: 2, enabled: true }]), 0), -1);
+  assert.equal(lang.castTrackScore(mk('mkv', 'V_AV1', [{ language: 'eng', codec: 'OPUS', channels: 2, enabled: true }]), 0), -1);
+  assert.equal(lang.castTrackScore(mk('mp4', 'avc1', [
+    { language: 'rus', codec: 'AAC', channels: 2, enabled: true },
+    { language: 'eng', codec: 'AAC', channels: 2, enabled: false }
+  ], false), 1), -1);
+});
+

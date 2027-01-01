@@ -319,15 +319,25 @@
   function mediaHints(stream) {
     const label = [stream.behaviorHints?.filename, stream.title, stream.description, stream.name]
       .filter(Boolean).join(' ').replace(/_/g, ' ');
+    const lang = window.AudioLanguage;
+    const qTags = lang ? lang.qualityTags(label) : [];
     const video = label.match(/\b(HEVC|H[. ]?26[45]|x26[45]|AV1|AVC)\b/i)?.[0] || '';
     const container = label.match(/\b(mp4|m4v|mkv|webm|mov|avi)\b/i)?.[1]?.toUpperCase() || '';
-    const sound = label.match(/\b(?:true[ .-]?hd|dts(?:[ .-]?hd)?|e[ .-]?ac[ .-]?3|ac[ .-]?3|ddp|dd\+|dd(?=[ .-]?[257][.]\d)|atmos|(?:he[ .-]?)?aac(?:[ .-]?lc)?|flac|opus|mp3)(?=[^a-z]|$)/i);
+    const sound = label.match(/\b(?:true[ .-]?hd|dts(?:[ .-]?hd(?:[ .-]?ma)?)?|e[ .-]?ac[ .-]?3|ac[ .-]?3|ddp|dd\+|dd(?=[ .-]?[257][.]\d)|atmos|(?:he[ .-]?)?aac(?:[ .-]?lc)?|flac|opus|mp3)(?=[^a-z]|$)/i);
     const audio = sound ? sound[0].toUpperCase().replace(/[ .-]/g, '') : '';
     const tail = sound ? label.slice(sound.index + sound[0].length, sound.index + sound[0].length + 16) : '';
     const channels = tail.match(/^[ .-]*([1257][.][01]|[268]ch|stereo)(?!\d)/i)?.[1] ||
       label.match(/\b(stereo|[268]ch|[57]\.1)\b/i)?.[1] || '';
-    const flags = label.match(/\b(?:10[ .-]?bit|HDR(?:10)?|Dolby[ .-]?Vision|DV)\b/i)?.[0] || '';
-    return [video, container, audio, channels, flags].filter(Boolean).join(' · ');
+    const parts = [];
+    const seen = new Set();
+    for (const part of [...qTags, video, container, audio, channels]) {
+      if (!part) continue;
+      const key = part.toLowerCase().replace(/[ .-]/g, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      parts.push(part);
+    }
+    return parts.join(' · ');
   }
 
   const lookups = new Map();
@@ -371,6 +381,7 @@
       labels.set(hash, {
         quality: movieResolution(s),
         formats: mediaHints(s),
+        rawText: langText,
         langRank: audioLang ? audioLang.englishLanguageRank(langText) : 2,
         langTag: audioLang ? audioLang.languageLabel(langText) : '',
         epSize: isSeries ? parseTorrentioEpisodeSize(s.title || s.description) : ''
@@ -387,11 +398,15 @@
       const sizeText = s.isPack
         ? (label.epSize || (s.size / 1024 ** 3).toFixed(2) + ' GB')
         : (s.size / 1024 ** 3).toFixed(2) + ' GB';
+      const score = audioLang
+        ? audioLang.qualityScore(label.rawText, label.quality, s.isPack ? 0 : s.size)
+        : undefined;
       return {
         ticket: s.ticket,
         cached: true,
         quality: label.quality,
         langRank: label.langRank,
+        qualityScore: score,
         info: [sizeText, label.langTag, label.formats, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
       };
     });
@@ -1196,6 +1211,10 @@
           const extra = mediaHints(original).split(' · ').filter(tag =>
             tag && !choice.info.toLowerCase().includes(tag.toLowerCase()));
           choice.info = [choice.info, ...extra].join(' · ');
+          if (window.AudioLanguage) {
+            const rawText = [original.behaviorHints?.filename, original.name, original.title, original.description].filter(Boolean).join(' ');
+            choice.qualityScore = window.AudioLanguage.qualityScore(rawText, choice.quality);
+          }
         }
         if (window.AudioLanguage) choices.sort(window.AudioLanguage.compareSources);
       }

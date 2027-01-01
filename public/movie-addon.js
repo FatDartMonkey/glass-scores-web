@@ -150,11 +150,27 @@
       const label = [s.name, s.title || s.description].filter(Boolean).join(' ').replace(/\s+/g, ' ');
       const quality = label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video';
       const size = label.match(/\b\d+(?:[.,]\d+)?\s*[GM]B\b/i)?.[0];
-      const tags = label.match(/\b(?:HEVC|H[. ]?26[45]|x26[45]|AV1|DV|HDR10|HDR|BluRay|WEB-DL|MP4|MKV|AAC|Atmos)\b/ig) || [];
+      const tags = label.match(/\b(?:HEVC|H[. ]?26[45]|x26[45]|AV1|DV|Dolby[ .-]?Vision|HDR10(?:\+|Plus)?|HDR|HLG|10[ .-]?bit|IMAX|Remux|BluRay|WEB-DL|WEBRip|MP4|MKV|TrueHD|DTS(?:-HD(?: MA)?)?|DDP|EAC3|AC3|AAC|Atmos)\b/ig) || [];
       const langRank = lang ? lang.englishLanguageRank(rawLabel) : 2;
       const langTag = lang ? lang.languageLabel(rawLabel) : '';
-      const info = [size, langTag, ...new Set(tags.map(x => x.toUpperCase()))].filter(Boolean).join(' · ');
-      results.push({ url, quality, info: info || 'TorBox', cached: /\[TB\+\]/i.test(label), langRank });
+      const profile = lang ? lang.qualityProfile(rawLabel, quality) : null;
+      const mergedTags = [];
+      const seenTags = new Set();
+      for (const t of [...(profile ? profile.tags : []), ...tags.map(x => x.toUpperCase())]) {
+        const key = t.toLowerCase().replace(/[ .-]/g, '');
+        if (!t || seenTags.has(key)) continue;
+        seenTags.add(key);
+        mergedTags.push(t);
+      }
+      const info = [size, langTag, ...mergedTags].filter(Boolean).join(' · ');
+      results.push({
+        url,
+        quality,
+        info: info || 'TorBox',
+        cached: /\[TB\+\]/i.test(label),
+        langRank,
+        qualityScore: profile ? profile.score : undefined
+      });
     }
     if (lang) {
       results.sort(lang.compareSources);
