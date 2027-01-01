@@ -1070,11 +1070,16 @@ async function sharedMovies(request, env, url) {
   for (let n = 0; n < 5; n++) {
     if (!allowedApi(target) && !allowedMedia(target)) return fail(502, "Unexpected provider response");
     let upstream;
+    // Limit time to response headers. A Range body can stream for hours.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
     try {
       upstream = await fetch(target.href, { method: request.method, redirect: "manual",
-        headers: range ? { Range: range } : {}, signal: AbortSignal.timeout(25000) });
+        headers: range ? { Range: range } : {}, signal: controller.signal });
     } catch {
       return fail(502, "Provider unreachable");
+    } finally {
+      clearTimeout(timer);
     }
     if ([301, 302, 303, 307, 308].includes(upstream.status)) {
       await upstream.body?.cancel();
