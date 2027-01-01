@@ -37,10 +37,17 @@
     return base + '/stream/movie/' + id + '.json';
   }
 
-  function catalogURL(search, genre, type = 'movie') {
+  function catalogURL(search, genre, type = 'movie', options = {}) {
     const safeType = typeOK(type) ? type : 'movie';
-    const extra = search ? 'search=' + encodeURIComponent(search) : genre ? 'genre=' + encodeURIComponent(genre) : '';
-    return catalog + '/catalog/' + safeType + '/top' + (extra ? '/' + extra : '') + '.json';
+    const rawCat = options && typeof options === 'object' ? options.catalogId : '';
+    const catalogId = ['top', 'year', 'imdbRating'].includes(rawCat) ? rawCat : 'top';
+    const skip = options && Number.isInteger(options.skip) && options.skip > 0 ? options.skip : 0;
+    const extraParts = [];
+    if (search) extraParts.push('search=' + encodeURIComponent(search));
+    else if (genre) extraParts.push('genre=' + encodeURIComponent(genre));
+    if (skip > 0) extraParts.push('skip=' + skip);
+    const extra = extraParts.join('&');
+    return catalog + '/catalog/' + safeType + '/' + catalogId + (extra ? '/' + extra : '') + '.json';
   }
 
   function mediaURL(value) {

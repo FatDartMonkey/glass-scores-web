@@ -171,3 +171,45 @@ test('castTrackScore allows MKV, WebM, and surround tracks while ranking univers
   ], false), 1), -1);
 });
 
+test('isMobileDevice distinguishes mobile phones/tablets from PCs and touchscreen laptops', () => {
+  // Mobile devices
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' }), true);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15' }), true);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 }), true);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36' }), true);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X910) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36' }), true);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (X11; Linux)', userAgentData: { mobile: true } }), true);
+
+  // Desktop PCs (including Windows touchscreen laptops)
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 0 }), false);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 10 }), false);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 0 }), false);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }), false);
+  assert.equal(lang.isMobileDevice({ userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 10 }), false);
+});
+
+test('is4KStream and filterStreamsForDevice allow 4K on PCs and strip 4K on mobile', () => {
+  const s4k = { quality: '4K', info: '5.2 GB · DV · HDR10+' };
+  const s2160 = { resolution: '2160p', name: 'Movie 2160p WEB-DL' };
+  const sUhd = { name: 'Movie.2025.UHD.BluRay.HEVC' };
+  const sDims = { title: 'Movie 3840x2160 HEVC' };
+  const sSize = { width: 3840, height: 1600 };
+  const s1440 = { quality: '1440p', info: '3.2 GB' };
+  const s1080 = { quality: '1080p', info: '2.8 GB · HDR' };
+  const s720 = { resolution: '720p', name: 'Movie 720p WEB-DL' };
+  const sUnknown = { quality: 'Video', info: '1.1 GB' };
+
+  for (const item of [s4k, s2160, sUhd, sDims, sSize]) {
+    assert.equal(lang.is4KStream(item), true);
+  }
+  for (const item of [s1440, s1080, s720, sUnknown]) {
+    assert.equal(lang.is4KStream(item), false);
+  }
+
+  const all = [s4k, s2160, sUhd, sDims, sSize, s1440, s1080, s720, sUnknown];
+  assert.deepEqual(lang.filterStreamsForDevice(all, false), all);
+  assert.deepEqual(lang.filterStreamsForDevice(all, true), [s1440, s1080, s720, sUnknown]);
+  assert.deepEqual(lang.filterStreamsForDevice([s4k, s2160], true), []);
+});
+
+

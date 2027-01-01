@@ -9,10 +9,11 @@
   <title>Movies & Shows · Glass Streams</title>
   <link rel="icon" type="image/png" href="/icons/icon-192.png?v=glass-streams-1">
   <link rel="apple-touch-icon" href="/icons/icon-180.png?v=glass-streams-1">
-  <link rel="stylesheet" href="/movies.css?v=season-scroll-20270102">
-  <script defer src="/audio-language.js?v=cast-codecs-20270101"></script>
-  <script defer src="/movie-addon.js?v=quality-rank-20270101"></script>
-  <script defer src="/movies.js?v=quality-rank-20270101"></script>
+  <link rel="stylesheet" href="/movies.css?v=discover-20270103">
+  <script defer src="/audio-language.js?v=mobile-no4k-20270101"></script>
+  <script defer src="/movie-discover.js?v=discover-20270103"></script>
+  <script defer src="/movie-addon.js?v=discover-20270101"></script>
+  <script defer src="/movies.js?v=mobile-no4k-20270101"></script>
   <link rel="stylesheet" href="/preferences.css">
   <script src="/preferences.js"></script>
 </head>
@@ -27,6 +28,7 @@
   </div>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
     <symbol id="homeIcon" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></symbol>
+    <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16.2 7.8-2.4 6-6 2.4 2.4-6 6-2.4Z"/></symbol>
     <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol>
     <symbol id="back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
@@ -35,6 +37,8 @@
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="shuffle" viewBox="0 0 24 24"><path d="m18 4 3 3-3 3"/><path d="m18 14 3 3-3 3"/><path d="M3 7h4c3 0 5 10 9 10h5"/><path d="M3 17h4c2 0 3.3-2 4.3-4.2"/><path d="M13.5 9.2C14.3 7.8 15.2 7 16 7h5"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
     <symbol id="sports" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10h2m-2 4h2m6-4h2m-2 4h2"/></symbol>
     <symbol id="rtFresh" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" fill="#fa320a" stroke="none"/><path d="M12 6c0-1.6 1-2.8 2.2-3.2M12 6.5 9.2 4.8l1.6 2.8-2.8.6 3 .9L12 11l1-1.9 3-.9-2.8-.6 1.6-2.8Z" fill="#2db43e" stroke="none"/></symbol>
     <symbol id="rtRotten" viewBox="0 0 24 24"><path d="m12 3 2.1 4.4 4.9-1.2-2.2 4.3 4.2 2.9-4.7 1.3.7 4.9-4.3-2.5L9.2 21l.2-4.9-4.8-.9 3.6-3.4-2.1-4.5 4.7 1.6Z" fill="#46be4f" stroke="none"/></symbol>
@@ -43,6 +47,7 @@
     <a class="scores brand" href="/" aria-label="Glass Streams home">GLASS <span>STREAMS</span></a>
     <nav aria-label="Browse">
       <a href="#home" aria-current="page"><svg><use href="#homeIcon"/></svg>Home</a>
+      <a href="#discover"><svg><use href="#compass"/></svg>Discover</a>
       <a href="#search"><svg><use href="#magnify"/></svg>Search</a>
       <a href="#library"><svg><use href="#bookmark"/></svg>My list</a>
       <a href="/#sports"><svg><use href="#sports"/></svg>Sports</a>
@@ -60,21 +65,139 @@
           <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
           <button type="button" data-filter="series" aria-pressed="false">Shows</button>
         </div>
+        <div class="filterRowActions">
+          <button type="button" class="quickActionBtn" id="homeSurpriseBtn"><svg><use href="#shuffle"/></svg>Surprise me</button>
+          <button type="button" class="quickActionBtn" id="homeDiscoverBtn"><svg><use href="#compass"/></svg>Genres &amp; franchises</button>
+        </div>
       </div>
       <div id="shelves"></div>
     </div>
-    <section id="browse" hidden>
+
+    <section id="discover" hidden aria-labelledby="discoverTitle">
       <div class="browseHead">
-        <h1 id="viewName">Search</h1>
-        <div class="typeFilter" id="browseTypeFilter" role="tablist" aria-label="Filter results by type">
-          <button type="button" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
-          <button type="button" data-filter="series" aria-pressed="false">Shows</button>
+        <div>
+          <h1 id="discoverTitle">Discover</h1>
+          <p class="viewSub" id="discoverSummary" role="status">Explore by genre, franchise, or release year.</p>
+        </div>
+        <div class="browseHeadActions">
+          <div class="typeFilter" id="discoverTypeFilter" role="tablist" aria-label="Filter discover by type">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
+            <button type="button" data-filter="series" aria-pressed="false">Shows</button>
+          </div>
+          <button type="button" class="quickActionBtn" id="discoverSurpriseBtn"><svg><use href="#shuffle"/></svg>Surprise me</button>
         </div>
       </div>
-      <input id="query" type="search" autocomplete="off" placeholder="Search movies or shows" aria-label="Search movies or shows" maxlength="100">
-      <p id="message" role="status"></p>
-      <div id="results"></div>
+
+      <div class="discoverBar">
+        <div class="modeTabs" id="discoverModeTabs" role="tablist" aria-label="Browse mode">
+          <button type="button" data-mode="genre" aria-pressed="true">Genres</button>
+          <button type="button" data-mode="franchise" aria-pressed="false">Franchises</button>
+          <button type="button" data-mode="year" aria-pressed="false">By Year</button>
+        </div>
+
+        <div class="discoverSelects">
+          <label class="selectWrap" id="discoverFeedWrap">
+            <span>Feed</span>
+            <select id="discoverFeed" aria-label="Catalog feed">
+              <option value="top">Popular</option>
+              <option value="imdbRating">Top rated</option>
+              <option value="year:2026">New in 2026</option>
+              <option value="year:2025">2025</option>
+            </select>
+          </label>
+          <label class="selectWrap">
+            <span>Sort</span>
+            <select id="discoverSort" aria-label="Sort results">
+              <option value="popular">Most popular</option>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="rating">Highest rated</option>
+              <option value="title">Title A–Z</option>
+              <option value="runtime">Shortest runtime</option>
+            </select>
+          </label>
+          <label class="selectWrap">
+            <span>Rating</span>
+            <select id="discoverMinRating" aria-label="Minimum rating">
+              <option value="0">Any rating</option>
+              <option value="6">6.0+</option>
+              <option value="7">7.0+</option>
+              <option value="8">8.0+</option>
+            </select>
+          </label>
+          <label class="selectWrap" id="discoverDecadeWrap">
+            <span>Era</span>
+            <select id="discoverDecade" aria-label="Release era">
+              <option value="all">All eras</option>
+              <option value="2020s">2020s</option>
+              <option value="2010s">2010s</option>
+              <option value="2000s">2000s</option>
+              <option value="1990s">1990s</option>
+              <option value="1980s">1980s</option>
+              <option value="classic">Pre-1980</option>
+            </select>
+          </label>
+          <button type="button" class="textResetBtn" id="discoverResetBtn" hidden>Reset</button>
+        </div>
+      </div>
+
+      <div id="genreStrip" class="chipStrip" role="tablist" aria-label="Genres"></div>
+      <div id="yearStrip" class="chipStrip" role="tablist" aria-label="Release years" hidden></div>
+      <div id="franchisePanel" hidden>
+        <div class="franchiseSearchRow">
+          <input id="franchiseFilterInput" type="search" autocomplete="off" placeholder="Filter franchises (e.g. Star Wars, Batman, Dune…)" aria-label="Filter franchises" maxlength="60">
+        </div>
+        <div id="franchiseGrid" class="franchiseGrid" role="list" aria-label="Franchises"></div>
+      </div>
+
+      <p id="discoverMessage" class="viewMessage" role="status"></p>
+      <div id="discoverResults" class="cardGrid"></div>
+      <div class="loadMoreWrap">
+        <button type="button" class="loadMoreBtn" id="discoverMore" hidden>Load more titles</button>
+      </div>
+    </section>
+
+    <section id="browse" hidden>
+      <div class="browseHead">
+        <div>
+          <h1 id="viewName">Search</h1>
+          <p class="viewSub" id="browseStats" role="status" hidden></p>
+        </div>
+        <div class="browseHeadActions">
+          <div class="typeFilter" id="browseTypeFilter" role="tablist" aria-label="Filter results by type">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="movie" aria-pressed="false">Movies</button>
+            <button type="button" data-filter="series" aria-pressed="false">Shows</button>
+          </div>
+          <label class="selectWrap" id="browseSortWrap">
+            <span>Sort</span>
+            <select id="browseSort" aria-label="Sort list or search results">
+              <option value="popular">Default order</option>
+              <option value="rating">Highest rated</option>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="title">Title A–Z</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="searchRow">
+        <input id="query" type="search" autocomplete="off" placeholder="Search movies, shows, actors, or franchises" aria-label="Search movies or shows" maxlength="100">
+        <input id="libraryFilter" type="search" autocomplete="off" placeholder="Filter My list by title or genre" aria-label="Filter My list" maxlength="80" hidden>
+      </div>
+      <div id="searchExtras" hidden>
+        <div id="recentSearches" class="recentSearches" hidden></div>
+        <div class="searchFranchiseBlock">
+          <div class="subHeading">
+            <h2>Browse franchises</h2>
+            <a class="inlineActionLink" href="#discover?mode=franchise">See all</a>
+          </div>
+          <div id="searchFranchiseChips" class="chipStrip"></div>
+        </div>
+      </div>
+      <p id="message" class="viewMessage" role="status"></p>
+      <div id="results" class="cardGrid"></div>
     </section>
     <p id="notice" role="status">Loading movies and shows…</p>
   </main>
@@ -110,6 +233,13 @@
         <div id="seasonTabs" class="seasonTabs" role="tablist" aria-label="Seasons"></div>
         <p id="episodeStatus" class="small" role="status"></p>
         <div id="episodeList" class="episodeList"></div>
+      </section>
+      <section id="similarPanel" hidden>
+        <div class="similarHead">
+          <h3>More like this</h3>
+          <button type="button" class="inlineActionLink" id="similarBrowseGenre" hidden>Browse genre</button>
+        </div>
+        <div id="similarTrack" class="similarTrack"></div>
       </section>
     </div>
   </dialog>

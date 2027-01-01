@@ -336,6 +336,38 @@
     return langScore + containerScore + videoScore + audioScore + channelScore + defaultScore;
   }
 
+  function isMobileDevice(env) {
+    const nav = env || (typeof navigator !== 'undefined' ? navigator : null);
+    if (!nav) return false;
+    if (nav.userAgentData && nav.userAgentData.mobile === true) return true;
+    const ua = String(nav.userAgent || '');
+    const platform = String(nav.platform || '');
+    const touchPoints = Number(nav.maxTouchPoints || 0);
+    if (/iPhone|iPod|iPad|Android|webOS|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) return true;
+    // iPadOS 13+ reports Macintosh / MacIntel in its user agent.
+    if (platform === 'MacIntel' && touchPoints > 1) return true;
+    return false;
+  }
+
+  function is4KStream(item) {
+    if (!item) return false;
+    if (typeof item === 'string') return inferResolution(item, '') >= 2160;
+    const declared = item.resolution || item.quality || item.videoQuality || item.video_resolution || '';
+    if (resRank(declared) >= 2160) return true;
+    const height = Number(item.height || item.videoHeight || 0);
+    const width = Number(item.width || 0);
+    if (height >= 2160 || width >= 3840) return true;
+    const text = [item.info, item.name, item.title, item.description, item.url].filter(Boolean).join(' ');
+    return inferResolution(text, declared) >= 2160;
+  }
+
+  function filterStreamsForDevice(list, mobile) {
+    const items = Array.isArray(list) ? list : [];
+    const isMob = typeof mobile === 'boolean' ? mobile : isMobileDevice();
+    if (!isMob) return items.slice();
+    return items.filter(item => !is4KStream(item));
+  }
+
   const api = {
     normalizeLanguage,
     englishLanguageRank,
@@ -350,7 +382,10 @@
     qualityScore,
     qualityTags,
     resRank,
-    compareSources
+    compareSources,
+    isMobileDevice,
+    is4KStream,
+    filterStreamsForDevice
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.AudioLanguage = api;

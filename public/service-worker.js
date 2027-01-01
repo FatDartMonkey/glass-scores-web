@@ -1,14 +1,14 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v118';
+const CACHE_NAME = 'scores-and-streams-shell-v120';
 const SHELL_ASSETS = [
   '/', '/index.html', '/styles.css', '/sports-home.css', '/nuvio-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
   '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png',
-  '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/web-stream-player.js', '/cast-bootstrap.js', '/vendor/hls.min.js'
+  '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/movie-discover.js', '/web-stream-player.js', '/cast-bootstrap.js', '/vendor/hls.min.js'
 ];
 const NETWORK_FIRST_ASSETS = new Set([
   '/index.html', '/styles.css', '/sports-home.css', '/nuvio-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
-  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/web-stream-player.js'
+  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/movie-discover.js', '/web-stream-player.js'
 ]);
 
 self.addEventListener('install', (event) => {
