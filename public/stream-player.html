@@ -176,25 +176,13 @@
 
     .player-header > * { pointer-events: auto; }
 
-    body.player-chrome-hidden .player-header,
-    body.fullscreen .player-header {
+    /* Fullscreen uses the same click targets as windowed playback.
+       Disable the buttons only while the toolbar is actually hidden. */
+    body.player-chrome-hidden .player-header {
       opacity: 0;
       transform: translateY(-16px);
-      pointer-events: none;
     }
-
-    body.player-chrome-hidden .player-header > *,
-    body.fullscreen .player-header > * {
-      pointer-events: none;
-    }
-
-    /* Keep header usable in fullscreen when user moves mouse / taps */
-    body.fullscreen .video-stage.controls-visible ~ .player-header,
-    body.fullscreen:not(.player-chrome-hidden) .player-header {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-    }
+    body.player-chrome-hidden .player-header > * { pointer-events: none; }
 
     .header-left {
       display: flex;
@@ -744,6 +732,17 @@
       flex: 1 1 auto;
     }
 
+    .source-row.tv-choice small { color: #a1edcf; }
+    #sourceSheetList { grid-template-columns: minmax(0, 1fr); }
+    #sourceSheetList .source-row { min-width: 0; }
+    #sourceSheetList small { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    #sourceSheetList .source-row:focus-visible { outline: 2px solid #a7c5ff; }
+    @media (max-width: 520px) {
+      #sourceSheetList .source-row { gap: 8px; padding: 12px 8px; }
+      #sourceSheetList strong { min-width: 44px; font-size: 12px; }
+      #sourceSheetList small { font-size: 12px; }
+    }
+
     .source-row .source-action {
       margin-left: auto;
       color: var(--text);
@@ -921,6 +920,7 @@
     <button id="castNotice" type="button" aria-live="polite" hidden></button>
     <div class="status" id="playerStatus" role="status" aria-live="polite">
       <span id="playerStatusText">Preparing stream…</span>
+      <button type="button" id="tvAudioHelp" class="status-action-btn" hidden>No sound? Try another source</button>
       <button type="button" id="statusSwitchSource" class="status-action-btn" hidden>Switch source</button>
     </div>
 
@@ -964,7 +964,7 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7V5Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></svg>
         <span class="hide-sm">Next ep</span>
       </button>
-      <button id="sourcePickerBtn" class="nav-pill-btn" type="button" aria-haspopup="dialog" aria-controls="sourceSheet" disabled>
+      <button id="sourcePickerBtn" title="Sources (S)" aria-label="Sources" class="nav-pill-btn" type="button" aria-haspopup="dialog" aria-controls="sourceSheet" disabled>
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>
         <span id="sourcePickerLabel" class="hide-sm">Sources</span>
       </button>
@@ -1001,6 +1001,6 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
-  <script src="/stream-player.js?v=cast-handoff-4"></script>
+  <script src="/stream-player.js?v=tv-audio-5"></script>
 </body>
 </html>
