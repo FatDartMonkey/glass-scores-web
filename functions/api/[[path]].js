@@ -1120,18 +1120,6 @@ async function sharedMovies(request, env, url) {
     if (/\.avi$/i.test(n)) return "video/x-msvideo";
     return "";
   };
-  const sniffMagicMime = bytes => {
-    if (!bytes || bytes.length < 8) return "";
-    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
-      let ascii = "";
-      for (let i = 0; i < bytes.length; i++) ascii += String.fromCharCode(bytes[i]);
-      return ascii.toLowerCase().includes("webm") ? "video/webm" : "video/x-matroska";
-    }
-    if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
-      return "video/mp4";
-    }
-    return "";
-  };
   const MAX_EPISODE_BYTES = 6 * 1024 ** 3;
   const MAX_SERIES_PACK_BYTES = 60 * 1024 ** 3;
   const baseName = name => String(name || "").split(/[\\/]/).pop() || "";
@@ -1233,52 +1221,6 @@ async function sharedMovies(request, env, url) {
         streams.push({ hash, ticket, size, isPack: isSeries && Number(item?.size || 0) > size * 1.35 });
       }
       return jsonResponse(200, { streams });
-    }
-    if (url.pathname === "/api/movies/cast-url") {
-      const playPath = String(input?.playUrl || "").trim();
-      const pm = /^\/api\/movies\/play\/([\w-]+)$/.exec(playPath);
-      if (!pm) return fail(400);
-      const source = await decryptRelayToken(pm[1], tokenEnv);
-      if (!source?.url) return fail(403);
-      let target = new URL(source.url);
-      let detectedType = "";
-      let sniffedType = "";
-      for (let n = 0; n < 6; n++) {
-        if (!allowedApi(target) && !allowedMedia(target)) return jsonResponse(200, { ok: false, reason: "unsafe-url", contentType: source.mimeType || "" });
-        const probe = await fetch(target.href, {
-          method: "GET",
-          redirect: "manual",
-          headers: { Range: "bytes=0-31" },
-          signal: AbortSignal.timeout(12000)
-        }).catch(() => null);
-        if (!probe) return jsonResponse(200, { ok: false, reason: "probe-failed", contentType: source.mimeType || "" });
-        if ([301, 302, 303, 307, 308].includes(probe.status)) {
-          await probe.body?.cancel().catch(() => {});
-          const loc = probe.headers.get("Location");
-          if (!loc) return jsonResponse(200, { ok: false, reason: "missing-location", contentType: source.mimeType || "" });
-          target = new URL(loc, target);
-          continue;
-        }
-        detectedType = (probe.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-        try {
-          const buf = new Uint8Array(await probe.arrayBuffer());
-          sniffedType = sniffMagicMime(buf);
-        } catch {}
-        break;
-      }
-      const contentType = sniffedType || (source.mimeType && source.mimeType.startsWith("video/") ? source.mimeType : "") ||
-        mimeTypeFromExt(target.pathname) || (detectedType && detectedType.startsWith("video/") ? detectedType : "video/mp4");
-      const host = target.hostname.toLowerCase();
-      const includesKey = target.href.toLowerCase().includes(key.toLowerCase());
-      const isApiHost = host === "api.torbox.app";
-      if (includesKey || isApiHost || (!allowedApi(target) && !allowedMedia(target))) {
-        return jsonResponse(200, {
-          ok: false,
-          reason: includesKey ? "includes-key" : (isApiHost ? "api-host" : "unsafe-url"),
-          contentType
-        });
-      }
-      return jsonResponse(200, { ok: true, url: target.href, contentType });
     }
     if (url.pathname !== "/api/movies/select") return fail(404);
     const selected = await decryptRelayToken(String(input.ticket || ""), tokenEnv);
