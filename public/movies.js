@@ -749,7 +749,7 @@
   }
   setInterval(() => {
     const shelfScroll = $('shelves')?.scrollTop || 0;
-    if (spotlight.length && !$('home').hidden && !document.hidden && scrollY < 100 && shelfScroll < 100 && !hoveringCard &&
+    if (window.glassOptions?.rotate !== false && spotlight.length && !$('home').hidden && !document.hidden && scrollY < 100 && shelfScroll < 100 && !hoveringCard &&
         !document.querySelector('dialog[open], #hero:focus-within, #feature:hover, #dots:hover') &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) feature((featureIndex + 1) % spotlight.length);
   }, 11000);
@@ -1218,9 +1218,9 @@
     const savedStart = isSeries
       ? (getEpisodeProgress(playingItem.id, playingEpisode.season, playingEpisode.episode)?.time || 0)
       : (resume(selected)?.time || 0);
-    const start = overrideStartTime != null && Number.isFinite(overrideStartTime) && overrideStartTime > 0
+    const start = overrideStartTime != null && Number.isFinite(overrideStartTime) && overrideStartTime >= 0
       ? overrideStartTime
-      : savedStart;
+      : window.glassOptions?.resume === false ? 0 : savedStart;
     const nextEp = isSeries ? getNextEpisode(selectedSeasons, playingEpisode.season, playingEpisode.episode) : null;
     const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     const label = [meta?.cached ? 'Cached' : '', meta?.info].filter(Boolean).join(' · ') || selected.name;
@@ -1256,6 +1256,10 @@
       }],
       selectedIndex: 0
     };
+    if (overrideStartTime != null) {
+      if ($('cinema').open) cinemaFrame.contentWindow.postMessage({ type: 'glass-switch-ready', payload }, location.origin);
+      return;
+    }
     try { localStorage.setItem('glass-scores-stream-' + id, JSON.stringify(payload)); } catch {}
     cinemaFrame.src = '/stream-player.html?session=' + encodeURIComponent(id);
     if (!$('cinema').open) $('cinema').showModal();
@@ -1283,8 +1287,9 @@
     }
   }
 
+  let switching = false;
   window.addEventListener('message', event => {
-    if (event.origin !== location.origin || !event.data) return;
+    if (event.origin !== location.origin || event.source !== cinemaFrame.contentWindow || !event.data) return;
     if (event.data.type === 'glass-scores-nuvio-player-close') {
       closeCinema();
     } else if (event.data.type === 'glass-scores-movie-progress') {
@@ -1292,11 +1297,13 @@
     } else if (event.data.type === 'glass-scores-movie-select-source') {
       const idx = Number(event.data.index);
       const next = movieChoices[idx];
-      if (!next || !selected) return;
-      const resumeTime = Number(event.data.startTime);
-      choose(next, null, loadID, idx, Number.isFinite(resumeTime) && resumeTime > 0 ? resumeTime : null).then(ok => {
-        if (ok === false) closeCinema();
-      });
+      if (!next || !selected || switching || !$('cinema').open) return;
+      switching = true;
+      const time = Math.max(0, Number(event.data.startTime) || 0);
+      const failed = () => cinemaFrame.contentWindow?.postMessage({type: 'glass-switch-failed'}, location.origin);
+      choose(next, null, loadID, idx, time).then(ok => {
+        if (!ok) failed();
+      }, failed).finally(() => { switching = false; });
     } else if (event.data.type === 'glass-scores-series-next-episode') {
       void playNextEpisodeFromPlayer();
     }
