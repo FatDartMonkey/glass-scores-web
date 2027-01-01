@@ -6,7 +6,7 @@ const api = require('../public/movie-addon.js');
 
 test('configured Torrentio manifest keeps seed sorting and size limit for movies', () => {
   const key = randomUUID();
-  const base = 'https://torrentio.strem.fun/sort=seeders|sizefilter=4GB|torbox=' + key;
+  const base = 'https://torrentio.strem.fun/sort=seeders|sizefilter=6GB|torbox=' + key;
   assert.equal(api.keyFrom(base + '/manifest.json'), key);
   assert.equal(api.keyFrom(base.replaceAll('|', '%7C') + '/manifest.json'), key);
   assert.equal(api.keyFrom(key), key);

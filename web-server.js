@@ -1005,6 +1005,10 @@ async function handleSharedMovies(req, res, url) {
     if (!allowRequest(req, 'movie-play', 180)) return fail(429);
     const source = decryptMovieToken(match[1], key);
     if (!source || !source.url) return fail(403);
+    if (url.searchParams.has('inspect')) {
+      json(res, 422, { ok: false, reason: 'Inspection unavailable on this server' });
+      return true;
+    }
     const range = req.headers.range;
     if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416);
     let target = new URL(source.url);

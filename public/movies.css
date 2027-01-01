@@ -117,8 +117,12 @@ dialog p{color:#c9ccd6;margin:13px 0 20px;line-height:1.55}
 .source svg{margin-left:auto}
 #episodePanel{margin-top:28px;border-top:1px solid #ffffff16;padding-top:22px}
 .episodeHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
-.seasonTabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
-.seasonTabs::-webkit-scrollbar{display:none}
+.seasonTabs{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 10px;margin-bottom:8px}
+.seasonTabs::-webkit-scrollbar{height:8px}
+.seasonTabs::-webkit-scrollbar-track{background:rgba(255,255,255,.10);border-radius:999px}
+.seasonTabs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.42);border-radius:999px}
+.seasonTabs::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.65)}
+@supports not selector(::-webkit-scrollbar){.seasonTabs{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.42) rgba(255,255,255,.10)}}
 .seasonTab{flex:0 0 auto;height:34px;padding:0 15px;border-radius:999px;background:#ffffff10;border:1px solid #ffffff16;color:var(--soft);font-size:13px;font-weight:650;white-space:nowrap}
 .seasonTab:hover{background:#ffffff24;color:#fff}
 .seasonTab[aria-selected=true]{background:#fafafa;color:#101115;border-color:#fafafa}

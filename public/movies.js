@@ -362,13 +362,17 @@
       const n = parseInt(m, 10);
       return Number.isFinite(n) ? n : 0;
     };
+    const audioLang = window.AudioLanguage;
     const labels = new Map();
     for (const s of results.streams || []) {
       const hash = String(s.infoHash || '').toLowerCase();
       if (!/^[a-f0-9]{40}$/.test(hash) || labels.has(hash)) continue;
+      const langText = [s.behaviorHints?.filename, s.name, s.title, s.description].filter(Boolean).join(' ');
       labels.set(hash, {
         quality: movieResolution(s),
         formats: mediaHints(s),
+        langRank: audioLang ? audioLang.englishLanguageRank(langText) : 2,
+        langTag: audioLang ? audioLang.languageLabel(langText) : '',
         epSize: isSeries ? parseTorrentioEpisodeSize(s.title || s.description) : ''
       });
       if (labels.size === 50) break;
@@ -387,10 +391,15 @@
         ticket: s.ticket,
         cached: true,
         quality: label.quality,
-        info: [sizeText, label.formats, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
+        langRank: label.langRank,
+        info: [sizeText, label.langTag, label.formats, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
       };
     });
-    streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
+    if (audioLang) {
+      streams.sort(audioLang.compareSources);
+    } else {
+      streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
+    }
     if (lookups.size > 36) lookups.clear();
     const result = { streams };
     lookups.set(key, { data: result, until: Date.now() + 120000 });
@@ -971,13 +980,30 @@
       b.setAttribute('aria-selected', String(group.season === activeSeasonNum));
       return b;
     }));
-
+    if (!tabs.dataset.wheelBound) {
+      tabs.dataset.wheelBound = '1';
+      tabs.addEventListener('wheel', event => {
+        if (tabs.scrollWidth <= tabs.clientWidth) return;
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          const prev = tabs.scrollLeft;
+          tabs.scrollLeft += event.deltaY;
+          if (tabs.scrollLeft !== prev) event.preventDefault();
+        }
+      }, { passive: false });
+    }
     const activeGroup = selectedSeasons.find(g => g.season === activeSeasonNum) || selectedSeasons[0];
     if (!activeGroup) {
       list.replaceChildren();
       return;
     }
     activeSeasonNum = activeGroup.season;
+    const selectedTab = tabs.querySelector('[aria-selected="true"]');
+    if (selectedTab && tabs.scrollWidth > tabs.clientWidth) {
+      const left = selectedTab.offsetLeft - tabs.offsetLeft;
+      const right = left + selectedTab.offsetWidth;
+      if (left < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, left - 12);
+      else if (right > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = right - tabs.clientWidth + 12;
+    }
     $('episodeStatus').textContent = '';
 
     list.replaceChildren(...activeGroup.episodes.map(ep => {
@@ -1171,6 +1197,7 @@
             tag && !choice.info.toLowerCase().includes(tag.toLowerCase()));
           choice.info = [choice.info, ...extra].join(' · ');
         }
+        if (window.AudioLanguage) choices.sort(window.AudioLanguage.compareSources);
       }
       movieChoices = choices;
       if (!choices.length) {
@@ -1278,6 +1305,7 @@
         // Only opaque, short-lived selection tickets. No provider credentials.
         ticket: s.ticket || undefined,
         resolution: s.quality || 'HD',
+        langRank: typeof s.langRank === 'number' ? s.langRank : 2,
         name: [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ') || `Source ${idx + 1}`
       })),
       streams: [{

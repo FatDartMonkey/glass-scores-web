@@ -127,7 +127,14 @@
     }));
   }
 
+  function getAudioLang() {
+    if (typeof window !== 'undefined' && window.AudioLanguage) return window.AudioLanguage;
+    if (typeof require === 'function') return require('./audio-language.js');
+    return null;
+  }
+
   function sources(list) {
+    const lang = getAudioLang();
     const seen = new Set();
     const results = [];
     for (const s of Array.isArray(list) ? list : []) {
@@ -139,20 +146,27 @@
       if (host === 'localhost' || host.endsWith('.local') || host.includes(':') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
       if (host !== 'torrentio.strem.fun' && host !== 'torbox.app' && !host.endsWith('.torbox.app') && !/(?:^|\.)tb-cdn\./.test(host)) continue;
       seen.add(url);
+      const rawLabel = [s.behaviorHints?.filename, s.name, s.title || s.description].filter(Boolean).join(' ').replace(/\s+/g, ' ');
       const label = [s.name, s.title || s.description].filter(Boolean).join(' ').replace(/\s+/g, ' ');
       const quality = label.match(/\b(4k|2160p|1080p|720p|480p|360p)\b/i)?.[0] || 'Video';
       const size = label.match(/\b\d+(?:[.,]\d+)?\s*[GM]B\b/i)?.[0];
       const tags = label.match(/\b(?:HEVC|H[. ]?26[45]|x26[45]|AV1|DV|HDR10|HDR|BluRay|WEB-DL|MP4|MKV|AAC|Atmos)\b/ig) || [];
-      const info = [size, ...new Set(tags.map(x => x.toUpperCase()))].filter(Boolean).join(' · ');
-      results.push({ url, quality, info: info || 'TorBox', cached: /\[TB\+\]/i.test(label) });
+      const langRank = lang ? lang.englishLanguageRank(rawLabel) : 2;
+      const langTag = lang ? lang.languageLabel(rawLabel) : '';
+      const info = [size, langTag, ...new Set(tags.map(x => x.toUpperCase()))].filter(Boolean).join(' · ');
+      results.push({ url, quality, info: info || 'TorBox', cached: /\[TB\+\]/i.test(label), langRank });
     }
-    const resRank = q => {
-      const m = String(q || '').toLowerCase();
-      if (m === '4k' || m === '2160p') return 2160;
-      const n = parseInt(m, 10);
-      return Number.isFinite(n) ? n : 0;
-    };
-    results.sort((a, b) => (resRank(b.quality) - resRank(a.quality)) || (Number(b.cached) - Number(a.cached)));
+    if (lang) {
+      results.sort(lang.compareSources);
+    } else {
+      const resRank = q => {
+        const m = String(q || '').toLowerCase();
+        if (m === '4k' || m === '2160p') return 2160;
+        const n = parseInt(m, 10);
+        return Number.isFinite(n) ? n : 0;
+      };
+      results.sort((a, b) => (resRank(b.quality) - resRank(a.quality)) || (Number(b.cached) - Number(a.cached)));
+    }
     return results;
   }
 

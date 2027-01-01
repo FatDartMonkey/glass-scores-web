@@ -540,9 +540,23 @@
   const audioSheet = document.getElementById('audioSheet');
   const audioList = document.getElementById('audioList');
   const audioSummary = document.getElementById('audioSummary');
+  const audioLang = window.AudioLanguage;
+  const isEnglishTrack = track => audioLang
+    ? audioLang.isEnglishTrack(track)
+    : !!(track && (/^(?:en|eng)(?:[-_]|$)/i.test(String(track.language || '')) || /\b(?:eng(?:lish)?)\b/i.test(String(track.name || ''))));
+  const isForeignTrack = track => audioLang
+    ? audioLang.isForeignTrack(track)
+    : !!(track && !isEnglishTrack(track) && track.language && !/^(?:und|mul|zxx|qaa)$/i.test(String(track.language)));
+  const matchesPreferredLanguage = (track, pref = preferredLanguage) => audioLang
+    ? audioLang.matchesPreferredLanguage(track, pref)
+    : !!(track && pref && String(track.language || '').toLowerCase() === String(pref).toLowerCase());
+  const isSecondaryEnglishTrack = track => audioLang
+    ? audioLang.isSecondaryEnglishTrack(track)
+    : !!(track && /\b(?:commentary|director|audio[- ]?description|descriptive|narration)\b/i.test(String(track.name || '')));
   const relayPath = /^\/api\/movies\/play\/[\w-]+$/;
   let audioScan = 0;
-  let preferredLanguage = '';
+  let preferredLanguage = 'eng';
+  const isEnglishPref = () => /^(?:en|eng)(?:-|$)/i.test(String(preferredLanguage || ''));
 
   function signedMovie(movie) {
     return !!(movie?.isMovie && movie.movieSources?.length && movie.streams?.[0]?.url &&
@@ -569,7 +583,8 @@
     if (!(mp4 && /^(AAC|MP3)$/.test(track.codec)) &&
         !(webm && /^(OPUS|VORBIS)$/.test(track.codec))) return -1;
     if (!(track.channels >= 1 && track.channels <= 2)) return -1;
-    return (preferredLanguage && track.language === preferredLanguage ? 40 : 0) +
+    return (matchesPreferredLanguage(track, preferredLanguage) ? 40 : 0) +
+      (isSecondaryEnglishTrack(track) ? -8 : 0) +
       (track.codec === 'AAC' ? 12 : 0) + (track.channels === 2 ? 6 : 0) +
       (track.enabled ? 2 : 0) + (/^avc/.test(info.video) ? 1 : 0);
   }
@@ -585,7 +600,7 @@
     // Account for letterboxed widescreen encodes (e.g. 3840 × 1600).
     return Math.max(info.height, Math.round(info.width * 9 / 16));
   }
-  function sourceInfo(movie, index) {
+  function sourceInfo(movie, index, timeoutMs = 15000) {
     const item = movie.movieSources[index];
     if (!item) return Promise.reject(Error('Missing source'));
     if (item.probe) return item.probe;
@@ -596,7 +611,7 @@
         const response = await fetch('/api/movies/select', {
           method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
           headers:{'Content-Type':'application/json'}, body:JSON.stringify({ticket:item.ticket}),
-          signal:AbortSignal.timeout(18000)
+          signal:AbortSignal.timeout(Math.min(18000, Math.max(timeoutMs, 8000)))
         });
         if (!response.ok) throw Error('HTTP ' + response.status);
         path = (await response.json()).url;
@@ -604,9 +619,17 @@
       if (!relayPath.test(path)) throw Error('Missing signed movie');
       item.originalPath = path;
       const res = await fetch(path + '?inspect=1', {
-        cache:'no-store', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000)
+        cache:'no-store', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(timeoutMs)
       });
-      if (!res.ok) throw Error('HTTP ' + res.status);
+      if (!res.ok) {
+        res.body?.cancel?.().catch(() => {});
+        throw Error('HTTP ' + res.status);
+      }
+      const ctype = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.includes('json')) {
+        res.body?.cancel?.().catch(() => {});
+        throw Error('No metadata');
+      }
       const info = await res.json();
       if (!info.tracks?.length || !relayPath.test(info.playPath)) throw Error('No tracks');
       item.inspected = info;
@@ -643,14 +666,17 @@
     preparingTVSource = true;
     let best = null, error = '';
     const order = movie.movieSources.map((item,index) => ({
-      index, height:streamQualityRank(item), hint:tvScore(item)
+      index,
+      height:streamQualityRank(item),
+      langEligible:(typeof item.langRank === 'number' ? item.langRank : 2) > 0 ? 1 : 0,
+      hint:tvScore(item)
     })).filter(row => onlyCurrent ? row.index === movie.activeMovieSourceIndex : !triedOnTV.has(row.index))
-      .sort((a,b) => b.height-a.height || b.hint-a.hint);
+      .sort((a,b) => b.langEligible-a.langEligible || b.height-a.height || b.hint-a.hint);
     const started = Date.now();
     try {
       for (const row of order) {
         if (!valid() || manualSelection) break;
-        if (best && row.height < best.height) break;
+        if (best && (!preferredLanguage || best.matchesLang) && row.height < best.height) break;
         if (Date.now()-started > 30000) { error = 'Track check timed out.'; break; }
         const item = movie.movieSources[row.index];
         showStatus('Checking TV audio · ' + (item.resolution || 'Video') + ' · Source ' + (row.index+1), false);
@@ -665,13 +691,17 @@
         if (audio < 0) continue;
         const height = actualHeight(info) || row.height;
         const score = castAudioScore(info,audio);
-        if (!best || height > best.height || (height === best.height && score > best.score))
-          best = {index:row.index, audio, height, score};
+        const matchesLang = matchesPreferredLanguage(info.tracks[audio], preferredLanguage);
+        const beatsBest = !best ||
+          (preferredLanguage && matchesLang && !best.matchesLang) ||
+          ((!preferredLanguage || matchesLang === best.matchesLang) &&
+            (height > best.height || (height === best.height && score > best.score)));
+        if (beatsBest) best = {index:row.index, audio, height, score, matchesLang};
         // No need to resolve other downloads at this resolution once we have
         // a stereo AAC match in the requested language.
         const t = info.tracks[audio];
         if (height >= row.height && t.codec === 'AAC' && t.channels === 2 &&
-            (!preferredLanguage || t.language === preferredLanguage)) break;
+            (!preferredLanguage || matchesLang)) break;
       }
     } finally {
       if (audioScan === id) preparingTVSource = false;
@@ -712,7 +742,8 @@
       AC3:'audio/mp4; codecs="ac-3"', EAC3:'audio/mp4; codecs="ec-3"', FLAC:'audio/flac'
     }[codec];
     if (!mime || !video.canPlayType?.(mime)) return -1;
-    return (preferredLanguage && track.language === preferredLanguage ? 40 : 0) +
+    return (matchesPreferredLanguage(track, preferredLanguage) ? 40 : 0) +
+      (isSecondaryEnglishTrack(track) ? -8 : 0) +
       (track.channels === 2 ? 12 : track.channels === 1 ? 4 : 0) +
       (codec === 'AAC' ? 10 : codec === 'OPUS' || codec === 'MP3' ? 7 : 0) + (track.enabled ? 1 : 0);
   }
@@ -724,6 +755,109 @@
       if (value > score) { best = i; score = value; }
     });
     return best;
+  }
+  function localEnglishCandidate(info) {
+    let best = -1, score = -1;
+    info.tracks.forEach((track, i) => {
+      if (!isEnglishTrack(track)) return;
+      const value = localAudioScore(info, i);
+      if (value > score) { best = i; score = value; }
+    });
+    return best;
+  }
+  function selectNativeEnglishAudioTrack() {
+    const movie = currentPlayerPayload;
+    if (!movie?.isMovie || remoteMovie() || !isEnglishPref() || movie.audioIndex != null) return;
+    const native = Array.from(video.audioTracks || []);
+    if (native.length < 2) return;
+    let best = null, bestScore = -1;
+    for (const track of native) {
+      const candidate = { language: track.language, name: track.label };
+      if (!isEnglishTrack(candidate)) continue;
+      const score = (isSecondaryEnglishTrack(candidate) ? 0 : 10) + (/main|default/i.test(String(track.kind || '')) ? 2 : 0);
+      if (score > bestScore) { best = track; bestScore = score; }
+    }
+    if (!best) return;
+    if (best.enabled && native.every(t => t === best || !t.enabled)) return;
+    native.forEach(t => { t.enabled = t === best; });
+  }
+  video.addEventListener('loadedmetadata', selectNativeEnglishAudioTrack);
+  // Ensure local movie/show playback starts in English when the file offers
+  // a playable English track or a compatible English source exists.
+  // For multi-audio selectable files, also force rewrite if Track 0 is not
+  // main English (Chrome/Edge often play Track 0 even when FlagDefault is set
+  // on another track). Fails open immediately if inspection is unavailable.
+  async function ensureEnglishAudio(movie, initialIndex, allowAlternateSource = true) {
+    const id = ++localCheck;
+    const stillActive = () => id === localCheck && movie === currentPlayerPayload &&
+      !castContext?.getCurrentSession() && !preparingTVSource && !manualSelection &&
+      !audioSheet?.open && !sourceSheetEl?.open;
+    const currentIdx = movie.activeMovieSourceIndex;
+    showStatus('Checking audio language…', false);
+    let info;
+    try {
+      info = await sourceInfo(movie, currentIdx, 4500);
+    } catch {
+      if (stillActive()) playSource(initialIndex);
+      return;
+    }
+    if (!stillActive()) return;
+    const active = defaultAudio(info);
+    const activeTrack = info.tracks[active];
+    const firstTrack = info.tracks[0];
+    const multiSelectable = info.tracks.length > 1 && info.selectable;
+    const engTrack = multiSelectable ? localEnglishCandidate(info) : -1;
+    const firstIsMainEnglish = isEnglishTrack(firstTrack) && !isSecondaryEnglishTrack(firstTrack);
+    const activeIsMainEnglish = isEnglishTrack(activeTrack) && !isSecondaryEnglishTrack(activeTrack);
+    const singleOk = info.tracks.length === 1 && !isForeignTrack(activeTrack);
+    if (singleOk || (isEnglishTrack(activeTrack) && (!multiSelectable || (firstIsMainEnglish && activeIsMainEnglish) || engTrack < 0 || (isSecondaryEnglishTrack(info.tracks[engTrack]) && activeIsMainEnglish)))) {
+      playSource(initialIndex);
+      return;
+    }
+    if (info.selectable) {
+      const targetTrack = engTrack >= 0 ? engTrack : localEnglishCandidate(info);
+      if (targetTrack >= 0) {
+        const next = trackPayload(movie, currentIdx, targetTrack);
+        next.localAudio = true;
+        receivePayload(next, true, false);
+        cinema?.toast('Playing in English');
+        return;
+      }
+    }
+    if (allowAlternateSource && isForeignTrack(activeTrack)) {
+      const alternates = movie.movieSources
+        .map((item, index) => ({
+          index,
+          rank: streamQualityRank(item),
+          langRank: typeof item.langRank === 'number' ? item.langRank : 2
+        }))
+        .filter(row => row.index !== currentIdx && row.langRank > 0)
+        .sort((a, b) => b.rank - a.rank || b.langRank - a.langRank)
+        .slice(0, 4);
+      const started = Date.now();
+      for (const alt of alternates) {
+        if (!stillActive() || Date.now() - started > 15000) break;
+        showStatus('Finding English audio · Source ' + (alt.index + 1), false);
+        let altInfo;
+        try {
+          altInfo = await sourceInfo(movie, alt.index, 6000);
+        } catch (err) {
+          if (/HTTP 429/.test(String(err?.message || ''))) break;
+          continue;
+        }
+        if (!stillActive()) return;
+        if (!/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(altInfo.video)) continue;
+        const altEngTrack = localEnglishCandidate(altInfo);
+        if (altEngTrack >= 0) {
+          const next = trackPayload(movie, alt.index, altEngTrack);
+          next.localAudio = true;
+          receivePayload(next, true, false);
+          cinema?.toast('Playing in English');
+          return;
+        }
+      }
+    }
+    if (stillActive()) playSource(initialIndex);
   }
   function localValid(movie, id) {
     return id === localCheck && movie === currentPlayerPayload && !!video.getAttribute('src') &&
@@ -838,7 +972,7 @@
         row(trackTitle(track,i) + (safe ? ' · TV' : ''), active === i,
           info.selectable && (!tv || safe), () => {
             if (movie !== currentPlayerPayload) return;
-            preferredLanguage = track.language;
+            preferredLanguage = track.language && track.language !== 'und' ? track.language : '';
             const next = trackPayload(movie,index,i);
             next.localAudio = !tv;
             receivePayload(next, true, false);
@@ -1924,6 +2058,8 @@
         void scanForTV(payload,true);
       else if (switchingSource) void castSelectedSource(allowAlternate);
       else handOffMovie();
+    } else if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
+      void ensureEnglishAudio(payload, initial, !switchingSource);
     } else playSource(initial);
   }
 
