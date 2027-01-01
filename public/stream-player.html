@@ -884,6 +884,107 @@
       .video-controls-bar:has(#videoAudio:not([hidden])) #videoPip { display:none; }
       .video-controls-bar input[type="range"].video-seek { min-width: 20px; }
     }
+    /* Cinema transport */
+    :root{--edge:clamp(14px,3.2vw,62px);--bar:clamp(35px,3.6vw,48px);--fade:rgba(255,255,255,.08);--fg:#fafafa}
+    body{background:#000;font-family:Inter,system-ui,"Segoe UI",sans-serif}
+    video{background:black}
+    .player-header{padding:max(env(safe-area-inset-top),clamp(14px,3vh,36px)) var(--edge) 0}
+    .header-left{gap:10px}
+    .pill-btn,.pill-capsule,.video-controls-bar,.video-control-button.primary-play{
+      border:none;background:none;box-shadow:none;backdrop-filter:none;color:var(--fg)}
+    .back-circle{margin-left:-9px}
+    .back-circle svg.ico{width:25px;height:25px}
+    .brand strong{font-size:clamp(14px,1.26vw,22px);font-weight:720;letter-spacing:-.025em}
+    .brand-meta{color:#e7e7e9;font-size:clamp(11px,.95vw,16px);font-weight:500}
+    #playerMetaLeague{flex:none}
+    #playerMetaSource{overflow:hidden;text-overflow:ellipsis}
+    .movie-view .brand-meta span:not(#playerMetaLeague),.movie-view #sourcePickerBtn,#openMultiViewBtn {display:none}
+    .controls{padding:0}
+    .scrim-top{height:24vh;background:linear-gradient(#000b,transparent)}
+    .scrim-bottom{height:max(160px,28vh);background:linear-gradient(transparent,#0005 38%,#000e)}
+    .video-controls-bar{bottom:max(12px,env(safe-area-inset-bottom),1.9vh);width:auto;left:var(--edge);right:var(--edge);
+      padding:0;transform:none;display:block;min-height:0;border-radius:0}
+    .video-stage.controls-hidden .video-controls-bar{transform:translateY(9px)}
+    .transport,.timecode,.loudness,.scrub{display:flex;align-items:center}
+    .transport{gap:clamp(3px,.6vw,12px);margin:1px -8px 0;color:white}
+    .spacer{flex:1}
+    .transport .video-control-button,.transport #videoAudio,.transport google-cast-launcher{
+      flex:0 0 var(--bar);height:var(--bar);width:var(--bar);padding:0;border-radius:50%;transition:background .15s ease,transform .15s ease}
+    .transport .video-control-button:hover,.transport .video-control-button:focus-visible,#cinemaGear[aria-expanded=true],.transport .primary-play:hover{
+      transform:scale(1.04);background:#fff2}
+    .transport .video-control-button:disabled{opacity:.4;cursor:default}
+    .transport svg.ico{width:clamp(19px,1.85vw,29px);height:clamp(19px,1.85vw,29px);stroke-width:1.9}
+    #jumpAhead svg path{transform:scaleX(-1);transform-origin:center}
+    #jumpAhead svg,#jumpBack svg{width:clamp(21px,2vw,30px);height:clamp(21px,2vw,30px)}
+    #videoPlayPause svg{transform:scale(1.17)}
+    #cinemaGear{position:relative}
+    #qualityBadge{position:absolute;top:3%;right:-5%;background:white;color:#151515;padding:1px 3px;
+      font:bold 9px/1.1 system-ui;border-radius:4px;letter-spacing:-.04em;pointer-events:none}
+    .scrub{height:24px;position:relative}
+    .scrub input.video-seek{width:100%;display:block;margin:0}
+    .scrub input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,white var(--played,0%),#ffffff50 var(--played,0%))}
+    .scrub input[type=range]::-moz-range-progress{height:4px;background:white}
+    .scrub input[type=range]::-webkit-slider-thumb{box-shadow:0 0 0 3px #0006}
+    #hoverTime{position:absolute;bottom:30px;transform:translateX(-50%);padding:5px 9px;border-radius:6px;background:#151519eb;color:#fff;font-size:13px;pointer-events:none}
+    .timecode{gap:5px;white-space:nowrap;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+    .video-time,#endsAt{color:white;font-size:clamp(12px,1.04vw,16px);min-width:0;font-weight:560}
+    .video-duration-wrap:not(.is-live)::before{content:'/';opacity:.72}
+    #endsAt:not(:empty){margin-left:7px;border-left:1px solid #ffffff6b;padding-left:12px;color:#dedee0;font-weight:500}
+    .loudness input[type=range].video-volume{width:0;min-width:0;opacity:0;flex:0 0 auto;transition:width .18s,opacity .18s}
+    .loudness:is(:hover,:focus-within) input[type=range].video-volume{width:78px;opacity:1}
+    #cinemaPanel{position:fixed;inset:auto max(14px,calc(var(--edge) - 4px)) calc(var(--bar) + max(12px,env(safe-area-inset-bottom),1.9vh) + 39px) auto;
+      display:none;margin:0;box-sizing:border-box;border:1px solid #ffffff1a;padding:10px;
+      border-radius:19px;width:min(328px,calc(100vw - 28px));max-height:calc(100dvh - var(--bar) - 78px);
+      overflow:hidden;background:linear-gradient(145deg,#35363bea,#242529f5);color:#fff;box-shadow:0 12px 44px #0007;
+      backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);text-align:left}
+    #cinemaPanel[open]{display:flex;flex-direction:column}
+    #cinemaPanel::backdrop{background:transparent}
+    .panel-heading{display:flex;align-items:center;gap:7px;padding:1px 4px 10px 7px}
+    .panel-heading h2{font:700 16px/1.2 system-ui;letter-spacing:-.02em;flex:1;margin:0}
+    .panel-heading button{display:grid;place-items:center;background:#ffffff14;border-radius:50%;height:29px;width:29px}
+    .panel-heading svg.ico{width:16px;height:16px}
+    #panelBody{display:grid;gap:5px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;grid-template-columns:minmax(0,1fr)}
+    #panelBody.overview{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #panelBody button{border-radius:10px;text-align:left;display:flex;gap:7px;align-items:center;justify-content:space-between;
+      padding:11px 12px;background:#ffffff10;color:#fff;font:600 13px/1.3 system-ui;overflow-wrap:anywhere}
+    #panelBody button:hover,.panel-heading button:hover,#panelBody button:focus-visible{background:#ffffff24}
+    #panelBody .tile{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px 11px;gap:6px 3px}
+    .tile span{font-size:11.5px;font-weight:560;color:#f2f2f5;grid-column:1/-1;letter-spacing:-.01em}
+    .tile strong{font-size:15px;letter-spacing:-.02em;font-weight:660;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    #panelBody svg{width:17px;height:17px;opacity:.83;flex:none}
+    #panelBody .wide{grid-column:1/-1;padding:11px 12px}
+    #panelBody button[aria-pressed=true]{background:#ffffff24}
+    #panelBody button[aria-pressed=true]::after{content:'✓';font-weight:700}
+    #panelBody button:disabled{opacity:.48;cursor:not-allowed}
+    #panelBody p{margin:0;padding:10px;font-size:13px;color:#dadddf;line-height:1.5}
+    #panelBody button:focus-visible{outline-offset:-2px}
+    #cinemaToast{position:fixed;z-index:17;left:50%;top:16%;transform:translateX(-50%);padding:8px 16px;background:#212125ed;color:white;text-align:center;border:1px solid #ffffff1c;font-size:14px;border-radius:12px;pointer-events:none}
+    video::cue{color:var(--caption-color,#fff);background:var(--caption-bg,#000a);font-family:system-ui;font-weight:600;font-size:var(--caption-size,clamp(16px,2.2vw,42px))}
+    .status{bottom:calc(var(--bar) + 60px)}
+    @media(max-width:940px){#endsAt{display:none}.transport{gap:3px}.loudness:is(:hover,:focus-within) input[type=range].video-volume{width:55px}}
+    @media(max-width:720px){:root{--bar:33px}.transport{margin-inline:-4px;gap:2px}#videoPip,.loudness input[type=range].video-volume{display:none}
+      .brand-meta{max-width:65vw}.controls{gap:2px}.nav-pill-btn{padding:0 8px}.timecode{gap:3px}
+      .transport svg.ico{width:19px;height:19px}.status{max-width:88vw;width:max-content}.video-time{font-size:11px}}
+    @media(max-width:525px){:root{--bar:32px}.transport{gap:1px}.timecode{position:absolute;bottom:59px;left:1px}.scrub{margin-top:22px}
+      #cinemaPanel{bottom:94px;max-height:calc(100dvh - 110px)}
+      #endsAt{display:block;font-size:11px}#cinemaToast{width:max-content;max-width:90vw}
+      .transport google-cast-launcher{width:28px;flex-basis:28px}#videoAudio{margin:0}}
+    @media(max-width:365px){:root{--bar:29px}#nextEpisodeHeaderBtn,#multiViewOverlayBtn{display:none}}
+    @media(max-height:500px){#cinemaPanel{max-height:calc(100dvh - 28px);bottom:14px}.tile span{font-size:11px}#panelBody .tile{padding:7px 10px;gap:4px 2px}}
+    #panelBody p{white-space:pre-line}
+    #panelBody .mark-line{display:grid;grid-template-columns:1fr auto;gap:5px}
+    #cinemaCC[aria-pressed=true]{background:#ffffff30}
+    @media (min-width:721px) and (max-width:820px){.loudness input[type=range].video-volume{display:none}}
+    #localAudioHelp{position:fixed;top:15%;left:50%;transform:translateX(-50%);z-index:18;max-width:90vw;
+      padding:11px 15px;background:#22232aed;border:1px solid #ffffff40;border-radius:16px;color:white;font-size:14px}
+    #localAudioHelp:hover{background:#3a3b42}
+    .movie-view #playerMetaLeague{flex:0 1 auto;text-overflow:ellipsis;overflow:hidden}
+    .video-controls-bar{ -webkit-backdrop-filter:none }
+    .transport google-cast-launcher{box-sizing:border-box;padding:7px}
+    @media(max-width:565px){.transport{gap:0}}
+    @media(max-width:400px){:root{--bar:30px}}
+    @media(max-width:345px){:root{--bar:28px}}
+
   </style>
 </head>
 <body>
@@ -892,46 +993,65 @@
     <div class="scrim-bottom" aria-hidden="true"></div>
 
     <div class="video-controls-bar" id="videoControlsBar" aria-label="Video controls">
-      <button class="video-control-button primary-play" id="videoPlayPause" type="button" aria-label="Play" data-state="paused">
+      <div class="scrub" id="scrub"><input class="video-seek" id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="Seek video"><output id="hoverTime" hidden></output></div>
+      <div class="transport">
+        <button type="button" class="video-control-button" id="jumpBack" title="Back 10 seconds" aria-label="Back 10 seconds" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7.3A9 9 0 1 1 3 15M4.5 2.5v5h5"/><text x="12" y="15.6" fill="currentColor" stroke="none" font-size="8.5" font-weight="800" text-anchor="middle">10</text></svg></button>
+        <button class="video-control-button primary-play" id="videoPlayPause" type="button" aria-label="Play" data-state="paused">
         <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/></svg>
         <svg class="ico ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/></svg>
       </button>
-
-      <span class="video-time" id="videoCurrentTime">0:00</span>
-      <input class="video-seek" id="videoSeek" type="range" min="0" max="1000" value="0" aria-label="Seek video">
-
-      <span class="video-duration-wrap is-live" id="videoDurationWrap">
-        <span class="live-dot" id="liveDotIndicator" aria-hidden="true"></span>
-        <span class="video-time" id="videoDuration">LIVE</span>
-      </span>
-
-      <button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute" data-state="high">
+        <button type="button" class="video-control-button" id="jumpAhead" title="Forward 10 seconds" aria-label="Forward 10 seconds" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7.3A9 9 0 1 1 3 15M4.5 2.5v5h5"/><text x="12" y="15.6" fill="currentColor" stroke="none" font-size="8.5" font-weight="800" text-anchor="middle">10</text></svg></button>
+        <button id="nextEpisodeHeaderBtn" class="video-control-button" type="button" aria-label="Next episode" hidden title="Next episode">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7V5Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></svg>
+        
+      </button>
+        <div class="loudness"><button class="video-control-button video-volume-button" id="videoMute" type="button" aria-label="Mute" title="Mute" data-state="high">
         <svg class="ico ico-high" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
         <svg class="ico ico-low" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
         <svg class="ico ico-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
-      </button>
-      <input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
-
-      <button class="video-control-button" id="multiViewOverlayBtn" type="button" aria-label="Open MultiView" title="MultiView">
+      </button><input class="video-volume" id="videoVolume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></div>
+        <div class="timecode">
+          <span class="video-time" id="videoCurrentTime">0:00</span>
+          <span class="video-duration-wrap is-live" id="videoDurationWrap">
+            <span class="live-dot" id="liveDotIndicator" aria-hidden="true"></span>
+            <span class="video-time" id="videoDuration">LIVE</span>
+          </span>
+          <span id="endsAt"></span>
+        </div>
+        <span class="spacer"></span>
+        <button class="video-control-button" id="multiViewOverlayBtn" type="button" aria-label="Open MultiView" title="MultiView">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.8"/><rect x="13" y="3" width="8" height="8" rx="1.8"/><rect x="3" y="13" width="8" height="8" rx="1.8"/><rect x="13" y="13" width="8" height="8" rx="1.8"/></svg>
       </button>
-
-      <button class="video-control-button" id="videoPip" type="button" aria-label="Picture in Picture" title="Picture in Picture">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
-      </button>
-
-      <button class="video-control-button" id="videoAudio" type="button" aria-label="Audio tracks" title="Audio tracks (A)" aria-haspopup="dialog" aria-controls="audioSheet" hidden>
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>
-        <span>Audio</span>
-      </button>
-      <button class="video-control-button" id="videoSources" type="button" aria-label="Sources" title="Sources (S)" aria-haspopup="dialog" aria-controls="sourceSheet">
+        <button class="video-control-button" id="videoSources" type="button" aria-label="Sources" title="Sources (S)" aria-haspopup="dialog" aria-controls="sourceSheet">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12"/></svg>
       </button>
-      <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen" data-state="inactive">
+        <button type="button" class="video-control-button" id="cinemaCC" title="Subtitles" aria-label="Subtitles" aria-controls="cinemaPanel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM6 11h2m3 0h7M6 15h7m3 0h2"/></svg></button>
+        <button type="button" class="video-control-button" id="cinemaGear" title="Settings" aria-label="Settings" aria-expanded="false" aria-haspopup="dialog" aria-controls="cinemaPanel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.7 2h4.6l.5 2.7 2 .9 2.3-1.4 3 3.7-1.9 2.1.3 2.5 2.1 1.5-2 4.2-2.8-.6-1.7 1.5-.1 2.7H8l-.1-2.7-1.7-1.5-2.8.6-2-4.2 2.1-1.5.3-2.5-1.9-2.1 3-3.7 2.3 1.4 2-.9ZM15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0"/></svg><span id="qualityBadge" hidden></span></button>
+        <button class="video-control-button" id="videoAudio" type="button" aria-label="Audio tracks" title="Audio tracks (A)" aria-haspopup="dialog" aria-controls="audioSheet" hidden>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>
+        
+      </button>
+        <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+        <button class="video-control-button" id="videoPip" type="button" aria-label="Picture in Picture" title="Picture in Picture">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+        <button class="video-control-button" id="videoFullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen" data-state="inactive">
         <svg class="ico ico-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/></svg>
         <svg class="ico ico-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3m8 0v-3a2 2 0 0 1 2-2h3"/></svg>
       </button>
+      </div>
     </div>
+    <dialog id="cinemaPanel" aria-labelledby="panelTitle">
+      <div class="panel-heading">
+        <button id="panelBack" type="button" title="Back to settings" aria-label="Back to settings" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h2 id="panelTitle">Settings</h2>
+        <button type="button" id="panelClose" title="Close" aria-label="Close settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div id="panelBody"></div>
+      <input id="captionFile" type="file" accept=".vtt,.srt" hidden>
+    </dialog>
+    <div id="cinemaToast" role="status" aria-live="polite" hidden></div>
+    <button type="button" id="localAudioHelp" hidden></button>
 
     <button class="cast-overlay" id="castButtonOverlay" type="button" title="Cast to TV" aria-label="Cast to TV">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18v3h3a3 3 0 0 0-3-3Zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10Zm20-6H3a2 2 0 0 0-2 2v2h2V6h18v12h-9v2h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>
@@ -980,15 +1100,12 @@
       <select id="sourceSelect" class="sr-select" aria-label="Stream source" disabled>
         <option>Loading sources…</option>
       </select>
-      <button id="nextEpisodeHeaderBtn" class="nav-pill-btn" type="button" hidden title="Next episode">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7V5Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></svg>
-        <span class="hide-sm">Next ep</span>
-      </button>
+      
       <button id="sourcePickerBtn" title="Sources (S)" aria-label="Sources" class="nav-pill-btn" type="button" aria-haspopup="dialog" aria-controls="sourceSheet" disabled>
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>
         <span id="sourcePickerLabel" class="hide-sm">Sources</span>
       </button>
-      <google-cast-launcher id="castLauncher" title="Cast to TV" aria-label="Cast to TV"></google-cast-launcher>
+      
       <button id="remotePlayPause" class="nav-pill-btn" type="button" hidden>Pause TV</button>
       <button id="castStop" class="nav-pill-btn danger" type="button" hidden>Disconnect</button>
       <button id="openMultiViewBtn" class="nav-pill-btn" type="button" title="Open MultiView alongside this stream">
@@ -1032,6 +1149,7 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
-  <script src="/stream-player.js?v=track-inspection-7"></script>
+  <script src="/cinema-controls.js?v=1"></script>
+  <script src="/stream-player.js?v=cinema-8"></script>
 </body>
 </html>
