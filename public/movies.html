@@ -11,7 +11,9 @@
   <link rel="apple-touch-icon" href="/icons/icon-180.png?v=glass-streams-1">
   <link rel="stylesheet" href="/movies.css?v=glass-streams-nuvio-tall-20261231">
   <script defer src="/movie-addon.js?v=glass-streams-res-sort-20261231"></script>
-  <script defer src="/movies.js?v=glass-streams-res-sort-20261231"></script>
+  <script defer src="/movies.js?v=cast-switch-2"></script>
+  <link rel="stylesheet" href="/preferences.css">
+  <script src="/preferences.js"></script>
 </head>
 <body>
   <div id="ambientBackdrop" aria-hidden="true">
@@ -42,7 +44,7 @@
       <a href="#home" aria-current="page"><svg><use href="#homeIcon"/></svg>Home</a>
       <a href="#search"><svg><use href="#magnify"/></svg>Search</a>
       <a href="#library"><svg><use href="#bookmark"/></svg>My list</a>
-      <a href="/"><svg><use href="#sports"/></svg>Sports</a>
+      <a href="/#sports"><svg><use href="#sports"/></svg>Sports</a>
     </nav>
   </header>
   <main>
@@ -111,7 +113,7 @@
     </div>
   </dialog>
   <dialog id="cinema" aria-label="Video player">
-    <iframe id="cinemaFrame" title="Glass Streams Player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+    <iframe id="cinemaFrame" title="Glass Streams Player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; presentation" allowfullscreen></iframe>
   </dialog>
 </body>
 </html>

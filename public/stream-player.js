@@ -710,6 +710,7 @@
       await new Promise(resolve => window.setTimeout(resolve, 1200));
 
       let mediaUrl = resolvedSourceUrl;
+      let fallbackUrl = '';
       if (currentPlayerPayload && currentPlayerPayload.isMovie) {
         const playUrlObj = new URL(resolvedSourceUrl);
         if (/^\/api\/movies\/play\/([\w-]+)$/.test(playUrlObj.pathname) && playUrlObj.origin === location.origin) {
@@ -730,7 +731,9 @@
                 contentType = castData.contentType;
               }
               if (castData && castData.ok && typeof castData.url === 'string' && /^https:\/\//i.test(castData.url)) {
-                mediaUrl = castData.url;
+                // Public signed URLs support CORS and Range even when the CDN blocks the receiver.
+                if (/(?:^|\.)(?:ais-dev|ais-pre)-/i.test(location.hostname)) mediaUrl = castData.url;
+                else fallbackUrl = castData.url;
                 directResolved = true;
               }
             }
@@ -797,7 +800,22 @@
       const request = new chrome.cast.media.LoadRequest(mediaInfo);
       request.autoplay = true;
       if (savedResumeTime > 0) request.currentTime = savedResumeTime;
-      const castResult = await castContext.getCurrentSession().loadMedia(request);
+      const session = castContext.getCurrentSession();
+      const send = async () => {
+        const result = await session.loadMedia(request);
+        if (typeof result === 'string' && result) throw new Error(result);
+        return result;
+      };
+      let castResult;
+      try {
+        castResult = await send();
+      } catch (error) {
+        if (!fallbackUrl || session !== castContext.getCurrentSession()) throw error;
+        showStatus('Trying the direct TV link…', false);
+        mediaUrl = fallbackUrl;
+        mediaInfo.contentId = fallbackUrl;
+        castResult = await send();
+      }
       stopPlayback();
       showStatus('Chromecast accepted the stream request. Waiting for the TV to start playback…', hasAlternateSources());
       updateCastControls();
@@ -1233,7 +1251,7 @@
   if (nextEpCancelBtn) nextEpCancelBtn.addEventListener('click', (e) => { e.stopPropagation(); hideNextEpisodeCard(true); });
   if (nextEpHeaderBtn) nextEpHeaderBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerNextEpisode(); });
 
-  function receivePayload(payload) {
+  function receivePayload(payload, switchingSource = false) {
     if (!payload || !Array.isArray(payload.streams)) {
       showStatus('The player did not receive a valid stream list.');
       return;
@@ -1330,13 +1348,13 @@
             row.append(qual, nameEl, action);
             row.addEventListener('click', () => {
               if (sourceSheet && sourceSheet.open) sourceSheet.close();
-              if (idx === activeMovieIdx) return;
+              if (idx === activeMovieIdx || castLoadInProgress) return;
               showStatus('Switching movie source…', false);
               try {
                 window.parent.postMessage({
                   type: 'glass-scores-movie-select-source',
                   index: idx,
-                  startTime: Number(video.currentTime) || 0
+                  startTime: Number(remotePlayer?.isMediaLoaded ? remotePlayer.currentTime : video.currentTime) || 0
                 }, location.origin);
               } catch (_) {}
             });
@@ -1387,7 +1405,8 @@
     if (payload.fullscreen) {
       window.streamPlayer.toggleFullscreen(true).then(setFullscreen).catch(() => {});
     }
-    playSource(initial);
+    if (switchingSource && castContext?.getCurrentSession()) void castSelectedSource();
+    else playSource(initial);
   }
 
 
@@ -1405,6 +1424,7 @@
   const sourcePickerBtnEl = document.getElementById('sourcePickerBtn');
   const sourceSheetEl = document.getElementById('sourceSheet');
   const closeSourceSheetEl = document.getElementById('closeSourceSheet');
+  document.getElementById('videoSources')?.addEventListener('click', () => sourcePickerBtnEl?.click());
   if (sourcePickerBtnEl && sourceSheetEl) {
     sourcePickerBtnEl.addEventListener('click', () => {
       if (typeof window.__nuvioSyncSourceUi === 'function') {
@@ -1718,5 +1738,13 @@
   window.addEventListener('scores-cast-api', initializeCast);
   if (window.__scoresCastAvailable && window.cast && window.cast.framework) initializeCast();
   window.streamPlayer.onFullscreenChange(setFullscreen);
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== window.parent || !currentPlayerPayload?.isMovie) return;
+    if (event.data?.type === 'glass-switch-ready' && event.data.payload?.isMovie) {
+      receivePayload(event.data.payload, true);
+    } else if (event.data?.type === 'glass-switch-failed') {
+      showStatus('Could not open that source. Try another one.', true);
+    }
+  });
   window.streamPlayer.onLoad(receivePayload);
 })();

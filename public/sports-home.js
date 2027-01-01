@@ -655,7 +655,7 @@
   document.addEventListener('visibilitychange', load);
   setInterval(() => {
     const count = Math.min(visible().length, 6);
-    if (view !== 'home' || count < 2 || home.hidden || document.hidden || home.scrollTop > 50 ||
+    if (window.glassOptions?.rotate === false || view !== 'home' || count < 2 || home.hidden || document.hidden || home.scrollTop > 50 ||
         home.matches(':focus-within') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     index = (index + 1) % count;
     renderHero();
