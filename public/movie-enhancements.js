@@ -155,36 +155,50 @@
       const rec = U.buildRecommendationsFromHistory(history, pool, 12);
       if (!rec.items.length) return;
 
-      const sec = document.createElement('section');
-      sec.id = 'gsRecShelf';
-      sec.className = 'gs-rec-shelf';
-      const h2 = document.createElement('h2');
-      h2.textContent = rec.anchor && rec.anchor.name
+      const heading = rec.anchor && rec.anchor.name
         ? `Because you watched ${rec.anchor.name}`
         : 'Picked for you';
-      const track = document.createElement('div');
-      track.className = 'gs-rec-track';
-      for (const item of rec.items) {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'gs-rec-card';
-        const img = document.createElement('img');
-        img.className = 'gs-rec-poster';
-        if (item.poster) img.src = item.poster;
-        img.alt = '';
-        img.loading = 'lazy';
-        const t = document.createElement('div');
-        t.className = 'gs-rec-title';
-        t.textContent = item.name || 'Title';
-        const m = document.createElement('div');
-        m.className = 'gs-rec-meta';
-        m.textContent = [item.year || item.releaseInfo || '', item.imdbRating ? `★ ${item.imdbRating}` : ''].filter(Boolean).join(' · ');
-        card.append(img, t, m);
-        card.addEventListener('click', () => openMovieDirectly(item));
-        track.appendChild(card);
+
+      let sec = null;
+      if (window.GlassMovies && typeof window.GlassMovies.buildShelf === 'function') {
+        sec = window.GlassMovies.buildShelf(heading, rec.items);
+        if (sec) sec.id = 'gsRecShelf';
       }
-      sec.append(h2, track);
-      shelves.prepend(sec);
+      if (!sec) {
+        sec = document.createElement('section');
+        sec.id = 'gsRecShelf';
+        sec.className = 'gs-rec-shelf';
+        const h2 = document.createElement('h2');
+        h2.textContent = heading;
+        const track = document.createElement('div');
+        track.className = 'gs-rec-track';
+        for (const item of rec.items) {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'gs-rec-card';
+          const img = document.createElement('img');
+          img.className = 'gs-rec-poster';
+          if (item.poster) img.src = item.poster;
+          img.alt = '';
+          img.loading = 'lazy';
+          const t = document.createElement('div');
+          t.className = 'gs-rec-title';
+          t.textContent = item.name || 'Title';
+          const m = document.createElement('div');
+          m.className = 'gs-rec-meta';
+          m.textContent = [item.year || item.releaseInfo || '', item.imdbRating ? `★ ${item.imdbRating}` : ''].filter(Boolean).join(' · ');
+          card.append(img, t, m);
+          card.addEventListener('click', () => openMovieDirectly(item));
+          track.appendChild(card);
+        }
+        sec.append(h2, track);
+      }
+      const recentShelf = document.getElementById('recent');
+      if (recentShelf && recentShelf.parentElement === shelves) {
+        recentShelf.after(sec);
+      } else {
+        shelves.prepend(sec);
+      }
     } catch (_) {}
   }
 

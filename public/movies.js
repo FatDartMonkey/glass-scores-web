@@ -2351,6 +2351,22 @@
       rememberItems([normalized]);
       detail(normalized, Boolean(watch));
       return true;
+    },
+    buildShelf(name, rawItems) {
+      const normalized = (Array.isArray(rawItems) ? rawItems : [])
+        .map(raw => {
+          if (!raw || !raw.id) return null;
+          const type = raw.type === 'series' ? 'series' : 'movie';
+          return (api && typeof api.mediaItem === 'function' ? api.mediaItem(raw, type) : null) || {
+            ...raw,
+            type,
+            name: raw.name || raw.title || raw.id
+          };
+        })
+        .filter(Boolean);
+      if (!normalized.length) return null;
+      rememberItems(normalized);
+      return shelf(name, normalized);
     }
   };
 
