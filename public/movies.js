@@ -2339,6 +2339,21 @@
     playingEpisode = null;
   };
 
+  window.GlassMovies = {
+    openItem(raw, watch = false) {
+      if (!raw || !raw.id) return false;
+      const type = raw.type === 'series' ? 'series' : 'movie';
+      const normalized = (api && typeof api.mediaItem === 'function' ? api.mediaItem(raw, type) : null) || {
+        ...raw,
+        type,
+        name: raw.name || raw.title || raw.id
+      };
+      rememberItems([normalized]);
+      detail(normalized, Boolean(watch));
+      return true;
+    }
+  };
+
   route();
   void home();
 })();

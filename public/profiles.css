@@ -1,0 +1,192 @@
+/* User Profiles Switcher & Manager */
+.gs-profile-dialog {
+  width: min(560px, 94vw);
+  max-height: 88dvh;
+  margin: auto;
+  overflow-y: auto;
+  padding: 22px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #10131b;
+  color: #f5f7fc;
+  box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72);
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.gs-profile-dialog::backdrop {
+  background: rgba(2, 4, 10, 0.76);
+  backdrop-filter: blur(14px);
+}
+
+.gs-prof-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.gs-prof-head h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.gs-prof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.gs-prof-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 14px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  color: #f5f7fc;
+  cursor: pointer;
+}
+
+.gs-prof-card.is-active {
+  border-color: #8ddcff;
+  background: rgba(141, 220, 255, 0.12);
+}
+
+.gs-prof-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  background: #2563eb;
+}
+
+.gs-prof-avatar.av-sky { background: #2563eb; }
+.gs-prof-avatar.av-ember { background: #dc2626; }
+.gs-prof-avatar.av-emerald { background: #059669; }
+.gs-prof-avatar.av-violet { background: #7c3aed; }
+.gs-prof-avatar.av-amber { background: #d97706; }
+.gs-prof-avatar.av-slate { background: #475569; }
+
+.gs-prof-name {
+  font-size: 13px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gs-prof-del {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 82, 91, 0.25);
+  color: #ffb2b7;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gs-prof-form {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 14px;
+}
+
+.gs-prof-form input[type="text"] {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #141923;
+  color: #fff;
+  font-size: 13px;
+}
+
+.gs-prof-avatars-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.gs-prof-av-pick {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  font-size: 17px;
+  display: grid;
+  place-items: center;
+}
+
+.gs-prof-av-pick.is-selected {
+  border-color: #fff;
+  transform: scale(1.08);
+}
+
+.gs-prof-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+}
+
+.gs-prof-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #9ba7be;
+}
+
+.gs-prof-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gs-prof-btn.is-primary {
+  background: #fafafa;
+  color: #0b0d12;
+  border-color: #fafafa;
+}
+
+.gs-prof-history {
+  margin-top: 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.gs-prof-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+}

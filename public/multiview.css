@@ -775,3 +775,116 @@ body.mv-fullscreen .mv-exit-fullscreen {
     font-size: 8px !important;
   }
 }
+
+/* Phase 2: Smart MultiView controls, Focus (1+3) layout, drag swap & health indicators */
+.mv-smart-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.mv-chip-btn,
+.mv-chip-select {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--mv-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dfe6f4;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mv-chip-select {
+  background: #141923;
+}
+.mv-chip-btn:hover,
+.mv-chip-select:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.mv-chip-btn.is-active {
+  background: rgba(124, 214, 255, 0.2);
+  border-color: rgba(124, 214, 255, 0.65);
+  color: #b8ecff;
+}
+.mv-chip-btn[hidden] {
+  display: none !important;
+}
+
+/* Focus (1+3) hero + side strip */
+.mv-grid[data-layout="focus"] {
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.mv-grid[data-layout="focus"] > :first-child {
+  grid-row: 1 / span 3;
+}
+.mv-grid[data-layout="focus"] > :not(:first-child) .mv-placeholder {
+  min-height: 170px;
+  padding: 16px;
+}
+@media (max-width: 860px) {
+  .mv-grid[data-layout="focus"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+  .mv-grid[data-layout="focus"] > :first-child {
+    grid-row: auto;
+  }
+}
+
+.mv-tile[draggable="true"] .mv-tile-head {
+  cursor: grab;
+}
+.mv-tile.is-drag-source {
+  opacity: 0.55;
+}
+.mv-tile.is-drag-over {
+  outline: 2px solid #7cd6ff;
+  outline-offset: -2px;
+}
+.mv-tile.is-audio-owner {
+  border-color: rgba(124, 214, 255, 0.65);
+  box-shadow: 0 0 0 1px rgba(124, 214, 255, 0.35), 0 12px 34px rgba(0, 0, 0, 0.25);
+}
+
+.mv-health-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #647084;
+}
+.mv-health-dot.is-healthy { background: #36d374; }
+.mv-health-dot.is-warning { background: #f5b942; }
+.mv-health-dot.is-poor { background: #ff5a63; }
+
+.mv-clutch-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 86, 74, 0.22);
+  border: 1px solid rgba(255, 98, 86, 0.55);
+  color: #ffaaa3;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  flex: none;
+}
+.mv-clutch-pill[hidden] { display: none !important; }
+
+.mv-live-edge-btn {
+  min-height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 88, 96, 0.6);
+  background: rgba(220, 42, 54, 0.88);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.mv-live-edge-btn[hidden] { display: none !important; }
+

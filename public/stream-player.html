@@ -23,6 +23,8 @@
   <meta name="theme-color" content="#050608">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob: data:; script-src 'self' https://cdn.dashjs.org https://www.gstatic.com https://www.google.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; media-src 'self' https: blob: http:; connect-src 'self' https: wss: blob: data: http:; worker-src 'self' blob:; img-src 'self' https: data: blob:">
   <title>Glass Streams · Player</title>
+  <link rel="stylesheet" href="/live-stats-overlay.css?v=phase2-20270102-1">
+  <link rel="stylesheet" href="/player-prefs-overlay.css?v=phase3-20270102-1">
   <link rel="icon" type="image/png" href="/icons/icon-192.png?v=glass-streams-1">
   <link rel="apple-touch-icon" href="/icons/icon-180.png?v=glass-streams-1">
   <style>
@@ -1033,6 +1035,101 @@
     @media(max-width:400px){:root{--bar:30px}}
     @media(max-width:345px){:root{--bar:28px}}
 
+    /* Automatic Stream Recovery subtle banner */
+    .recovery-banner {
+      position: fixed;
+      z-index: 16;
+      left: 50%;
+      top: calc(max(18px, env(safe-area-inset-top)) + 54px);
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: min(560px, calc(100vw - 28px));
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(16, 19, 28, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(20px);
+      color: #f4f6fb;
+      font-size: 12.5px;
+      font-weight: 560;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+    }
+    .recovery-banner[hidden] { display: none !important; }
+    .recovery-banner button {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 680;
+    }
+    .recovery-banner button:hover { background: rgba(255, 255, 255, 0.24); }
+    .recovery-banner button.primary { background: #fafafa; color: #0a0c12; }
+
+    /* Optional Technical Info Panel (real measurements only) */
+    .tech-info-panel {
+      position: fixed;
+      z-index: 15;
+      left: max(18px, env(safe-area-inset-left));
+      top: calc(max(18px, env(safe-area-inset-top)) + 56px);
+      width: min(290px, calc(100vw - 36px));
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(10, 12, 18, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(18px);
+      color: #f0f3fa;
+      font-size: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+    .tech-info-panel[hidden] { display: none !important; }
+    .tech-info-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #9fe1ff;
+    }
+    .tech-info-head button {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      font-size: 13px;
+    }
+    .tech-info-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .tech-info-grid dt { color: #9ea8bd; margin: 0; }
+    .tech-info-grid dd { color: #f6f8fc; font-weight: 600; margin: 0; text-align: right; word-break: break-all; }
+    .tech-info-empty { color: #9ea8bd; margin: 0; font-size: 12px; }
+
+    /* Compact mode when embedded inside Universal Mini Player */
+    html.is-mini-embed .player-header,
+    html.is-mini-embed .video-controls-bar,
+    html.is-mini-embed .scrim-top,
+    html.is-mini-embed .scrim-bottom,
+    html.is-mini-embed #techInfoPanel {
+      display: none !important;
+    }
+    html.is-mini-embed .status {
+      bottom: 10px;
+      font-size: 11px;
+      padding: 5px 10px;
+    }
   </style>
 </head>
 <body>
@@ -1118,6 +1215,23 @@
       <button type="button" id="statusSwitchSource" class="status-action-btn" hidden>Switch source</button>
     </div>
 
+    <div id="recoveryBanner" class="recovery-banner" role="status" aria-live="polite" hidden>
+      <span id="recoveryBannerText">Recovering stream…</span>
+      <button type="button" id="recoveryRetryBtn">Retry</button>
+      <button type="button" id="recoveryNextBtn" class="primary">Next source</button>
+      <button type="button" id="recoverySourcesBtn">Sources</button>
+      <button type="button" id="recoveryDismissBtn" aria-label="Dismiss recovery notice">×</button>
+    </div>
+
+    <aside id="techInfoPanel" class="tech-info-panel" aria-label="Technical stream information" hidden>
+      <div class="tech-info-head">
+        <span>Stream Info</span>
+        <button type="button" id="techInfoClose" aria-label="Close technical info">×</button>
+      </div>
+      <dl id="techInfoGrid" class="tech-info-grid"></dl>
+      <p id="techInfoEmpty" class="tech-info-empty" hidden>Waiting for measurable stream metrics…</p>
+    </aside>
+
     <aside class="next-episode-card" id="nextEpisodeCard" hidden aria-label="Up next">
       <div class="next-ep-top">
         <img id="nextEpThumb" class="next-ep-thumb" alt="" hidden>
@@ -1166,6 +1280,13 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="8" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/><rect x="13" y="13" width="8" height="8" rx="1.6"/></svg>
         <span class="hide-sm">MultiView</span>
       </button>
+      <button id="popMiniBtn" class="nav-pill-btn" type="button" title="Pop out into Mini Player" aria-label="Open in Mini Player">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="11" width="8" height="7" rx="1" fill="currentColor" stroke="none"/></svg>
+        <span class="hide-sm">Mini</span>
+      </button>
+      <button id="techInfoBtn" class="nav-pill-btn" type="button" title="Technical info (I)" aria-label="Toggle technical stream info" aria-pressed="false">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="10" x2="12" y2="16"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>
+      </button>
     </div>
   </header>
 
@@ -1205,7 +1326,12 @@
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
   <script src="/audio-language.js?v=universal-mp4-20270101-1"></script>
   <script src="/subtitles.js?v=mega-20270101"></script>
+  <script src="/stream-recovery.js?v=phase1-20270102-1"></script>
+  <script src="/sports-advanced-utils.js?v=phase2-20270102-1"></script>
   <script src="/cinema-controls.js?v=ios-20270101-1"></script>
-  <script src="/stream-player.js?v=universal-mp4-20270101-1"></script>
+  <script src="/stream-player.js?v=phase1-20270102-1"></script>
+  <script src="/live-stats-overlay.js?v=phase2-20270102-1"></script>
+  <script src="/movie-smart-utils.js?v=phase3-20270102-1"></script>
+  <script src="/player-prefs-overlay.js?v=phase3-20270102-1"></script>
 </body>
 </html>

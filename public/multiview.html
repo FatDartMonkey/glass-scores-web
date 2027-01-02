@@ -8,7 +8,7 @@
   <title>MultiView · Glass Streams</title>
   <link rel="icon" type="image/png" href="/icons/icon-192.png?v=glass-streams-1">
   <link rel="apple-touch-icon" href="/icons/icon-180.png?v=glass-streams-1">
-  <link rel="stylesheet" href="/multiview.css?v=nuvio-consistent-20261231">
+  <link rel="stylesheet" href="/multiview.css?v=phase2-20270102-2">
 </head>
 <body>
   <header class="mv-header">
@@ -19,6 +19,7 @@
     <div class="mv-header-actions">
       <div class="mv-layout-switch" role="group" aria-label="MultiView layout">
         <button type="button" data-layout="2" class="is-active" aria-pressed="true">2 VIEW</button>
+        <button type="button" data-layout="focus" aria-pressed="false">FOCUS</button>
         <button type="button" data-layout="4" aria-pressed="false">4 VIEW</button>
       </div>
       <button type="button" id="addGameBtn" class="mv-primary">＋ ADD GAME</button>
@@ -32,7 +33,19 @@
     <section class="mv-toolbar">
       <div>
         <h1>Watch multiple games</h1>
-        <p id="mvSummary">Choose games from your loaded schedules. Each stream has independent playback and source selection.</p>
+        <p id="mvSummary">Choose games from your loaded schedules. Drag tiles to swap positions without reloading.</p>
+      </div>
+      <div class="mv-smart-bar" aria-label="Smart MultiView controls">
+        <button type="button" id="mvClutchFillBtn" class="mv-chip-btn" title="Auto-fill empty slots with closest live games">Clutch Sort</button>
+        <button type="button" id="mvHoverAudioBtn" class="mv-chip-btn" aria-pressed="false" title="Switch audio to the tile under your pointer">Hover Audio</button>
+        <select id="mvQualityCap" class="mv-chip-select" aria-label="Max resolution cap" title="Cap HLS resolution to save CPU and bandwidth">
+          <option value="auto">Quality: Auto</option>
+          <option value="720">Max 720p</option>
+          <option value="480">Max 480p</option>
+          <option value="360">Max 360p</option>
+        </select>
+        <button type="button" id="mvSaveLayoutBtn" class="mv-chip-btn" title="Save this layout and games">Save Layout</button>
+        <button type="button" id="mvLoadLayoutBtn" class="mv-chip-btn" title="Restore your saved layout" hidden>Load Layout</button>
       </div>
       <div class="mv-audio-note"><span class="mv-audio-dot"></span> One audio feed at a time</div>
     </section>
@@ -75,6 +88,7 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-api.js?v=cf-manifest-fix-20261231"></script>
-  <script src="/multiview.js?v=redzone-faster-discovery-20261108-1"></script>
+  <script src="/sports-advanced-utils.js?v=phase2-20270102-1"></script>
+  <script src="/multiview.js?v=phase2-20270102-1"></script>
 </body>
 </html>

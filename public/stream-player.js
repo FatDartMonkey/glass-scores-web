@@ -29,6 +29,10 @@
   const mobilePlayerLayout = document.documentElement.classList.contains('mobile-player-layout');
   let analyticsPlaybackSent = false;
   const panel = document.getElementById('cinemaPanel');
+  const recoveryApi = window.StreamRecovery || null;
+  const cooldownTracker = recoveryApi ? recoveryApi.createCooldownTracker() : null;
+  const isMiniEmbed = new URLSearchParams(location.search).get('mini') === '1';
+  if (isMiniEmbed) document.documentElement.classList.add('is-mini-embed');
   let cinema = null;
   let currentPlayerPayload = null;
   const multiViewButtons = [
@@ -314,16 +318,29 @@
     const currentSource = streams[activeSourceIndex];
     const currentUrl = String(currentSource && currentSource.url || '');
     let nextIndex = -1;
-    for (let offset = 1; offset <= streams.length; offset += 1) {
-      const candidateIndex = (activeSourceIndex + offset) % streams.length;
-      const candidate = streams[candidateIndex];
-      if (!candidate || !candidate.url || attemptedSourceIndexes.has(candidateIndex)) continue;
-      if (String(candidate.url) === currentUrl) {
-        attemptedSourceIndexes.add(candidateIndex);
-        continue;
+    if (recoveryApi) {
+      nextIndex = recoveryApi.pickNextHealthySource(streams, activeSourceIndex, {
+        attemptedIndexes: attemptedSourceIndexes,
+        isUnreliable: (src) => Boolean(cooldownTracker && cooldownTracker.isUnreliable(src)),
+        isUnplayable: (src) => isUnplayableContainer(src) || String(src.url || '') === currentUrl,
+        hasBadAudio: (src) => Boolean(window.AudioLanguage?.appleCompatTier && window.AudioLanguage.appleCompatTier(src) === 1)
+      });
+    }
+    if (nextIndex < 0) {
+      for (let offset = 1; offset <= streams.length; offset += 1) {
+        const candidateIndex = (activeSourceIndex + offset) % streams.length;
+        const candidate = streams[candidateIndex];
+        if (!candidate || !candidate.url || attemptedSourceIndexes.has(candidateIndex)) continue;
+        if (String(candidate.url) === currentUrl) {
+          attemptedSourceIndexes.add(candidateIndex);
+          continue;
+        }
+        nextIndex = candidateIndex;
+        break;
       }
-      nextIndex = candidateIndex;
-      break;
+    }
+    if (cooldownTracker && currentSource) {
+      cooldownTracker.markUnreliable(currentSource, reason || 'failure');
     }
     if (nextIndex < 0) {
       if (currentPlayerPayload?.isMovie && advanceMovieSource(reason)) return true;
@@ -338,6 +355,7 @@
       console.warn('[stream-player] All unique sources were tried.', { attempted: Array.from(attemptedSourceIndexes), reason });
       return false;
     }
+    showRecoveryNotice('Switched to a backup source', true);
     showLoadingScreen('Loading…');
     sourceSelect.value = String(nextIndex);
     console.warn('[stream-player] Advancing to next source.', { from: activeSourceIndex, to: nextIndex, reason });
@@ -2628,8 +2646,256 @@
       fullscreenButton?.click();
     } else if ((event.key === 's' || event.key === 'S') && sourcePickerBtnEl && !sourcePickerBtnEl.disabled) {
       openSourceSheet();
+    } else if (event.key === 'i' || event.key === 'I') {
+      toggleTechInfoPanel();
     }
   });
+
+  // ---- Recovery notification banner ----
+  const recoveryBanner = document.getElementById('recoveryBanner');
+  const recoveryBannerText = document.getElementById('recoveryBannerText');
+  let recoveryHideTimer = null;
+  function showRecoveryNotice(text, autoHide = false) {
+    if (!recoveryBanner || isMiniEmbed) return;
+    if (recoveryBannerText) recoveryBannerText.textContent = String(text || 'Recovering stream…');
+    recoveryBanner.hidden = false;
+    window.clearTimeout(recoveryHideTimer);
+    if (autoHide) {
+      recoveryHideTimer = window.setTimeout(() => { recoveryBanner.hidden = true; }, 5000);
+    }
+  }
+  function hideRecoveryNotice() {
+    window.clearTimeout(recoveryHideTimer);
+    if (recoveryBanner) recoveryBanner.hidden = true;
+  }
+  document.getElementById('recoveryRetryBtn')?.addEventListener('click', () => {
+    hideRecoveryNotice();
+    const savedTime = currentPlayerPayload?.isMovie ? (Number(video.currentTime) || 0) : 0;
+    if (hls && !currentPlayerPayload?.isMovie) {
+      try { hls.startLoad(-1); } catch {}
+      video.play().catch(() => {});
+    } else if (activeSourceIndex >= 0) {
+      playSource(activeSourceIndex, { startTime: savedTime });
+    }
+  });
+  document.getElementById('recoveryNextBtn')?.addEventListener('click', () => {
+    hideRecoveryNotice();
+    advanceToNextSource('Manual switch to next source');
+  });
+  document.getElementById('recoverySourcesBtn')?.addEventListener('click', () => {
+    hideRecoveryNotice();
+    openSourceSheet();
+  });
+  document.getElementById('recoveryDismissBtn')?.addEventListener('click', hideRecoveryNotice);
+
+  // ---- Frozen-frame watchdog (differentiates intentional pause/seek) ----
+  let lastProgressTime = 0;
+  let lastProgressWall = Date.now();
+  let waitingSinceWall = 0;
+  let measuredFps = 0;
+  let fpsLastFrames = 0;
+  let fpsLastWall = 0;
+  let recoveryCountThisSource = 0;
+  let totalAutoSwitches = 0;
+
+  function noteTimeAdvance() {
+    const t = Number(video.currentTime) || 0;
+    if (Math.abs(t - lastProgressTime) > 0.05) {
+      lastProgressTime = t;
+      lastProgressWall = Date.now();
+      waitingSinceWall = 0;
+      if (recoveryBanner && !recoveryBanner.hidden && /recovering|buffering|frozen/i.test(recoveryBannerText?.textContent || '')) {
+        hideRecoveryNotice();
+      }
+      if (cooldownTracker && streams[activeSourceIndex]) {
+        cooldownTracker.clear(streams[activeSourceIndex]);
+      }
+    }
+  }
+  video.addEventListener('timeupdate', noteTimeAdvance, { passive: true });
+  video.addEventListener('playing', () => { waitingSinceWall = 0; lastProgressWall = Date.now(); }, { passive: true });
+  video.addEventListener('seeking', () => { lastProgressWall = Date.now(); waitingSinceWall = 0; }, { passive: true });
+  video.addEventListener('seeked', () => { lastProgressWall = Date.now(); lastProgressTime = Number(video.currentTime) || 0; }, { passive: true });
+  video.addEventListener('pause', () => { waitingSinceWall = 0; }, { passive: true });
+  video.addEventListener('waiting', () => { if (!waitingSinceWall) waitingSinceWall = Date.now(); }, { passive: true });
+
+  window.setInterval(() => {
+    if (!playbackStarted || document.hidden || !recoveryApi) return;
+    const now = Date.now();
+    // Estimate real FPS only via getVideoPlaybackQuality delta when browser exposes it
+    if (typeof video.getVideoPlaybackQuality === 'function') {
+      try {
+        const q = video.getVideoPlaybackQuality();
+        if (q && Number.isFinite(q.totalVideoFrames)) {
+          if (fpsLastWall > 0 && now - fpsLastWall >= 1500) {
+            const dt = (now - fpsLastWall) / 1000;
+            const df = q.totalVideoFrames - fpsLastFrames;
+            if (df >= 0 && !video.paused && !video.seeking) {
+              measuredFps = df / dt;
+            }
+          }
+          fpsLastFrames = q.totalVideoFrames;
+          fpsLastWall = now;
+        }
+      } catch {}
+    }
+
+    const frozenMs = video.paused || video.seeking || video.ended ? 0 : Math.max(0, now - lastProgressWall);
+    const waitingMs = waitingSinceWall && !video.paused && !video.seeking ? Math.max(0, now - waitingSinceWall) : 0;
+    const state = recoveryApi.classifyPlaybackState({
+      started: playbackStarted,
+      paused: video.paused,
+      ended: video.ended,
+      seeking: video.seeking,
+      readyState: video.readyState,
+      frozenMs,
+      waitingMs,
+      stalledMs: waitingMs
+    });
+
+    if (state.severity === 'soft' && recoveryCountThisSource === 0) {
+      recoveryCountThisSource += 1;
+      const action = recoveryApi.chooseRecoveryAction({
+        attemptsOnSource: 0,
+        totalSwitches: totalAutoSwitches,
+        isHls: Boolean(hls),
+        hasAlternate: hasAlternateSources(),
+        errorType: state.failure === 'buffering' ? 'buffering' : 'network'
+      });
+      if (action === 'hls-start-load' && hls) {
+        showRecoveryNotice('Reconnecting stream…');
+        try { hls.startLoad(currentPlayerPayload?.isMovie ? -1 : (Number(hls.liveSyncPosition) || -1)); } catch {}
+        video.play().catch(() => {});
+      } else if (action === 'soft-nudge') {
+        showRecoveryNotice('Refreshing playback buffer…');
+        video.play().catch(() => {});
+      }
+    } else if (state.severity === 'hard') {
+      lastProgressWall = now;
+      waitingSinceWall = 0;
+      const savedPos = currentPlayerPayload?.isMovie ? (Number(video.currentTime) || 0) : 0;
+      const action = recoveryApi.chooseRecoveryAction({
+        attemptsOnSource: recoveryCountThisSource,
+        totalSwitches: totalAutoSwitches,
+        isHls: Boolean(hls),
+        hasAlternate: hasAlternateSources(),
+        errorType: state.failure === 'frozen-video' ? 'media' : 'network'
+      });
+      recoveryCountThisSource += 1;
+      if (action === 'hls-media-recover' && hls) {
+        showRecoveryNotice('Recovering video decoder…');
+        try { hls.recoverMediaError(); } catch {}
+        video.play().catch(() => {});
+      } else if (action === 'reload-same' && activeSourceIndex >= 0) {
+        showRecoveryNotice(currentPlayerPayload?.isMovie ? 'Reloading stream at current position…' : 'Returning to live edge…');
+        playSource(activeSourceIndex, { automatic: true, startTime: savedPos });
+      } else if (action === 'switch-source') {
+        totalAutoSwitches += 1;
+        recoveryCountThisSource = 0;
+        if (cooldownTracker && streams[activeSourceIndex]) {
+          cooldownTracker.markUnreliable(streams[activeSourceIndex], state.failure || 'stalled');
+        }
+        if (currentPlayerPayload?.isMovie) {
+          requestMovieSource(pickNextMovieSourceIndex(currentPlayerPayload), savedPos);
+        } else {
+          advanceToNextSource(state.failure || 'Stream remained frozen');
+        }
+      }
+    }
+    if (techInfoPanel && !techInfoPanel.hidden) updateTechInfoPanel();
+  }, 2000);
+
+  // ---- Optional Technical Info Panel (real measurements only) ----
+  const techInfoBtn = document.getElementById('techInfoBtn');
+  const techInfoPanel = document.getElementById('techInfoPanel');
+  const techInfoGrid = document.getElementById('techInfoGrid');
+  const techInfoEmpty = document.getElementById('techInfoEmpty');
+  function updateTechInfoPanel() {
+    if (!techInfoPanel || !techInfoGrid || !recoveryApi) return;
+    const stats = recoveryApi.collectRealMediaStats({ video, hls, measuredFps });
+    techInfoGrid.replaceChildren();
+    if (!stats.length) {
+      if (techInfoEmpty) techInfoEmpty.hidden = false;
+      return;
+    }
+    if (techInfoEmpty) techInfoEmpty.hidden = true;
+    for (const row of stats) {
+      const dt = document.createElement('dt');
+      dt.textContent = row.label;
+      const dd = document.createElement('dd');
+      dd.textContent = row.value;
+      techInfoGrid.append(dt, dd);
+    }
+  }
+  function toggleTechInfoPanel(force) {
+    if (!techInfoPanel) return;
+    const show = typeof force === 'boolean' ? force : techInfoPanel.hidden;
+    techInfoPanel.hidden = !show;
+    if (techInfoBtn) techInfoBtn.setAttribute('aria-pressed', String(show));
+    if (show) updateTechInfoPanel();
+  }
+  techInfoBtn?.addEventListener('click', () => toggleTechInfoPanel());
+  document.getElementById('techInfoClose')?.addEventListener('click', () => toggleTechInfoPanel(false));
+
+  // ---- Universal Mini Player pop-out & control bridge ----
+  const popMiniBtn = document.getElementById('popMiniBtn');
+  if (popMiniBtn) {
+    if (isMiniEmbed) popMiniBtn.hidden = true;
+    popMiniBtn.addEventListener('click', () => {
+      if (!currentPlayerPayload) return;
+      const session = new URLSearchParams(location.search).get('session') || '';
+      const payload = {
+        sessionId: session,
+        title: currentPlayerPayload.title || title?.textContent || 'Now Playing',
+        subtitle: currentPlayerPayload.league || '',
+        kind: currentPlayerPayload.isMovie ? 'movie' : 'sports',
+        isLive: !currentPlayerPayload.isMovie,
+        currentTime: Number(video.currentTime) || 0,
+        streamPayload: currentPlayerPayload
+      };
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'gs-open-mini-player', payload }, location.origin);
+      }
+    });
+  }
+
+  // Handle control commands from Universal Mini Player or Game Night progress save
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || !event.data || typeof event.data !== 'object') return;
+    const d = event.data;
+    if (d.type === 'gs-mini-set-audio') {
+      if (typeof d.muted === 'boolean') video.muted = d.muted;
+      if (Number.isFinite(d.volume)) video.volume = Math.max(0, Math.min(1, d.volume));
+    } else if (d.type === 'gs-mini-toggle-play') {
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    } else if (d.type === 'gs-mini-pip') {
+      void togglePictureInPicture();
+    } else if (d.type === 'gs-mini-fullscreen') {
+      fullscreenButton?.click();
+    } else if (d.type === 'gs-save-progress-now' && currentPlayerPayload?.isMovie) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({
+          type: 'glass-scores-movie-progress',
+          time: Number(video.currentTime) || 0,
+          duration: Number(video.duration) || 0
+        }, location.origin);
+      }
+    }
+  });
+
+  if (isMiniEmbed) {
+    window.setInterval(() => {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({
+          type: 'gs-mini-progress',
+          currentTime: Number(video.currentTime) || 0,
+          duration: Number(video.duration) || 0,
+          playing: !video.paused && !video.ended
+        }, location.origin);
+      }
+    }, 1500);
+  }
 
   initializeAirPlay();
   window.addEventListener('scores-cast-api', initializeCast);

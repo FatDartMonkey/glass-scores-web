@@ -1,14 +1,22 @@
 'use strict';
 
-const CACHE_NAME = 'scores-and-streams-shell-v125';
+const CACHE_NAME = 'scores-and-streams-shell-v129';
 const SHELL_ASSETS = [
-  '/', '/index.html', '/styles.css', '/sports-home.css', '/nuvio-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
+  '/', '/index.html', '/styles.css', '/sports-home.css', '/sports-hub-utils.js', '/sports-home.js', '/nuvio-theme.css', '/light-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
   '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-192.png',
-  '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/movie-discover.js', '/subtitles.js', '/library-backup.js', '/cinema-controls.js', '/preferences.js', '/preferences.css', '/web-stream-player.js', '/cast-bootstrap.js', '/vendor/hls.min.js'
+  '/icons/icon-512.png', '/stream-player.html', '/stream-player.js', '/stream-recovery.js', '/mini-player.css', '/mini-player.js', '/game-night.css', '/game-night-utils.js', '/game-night.js',
+  '/sports-advanced-utils.js', '/live-stats-overlay.css', '/live-stats-overlay.js', '/clutch-mode.css', '/clutch-mode.js',
+  '/movie-smart-utils.js', '/player-prefs-overlay.css', '/player-prefs-overlay.js', '/movie-enhancements.css', '/movie-enhancements.js',
+  '/profile-utils.js', '/tv-mode.css', '/tv-mode.js', '/profiles.css', '/profiles.js', '/watch-party.css', '/watch-party.js',
+  '/audio-language.js', '/movie-discover.js', '/subtitles.js', '/library-backup.js', '/cinema-controls.js', '/preferences.js', '/preferences.css', '/web-stream-player.js', '/cast-bootstrap.js', '/vendor/hls.min.js'
 ];
 const NETWORK_FIRST_ASSETS = new Set([
-  '/index.html', '/styles.css', '/sports-home.css', '/nuvio-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
-  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html', '/stream-player.js', '/audio-language.js', '/movie-discover.js', '/subtitles.js', '/library-backup.js', '/cinema-controls.js', '/preferences.js', '/preferences.css', '/web-stream-player.js'
+  '/index.html', '/styles.css', '/sports-home.css', '/sports-hub-utils.js', '/sports-home.js', '/nuvio-theme.css', '/light-theme.css', '/renderer.js', '/format.js', '/web-api.js', '/analytics.js', '/pwa.js', '/roster-fix.css', '/sport-match-layout.css',
+  '/boxing.css', '/boxing.js', '/boxing-bridge.js', '/manifest.webmanifest', '/stream-player.html', '/stream-player.js', '/stream-recovery.js', '/mini-player.css', '/mini-player.js', '/game-night.css', '/game-night-utils.js', '/game-night.js',
+  '/sports-advanced-utils.js', '/live-stats-overlay.css', '/live-stats-overlay.js', '/clutch-mode.css', '/clutch-mode.js',
+  '/movie-smart-utils.js', '/player-prefs-overlay.css', '/player-prefs-overlay.js', '/movie-enhancements.css', '/movie-enhancements.js',
+  '/profile-utils.js', '/tv-mode.css', '/tv-mode.js', '/profiles.css', '/profiles.js', '/watch-party.css', '/watch-party.js',
+  '/audio-language.js', '/movie-discover.js', '/subtitles.js', '/library-backup.js', '/cinema-controls.js', '/preferences.js', '/preferences.css', '/web-stream-player.js'
 ]);
 
 self.addEventListener('install', (event) => {

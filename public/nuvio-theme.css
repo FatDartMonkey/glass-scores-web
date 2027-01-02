@@ -5,8 +5,7 @@
    ========================================================================== */
 
 :root,
-:root[data-theme="dark"],
-:root[data-theme="light"] {
+:root[data-theme="dark"] {
   color-scheme: dark;
   --nuvio-bg: #090a0e;
   --nuvio-surface: #15171e;
@@ -848,6 +847,15 @@ body:not(.game-detail-open) #list,
 /* ==========================================================================
    Full-Viewport Nuvio Standings Overlay (body.nuvio-standings-open)
    ========================================================================== */
+body.nuvio-standings-open .shell,
+body.nuvio-standings-open .dashboard-layout,
+body.nuvio-standings-open .dashboard-main {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overflow: visible !important;
+  transform: none !important;
+  filter: none !important;
+}
 body.nuvio-standings-open #standingsPanel {
   display: block !important;
   visibility: visible !important;

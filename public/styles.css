@@ -5236,8 +5236,8 @@ body.is-fullscreen .header { min-height: 54px; flex-basis: 54px; }
 }
 
 /* Near-black text and semibold weight throughout light mode. */
-:root[data-theme="light"] body,
-:root[data-theme="light"] body *:not(img):not(video):not(canvas) {
+:root[data-theme="light"] .shell,
+:root[data-theme="light"] .shell *:not(img):not(video):not(canvas) {
   color: #08090b !important;
   font-weight: 600 !important;
   text-shadow: none !important;

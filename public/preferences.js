@@ -3,18 +3,84 @@
   const libKey = 'glass-movie-library-v1';
   const prefs = window.glassOptions = {
     start: 'ask',
+    theme: 'dark',
     resume: true,
     rotate: true,
     streamMode: 'best',
     allow4kOnPc: true,
-    autoSubtitles: false
+    autoSubtitles: false,
+    gameNight: { enabled: true, leadMinutes: 15, autoOpenMini: false },
+    sports: { spoilerFree: false, scoreboardDelaySeconds: 0, clutchAlerts: true, clutchAutoSwitch: false }
   };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(key))); } catch {}
+  if (!['dark', 'light', 'system'].includes(prefs.theme)) prefs.theme = 'dark';
   if (!['best', 'hdr', 'mp4', 'fast'].includes(prefs.streamMode)) prefs.streamMode = 'best';
   if (typeof prefs.allow4kOnPc !== 'boolean') prefs.allow4kOnPc = true;
   if (typeof prefs.autoSubtitles !== 'boolean') prefs.autoSubtitles = false;
+  if (!prefs.gameNight || typeof prefs.gameNight !== 'object') {
+    prefs.gameNight = { enabled: true, leadMinutes: 15, autoOpenMini: false };
+  }
+  if (![5, 10, 15, 30].includes(Number(prefs.gameNight.leadMinutes))) prefs.gameNight.leadMinutes = 15;
+  if (!prefs.sports || typeof prefs.sports !== 'object') {
+    prefs.sports = { spoilerFree: false, scoreboardDelaySeconds: 0, clutchAlerts: true, clutchAutoSwitch: false };
+  }
+  if (![0, 15, 30, 60, 120].includes(Number(prefs.sports.scoreboardDelaySeconds))) prefs.sports.scoreboardDelaySeconds = 0;
+
+  function resolveTheme(pref = prefs.theme) {
+    if (pref === 'light' || pref === 'dark') return pref;
+    try {
+      return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  }
+
+  function applyTheme(pref = prefs.theme, emit = true) {
+    const preference = ['dark', 'light', 'system'].includes(pref) ? pref : 'dark';
+    const resolved = resolveTheme(preference);
+    document.documentElement.setAttribute('data-theme', resolved);
+    document.documentElement.setAttribute('data-theme-preference', preference);
+    if (document.body) {
+      document.body.setAttribute('data-theme', resolved);
+      document.body.classList.toggle('theme-light', resolved === 'light');
+      document.body.classList.toggle('theme-dark', resolved === 'dark');
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolved === 'light' ? '#f4f6fa' : '#090a0e');
+    if (emit) window.dispatchEvent(new CustomEvent('glass-theme-sync', { detail: { preference, resolved } }));
+  }
+
+  applyTheme(prefs.theme, false);
+  window.addEventListener('DOMContentLoaded', () => applyTheme(prefs.theme, false));
+  try {
+    const mql = window.matchMedia('(prefers-color-scheme: light)');
+    const onSys = () => { if (prefs.theme === 'system') applyTheme('system', true); };
+    if (mql.addEventListener) mql.addEventListener('change', onSys);
+  } catch {}
+  window.addEventListener('glass-theme-changed', (e) => {
+    const nextPref = e && e.detail && e.detail.preference;
+    if (['dark', 'light', 'system'].includes(nextPref) && prefs.theme !== nextPref) {
+      prefs.theme = nextPref;
+      save();
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === key && e.newValue) {
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed && ['dark', 'light', 'system'].includes(parsed.theme)) {
+          prefs.theme = parsed.theme;
+          applyTheme(prefs.theme, true);
+        }
+      } catch {}
+    }
+  });
+
   function save() {
-    try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {}
+    try {
+      localStorage.setItem(key, JSON.stringify(prefs));
+      localStorage.setItem('glass-streams-prefs-v1', JSON.stringify(prefs));
+    } catch {}
   }
 
   const root = ['/', '/index', '/index.html'].includes(location.pathname);
@@ -41,10 +107,11 @@
   document.addEventListener('DOMContentLoaded', () => {
     const header = document.querySelector(root ? '#sportsCinema header' : 'body > header');
     if (!header) return;
+    const actionsSlot = root ? header.querySelector('.sc-header-actions') : null;
     const tools = document.createElement('div');
     tools.className = 'gs-tools';
     const multi = document.getElementById('sportMulti');
-    if (multi) tools.append(multi);
+    if (multi && !actionsSlot) tools.append(multi);
     const open = document.createElement('button');
     open.type = 'button';
     open.id = 'gsOpen';
@@ -52,8 +119,12 @@
     open.setAttribute('aria-label', 'Options');
     open.setAttribute('aria-haspopup', 'dialog');
     open.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg><span>Options</span>';
-    tools.append(open);
-    header.append(tools);
+    if (actionsSlot) {
+      actionsSlot.append(open);
+    } else {
+      tools.append(open);
+      header.append(tools);
+    }
 
     const panel = document.createElement('dialog');
     panel.id = 'gsPanel';
@@ -75,6 +146,11 @@
         <h2 id="gsTitle">Options</h2>
         <div class="gs-section">
           <div class="gs-section-title">General</div>
+          <label>Color theme<select id="gsTheme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="system">Use device setting</option>
+          </select></label>
           <label>Start page<select id="gsStart">
             <option value="ask">Ask each time</option>
             <option value="movies">Movies</option>
@@ -97,6 +173,38 @@
           </label>
           <label>Auto-load English subtitles<input type="checkbox" id="gsAutoSubs"></label>
         </div>
+        <div class="gs-section">
+          <div class="gs-section-title">Game Night Mode</div>
+          <label>Favorite team game alerts<input type="checkbox" id="gsGnEnabled"></label>
+          <label>Alert before start<select id="gsGnLead">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+          </select></label>
+          <label>Auto-open in mini player<input type="checkbox" id="gsGnAutoOpen"></label>
+        </div>
+        <div class="gs-section">
+          <div class="gs-section-title">Sports Experience</div>
+          <label>Spoiler-free mode (hide scores)<input type="checkbox" id="gsSpoilerFree"></label>
+          <label>Scoreboard delay<select id="gsScoreDelay">
+            <option value="0">Live (0s)</option>
+            <option value="15">15 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+            <option value="120">2 minutes</option>
+          </select></label>
+          <label>Clutch Mode close-game alerts<input type="checkbox" id="gsClutchAlerts"></label>
+          <label>Auto-switch to critical clutch games<input type="checkbox" id="gsClutchAuto"></label>
+        </div>
+        <div class="gs-section">
+          <div class="gs-section-title">Mode &amp; Social</div>
+          <div class="gs-btn-row">
+            <button type="button" id="gsOpenProfiles" class="gs-compact">Profiles</button>
+            <button type="button" id="gsOpenWatchParty" class="gs-compact">Watch Party</button>
+            <button type="button" id="gsToggleTvMode" class="gs-compact">TV Mode: ${window.GlassTvMode?.isEnabled?.() ? 'On' : 'Off'}</button>
+          </div>
+        </div>
         ${hasBackup ? `
         <div class="gs-section">
           <div class="gs-section-title">Library Backup</div>
@@ -114,6 +222,16 @@
         </div>` : ''}
         <button type="button" id="gsSetup">Sports setup <span> · Leagues and teams</span></button>
         <button type="button" class="gs-done">Done</button>`;
+
+      const themeSel = panel.querySelector('#gsTheme');
+      if (themeSel) {
+        themeSel.value = prefs.theme || 'dark';
+        themeSel.onchange = () => {
+          prefs.theme = themeSel.value;
+          save();
+          applyTheme(prefs.theme, true);
+        };
+      }
 
       const start = panel.querySelector('#gsStart');
       start.value = prefs.start;
@@ -142,6 +260,71 @@
           prefs.allow4kOnPc = allow4k.checked;
           save();
           window.dispatchEvent(new Event('glass-preferences-updated'));
+        };
+      }
+
+      const gnEnabled = panel.querySelector('#gsGnEnabled');
+      const gnLead = panel.querySelector('#gsGnLead');
+      const gnAuto = panel.querySelector('#gsGnAutoOpen');
+      if (gnEnabled) {
+        gnEnabled.checked = prefs.gameNight.enabled !== false;
+        gnEnabled.onchange = () => {
+          prefs.gameNight.enabled = gnEnabled.checked;
+          save();
+          window.dispatchEvent(new Event('glass-preferences-updated'));
+        };
+      }
+      if (gnLead) {
+        gnLead.value = String(prefs.gameNight.leadMinutes || 15);
+        gnLead.onchange = () => {
+          prefs.gameNight.leadMinutes = Number(gnLead.value) || 15;
+          save();
+          window.dispatchEvent(new Event('glass-preferences-updated'));
+        };
+      }
+      if (gnAuto) {
+        gnAuto.checked = Boolean(prefs.gameNight.autoOpenMini);
+        gnAuto.onchange = () => {
+          prefs.gameNight.autoOpenMini = gnAuto.checked;
+          save();
+          window.dispatchEvent(new Event('glass-preferences-updated'));
+        };
+      }
+
+      const spFree = panel.querySelector('#gsSpoilerFree');
+      const spDelay = panel.querySelector('#gsScoreDelay');
+      const clAlerts = panel.querySelector('#gsClutchAlerts');
+      const clAuto = panel.querySelector('#gsClutchAuto');
+      if (spFree) {
+        spFree.checked = Boolean(prefs.sports.spoilerFree);
+        spFree.onchange = () => { prefs.sports.spoilerFree = spFree.checked; save(); window.dispatchEvent(new Event('glass-preferences-updated')); };
+      }
+      if (spDelay) {
+        spDelay.value = String(prefs.sports.scoreboardDelaySeconds || 0);
+        spDelay.onchange = () => { prefs.sports.scoreboardDelaySeconds = Number(spDelay.value) || 0; save(); window.dispatchEvent(new Event('glass-preferences-updated')); };
+      }
+      if (clAlerts) {
+        clAlerts.checked = prefs.sports.clutchAlerts !== false;
+        clAlerts.onchange = () => { prefs.sports.clutchAlerts = clAlerts.checked; save(); window.dispatchEvent(new Event('glass-preferences-updated')); };
+      }
+      if (clAuto) {
+        clAuto.checked = Boolean(prefs.sports.clutchAutoSwitch);
+        clAuto.onchange = () => { prefs.sports.clutchAutoSwitch = clAuto.checked; save(); window.dispatchEvent(new Event('glass-preferences-updated')); };
+      }
+
+      const openProfilesBtn = panel.querySelector('#gsOpenProfiles');
+      if (openProfilesBtn) {
+        openProfilesBtn.onclick = () => { panel.close(); window.GlassProfiles?.open?.(); };
+      }
+      const openPartyBtn = panel.querySelector('#gsOpenWatchParty');
+      if (openPartyBtn) {
+        openPartyBtn.onclick = () => { panel.close(); window.GlassWatchParty?.open?.(); };
+      }
+      const toggleTvBtn = panel.querySelector('#gsToggleTvMode');
+      if (toggleTvBtn) {
+        toggleTvBtn.onclick = () => {
+          panel.close();
+          window.GlassTvMode?.toggle?.();
         };
       }
 

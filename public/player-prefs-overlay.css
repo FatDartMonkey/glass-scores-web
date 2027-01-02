@@ -1,0 +1,113 @@
+/* Audio & Subtitle Customization Popover inside stream-player.html */
+.gs-av-panel {
+  position: absolute;
+  top: 66px;
+  right: 16px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  z-index: 2147483050;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(12, 14, 21, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  color: #f4f6fc;
+  display: grid;
+  gap: 11px;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.gs-av-panel[hidden] {
+  display: none !important;
+}
+
+.gs-av-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gs-av-head strong {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gs-av-close {
+  appearance: none;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.gs-av-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: #d8dfed;
+}
+
+.gs-av-row select,
+.gs-av-row input[type="range"] {
+  max-width: 145px;
+  background: #141923;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.gs-av-row input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: #7cd6ff;
+}
+
+.gs-av-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #9ba7be;
+}
+
+.gs-av-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gs-av-stepper button {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.gs-av-stepper span {
+  min-width: 44px;
+  text-align: center;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+html.is-mini-embed .gs-av-panel {
+  display: none !important;
+}

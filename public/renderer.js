@@ -293,7 +293,7 @@
     },
     settings: {
       refreshIntervalSec: 15,
-      theme: 'dark',
+      theme: (window.glassOptions && ['dark', 'light', 'system'].includes(window.glassOptions.theme)) ? window.glassOptions.theme : 'dark',
       defaultTab: 'LIVE',
       showRecords: true,
       showQuickLeaders: true,
@@ -639,9 +639,18 @@
     if (themeColorMeta) {
       themeColorMeta.setAttribute(
         'content',
-        theme === 'light' ? '#f4f5fa' : '#11151d'
+        theme === 'light' ? '#f4f6fa' : '#090a0e'
       );
     }
+    try {
+      const gp = JSON.parse(localStorage.getItem('glass-preferences-v1') || '{}');
+      if (gp && gp.theme !== preference) {
+        gp.theme = preference;
+        localStorage.setItem('glass-preferences-v1', JSON.stringify(gp));
+      }
+      if (window.glassOptions) window.glassOptions.theme = preference;
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent('glass-theme-changed', { detail: { preference, resolved: theme } }));
     document.body.classList.toggle('hide-records', !s.showRecords);
     document.body.classList.toggle('hide-leaders', !s.showQuickLeaders);
     document.body.classList.toggle('compact', !!s.compactCards);
@@ -13656,11 +13665,22 @@ document.addEventListener(
           if (state.settings.theme === 'system') applyVisualSettings();
         });
       }
+      window.addEventListener('glass-theme-sync', (ev) => {
+        const nextPref = ev && ev.detail && ev.detail.preference;
+        if (['dark', 'light', 'system'].includes(nextPref) && state.settings.theme !== nextPref) {
+          state.settings.theme = nextPref;
+          if (els.setTheme) els.setTheme.value = nextPref;
+          applyVisualSettings();
+        }
+      });
     } catch (_) {}
     try {
       const s = await window.widget.getState();
       state.pinned = false;
       if (s.settings) state.settings = Object.assign({}, state.settings, s.settings);
+      if (window.glassOptions && ['dark', 'light', 'system'].includes(window.glassOptions.theme)) {
+        state.settings.theme = window.glassOptions.theme;
+      }
     } catch (_) {}
 
     document.body.classList.remove('game-detail-open');
@@ -13698,7 +13718,8 @@ document.addEventListener(
       void window.widget.saveSettings({ favoriteSetupComplete: true });
     }
     renderFavoriteLeaguePills();
-    if (state.settings.favoriteSetupComplete !== true) openFavoriteOnboarding();
+    const sportsCinemaActive = Boolean(document.getElementById('sportsCinema')) || /^#sports\b/i.test(window.location.hash || '');
+    if (state.settings.favoriteSetupComplete !== true && !sportsCinemaActive) openFavoriteOnboarding();
     refresh();
     // Warm shared server schedules without delaying the first visible scoreboard.
     const warmLeagues = state.tab === 'FAV'

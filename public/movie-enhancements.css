@@ -1,0 +1,179 @@
+/* Phase 3: Movie Discovery Enhancements — Upcoming Calendar, Personalized Rows, New Episode Alerts */
+.gs-discover-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gs-cal-btn,
+.gs-ep-alert-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f4f6fb;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gs-cal-btn:hover,
+.gs-ep-alert-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.gs-ep-alert-btn {
+  border-color: rgba(141, 220, 255, 0.45);
+  background: rgba(28, 76, 102, 0.35);
+  color: #b7e9ff;
+}
+
+.gs-ep-alert-btn[hidden] {
+  display: none !important;
+}
+
+.gs-rec-shelf {
+  margin: 26px 0 18px;
+  padding: 0 var(--pad, 24px);
+}
+
+.gs-rec-shelf h2 {
+  margin: 0 0 12px;
+  font-size: clamp(18px, 2vw, 23px);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  color: #f5f7fc;
+}
+
+.gs-rec-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(145px, 168px);
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 10px;
+  scrollbar-width: thin;
+}
+
+.gs-rec-card {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: #f4f6fb;
+  cursor: pointer;
+  display: grid;
+  gap: 7px;
+  transition: transform 0.18s ease;
+}
+
+.gs-rec-card:hover,
+.gs-rec-card:focus-visible {
+  transform: translateY(-4px);
+  outline: none;
+}
+
+.gs-rec-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #171a23;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gs-rec-card:focus-visible .gs-rec-poster {
+  box-shadow: 0 0 0 2.5px #8ddcff;
+}
+
+.gs-rec-title {
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gs-rec-meta {
+  font-size: 11.5px;
+  color: #9ea8bd;
+}
+
+.gs-cal-dialog {
+  width: min(760px, 94vw);
+  max-height: 85dvh;
+  padding: 22px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #11141c;
+  color: #f4f6fb;
+  box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72);
+  overflow-y: auto;
+}
+
+.gs-cal-dialog::backdrop {
+  background: rgba(2, 4, 10, 0.75);
+  backdrop-filter: blur(12px);
+}
+
+.gs-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.gs-cal-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.gs-cal-list {
+  display: grid;
+  gap: 10px;
+}
+
+.gs-cal-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gs-cal-item img {
+  width: 52px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #1c202c;
+}
+
+.gs-cal-item strong {
+  display: block;
+  font-size: 14.5px;
+}
+
+.gs-cal-item span {
+  display: block;
+  font-size: 12px;
+  color: #a1abc0;
+  margin-top: 2px;
+}
+
+.gs-cal-year {
+  font-size: 12px;
+  font-weight: 800;
+  color: #9edfff;
+  white-space: nowrap;
+}

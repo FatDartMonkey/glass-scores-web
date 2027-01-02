@@ -1,0 +1,401 @@
+/* Universal Mini Player — persistent floating single & dual playback */
+.gs-mini {
+  position: fixed;
+  z-index: 2147483640;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  border-radius: 16px;
+  background: rgba(12, 14, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  color: #f6f7fb;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  transition: box-shadow 0.2s ease, opacity 0.2s ease, width 0.18s ease;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.gs-mini[hidden] {
+  display: none !important;
+}
+
+.gs-mini.is-dual {
+  width: 560px;
+}
+
+.gs-mini.is-dragging,
+.gs-mini.is-resizing {
+  transition: none !important;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.8), 0 0 0 1.5px rgba(141, 220, 255, 0.55) inset;
+}
+
+.gs-mini.is-minimized {
+  width: auto;
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 24px));
+  height: auto !important;
+  border-radius: 999px;
+}
+
+.gs-mini.is-minimized .gs-mini-stage,
+.gs-mini.is-minimized .gs-mini-controls,
+.gs-mini.is-minimized .gs-mini-resize,
+.gs-mini.is-minimized .gs-mini-snap-row {
+  display: none !important;
+}
+
+.gs-mini-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+  min-height: 38px;
+}
+
+.gs-mini.is-minimized .gs-mini-bar {
+  border-bottom: 0;
+  padding: 6px 8px 6px 14px;
+}
+
+.gs-mini-bar:active {
+  cursor: grabbing;
+}
+
+.gs-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f4f6fb;
+  flex: none;
+}
+
+.gs-mini-badge.is-live {
+  background: rgba(255, 76, 86, 0.22);
+  color: #ff8c92;
+}
+
+.gs-mini-badge.is-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff525b;
+}
+
+.gs-mini-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f5f7fb;
+}
+
+.gs-mini-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.gs-mini-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #e4e8f2;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.gs-mini-btn:hover,
+.gs-mini-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  outline: none;
+}
+
+.gs-mini-btn:focus-visible {
+  box-shadow: 0 0 0 2px #8ddcff;
+}
+
+.gs-mini-btn.is-active {
+  background: rgba(141, 220, 255, 0.22);
+  color: #a9e5ff;
+}
+
+.gs-mini-btn.is-danger:hover {
+  background: rgba(255, 82, 91, 0.28);
+  color: #ffadb2;
+}
+
+.gs-mini-btn svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.gs-mini-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  background: #000;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  min-height: 120px;
+}
+
+.gs-mini.is-dual .gs-mini-stage {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  aspect-ratio: 32 / 11;
+}
+
+.gs-mini-slot {
+  position: relative;
+  background: #050609;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.gs-mini-slot[hidden] {
+  display: none !important;
+}
+
+.gs-mini-slot iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000;
+}
+
+.gs-mini.is-dragging iframe,
+.gs-mini.is-resizing iframe {
+  pointer-events: none;
+}
+
+.gs-mini-slot-hud {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gs-mini-slot-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 72%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(8, 10, 15, 0.78);
+  backdrop-filter: blur(10px);
+  color: #eef1f8;
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.gs-mini-slot-chip.is-audio {
+  border-color: rgba(141, 220, 255, 0.7);
+  background: rgba(18, 42, 58, 0.86);
+  color: #c7efff;
+}
+
+.gs-mini-slot-close {
+  pointer-events: auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(8, 10, 15, 0.78);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.gs-mini-slot-close:hover {
+  background: rgba(255, 82, 91, 0.75);
+}
+
+.gs-mini-slot-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #a4adc0;
+}
+
+.gs-mini-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 16, 23, 0.96);
+}
+
+.gs-mini-vol {
+  width: 70px;
+  height: 18px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.gs-mini-spacer {
+  flex: 1 1 auto;
+}
+
+.gs-mini-pill-action {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5fa;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.15s ease;
+}
+
+.gs-mini-pill-action:hover,
+.gs-mini-pill-action:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+  outline: none;
+}
+
+.gs-mini-pill-action[hidden] {
+  display: none !important;
+}
+
+.gs-mini-snap-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.gs-mini-snap-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #c7cfdf;
+  font-size: 9px;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gs-mini-snap-btn:hover,
+.gs-mini-snap-btn.is-active {
+  background: rgba(141, 220, 255, 0.25);
+  border-color: rgba(141, 220, 255, 0.65);
+  color: #fff;
+}
+
+.gs-mini-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  z-index: 4;
+  background: linear-gradient(135deg, transparent 48%, rgba(255, 255, 255, 0.42) 50%, transparent 56%, rgba(255, 255, 255, 0.42) 72%, transparent 78%);
+}
+
+/* Corner positioning classes */
+.gs-mini.corner-br { right: 16px; bottom: 16px; left: auto; top: auto; }
+.gs-mini.corner-bl { left: 16px; bottom: 16px; right: auto; top: auto; }
+.gs-mini.corner-tr { right: 16px; top: 16px; left: auto; bottom: auto; }
+.gs-mini.corner-tl { left: 16px; top: 16px; right: auto; bottom: auto; }
+
+/* Mobile & touch sizing */
+@media (max-width: 640px) {
+  .gs-mini {
+    width: calc(100vw - 20px);
+    left: 10px !important;
+    right: 10px !important;
+    bottom: max(12px, env(safe-area-inset-bottom)) !important;
+    top: auto !important;
+  }
+  .gs-mini.is-dual {
+    width: calc(100vw - 20px);
+  }
+  .gs-mini.is-dual .gs-mini-stage {
+    grid-template-columns: minmax(0, 1fr);
+    aspect-ratio: 16 / 18;
+  }
+  .gs-mini-vol,
+  .gs-mini-snap-row,
+  .gs-mini-resize {
+    display: none !important;
+  }
+}
+
+/* TV / D-pad large-screen comfort */
+body.gs-tv-mode .gs-mini-btn:focus-visible,
+body.gs-tv-mode .gs-mini-pill-action:focus-visible,
+body.gs-tv-mode .gs-mini-slot-chip:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}

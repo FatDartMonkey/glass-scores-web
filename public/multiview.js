@@ -28,10 +28,22 @@
     tvMode: document.getElementById('tvModeBtn'),
     tvHelp: document.getElementById('tvCastHelp'),
     closeTvHelp: document.getElementById('closeTvCastHelp'),
-    startTvCast: document.getElementById('startTvCastBtn')
+    startTvCast: document.getElementById('startTvCastBtn'),
+    clutchFill: document.getElementById('mvClutchFillBtn'),
+    hoverAudio: document.getElementById('mvHoverAudioBtn'),
+    qualityCap: document.getElementById('mvQualityCap'),
+    saveLayout: document.getElementById('mvSaveLayoutBtn'),
+    loadLayout: document.getElementById('mvLoadLayoutBtn')
   };
 
+  const SA = window.GlassSportsAdvancedUtils || null;
+  const SAVED_LAYOUT_KEY = 'gs-multiview-layouts-v1';
+
+  let layoutMode = '2'; // '2' | 'focus' | '4'
   let layout = 2;
+  let hoverAudioEnabled = false;
+  let maxQualityHeight = 0; // 0 = auto
+  let dragSourceIndex = null;
   let targetSlot = null;
   let audioOwner = null;
   let resolveQueue = Promise.resolve();
@@ -223,10 +235,13 @@
       els.add.textContent = used >= layout ? 'ALL SCREENS FULL' : '＋ ADD GAME';
     }
     els.layoutButtons.forEach((button) => {
-      const active = Number(button.dataset.layout) === layout;
+      const active = String(button.dataset.layout) === layoutMode;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
+    if (els.loadLayout) {
+      try { els.loadLayout.hidden = !localStorage.getItem(SAVED_LAYOUT_KEY); } catch (_) {}
+    }
   }
 
   function supportsAirPlay(video) {
@@ -364,14 +379,51 @@
   }
 
   function renderGrid() {
-    els.grid.dataset.layout = String(layout);
+    els.grid.dataset.layout = layoutMode;
     els.grid.replaceChildren();
     for (let i = 0; i < layout; i += 1) {
       const slot = slots[i];
-      if (slot) els.grid.appendChild(slot.tile);
-      else els.grid.appendChild(createPlaceholder(i));
+      if (slot) {
+        slot.index = i;
+        slot.tile.dataset.slotIndex = String(i);
+        els.grid.appendChild(slot.tile);
+      } else {
+        const ph = createPlaceholder(i);
+        ph.dataset.slotIndex = String(i);
+        els.grid.appendChild(ph);
+      }
     }
     updateHeader();
+  }
+
+  function swapSlots(fromIdx, toIdx) {
+    if (fromIdx === toIdx || fromIdx == null || toIdx == null) return;
+    if (fromIdx < 0 || fromIdx >= layout || toIdx < 0 || toIdx >= layout) return;
+    const temp = slots[fromIdx];
+    slots[fromIdx] = slots[toIdx];
+    slots[toIdx] = temp;
+    if (audioOwner === fromIdx) audioOwner = toIdx;
+    else if (audioOwner === toIdx) audioOwner = fromIdx;
+    renderGrid();
+    setAudioOwner(audioOwner);
+    setGlobalStatus('Swapped screen positions without reloading.');
+  }
+
+  function applyQualityCapToSlot(slot) {
+    if (!slot || !slot.hls) return;
+    try {
+      const levels = Array.isArray(slot.hls.levels) ? slot.hls.levels : [];
+      if (!maxQualityHeight || !levels.length) {
+        slot.hls.autoLevelCapping = -1;
+        return;
+      }
+      let cap = -1;
+      for (let i = 0; i < levels.length; i += 1) {
+        const h = Number(levels[i] && levels[i].height) || 0;
+        if (h > 0 && h <= maxQualityHeight) cap = i;
+      }
+      slot.hls.autoLevelCapping = cap >= 0 ? cap : 0;
+    } catch (_) {}
   }
 
   function createPlaceholder(index) {
@@ -399,6 +451,8 @@
   function createSlot(game, index) {
     const tile = document.createElement('article');
     tile.className = 'mv-tile is-loading';
+    tile.draggable = true;
+    tile.dataset.slotIndex = String(index);
 
     const head = document.createElement('div');
     head.className = 'mv-tile-head';
@@ -407,19 +461,36 @@
     const dot = document.createElement('span');
     dot.className = 'mv-live-dot';
     dot.hidden = String(game.state || '').toLowerCase() !== 'in';
+    const healthDot = document.createElement('span');
+    healthDot.className = 'mv-health-dot';
+    healthDot.title = 'Stream health';
+    const clutchPill = document.createElement('span');
+    clutchPill.className = 'mv-clutch-pill';
+    const clInfo = SA ? SA.evaluateClutchGame(game) : null;
+    clutchPill.hidden = !clInfo;
+    if (clInfo) {
+      clutchPill.textContent = 'CLUTCH';
+      clutchPill.title = clInfo.reason;
+    }
     const title = document.createElement('strong');
     title.textContent = matchup(game);
-    titleWrap.append(dot, title);
+    titleWrap.append(dot, healthDot, clutchPill, title);
 
     const actions = document.createElement('div');
     actions.className = 'mv-tile-actions';
+    const liveEdgeBtn = document.createElement('button');
+    liveEdgeBtn.type = 'button';
+    liveEdgeBtn.className = 'mv-live-edge-btn';
+    liveEdgeBtn.textContent = 'LIVE';
+    liveEdgeBtn.title = 'Jump back to live edge';
+    liveEdgeBtn.hidden = true;
     const playPause = makeIconButton('Ⅱ', 'Pause or resume this stream');
     const fullscreen = makeIconButton('⛶', 'Expand this screen');
     const remove = makeIconButton('×', 'Remove this game');
     const airplayButton = makeIconButton('AIRPLAY', 'Play this game on an Apple TV using AirPlay');
     airplayButton.classList.add('mv-remote-btn', 'mv-airplay-btn');
     airplayButton.hidden = true;
-    actions.append(playPause, airplayButton, fullscreen, remove);
+    actions.append(liveEdgeBtn, playPause, airplayButton, fullscreen, remove);
     head.append(titleWrap, actions);
 
     const stage = document.createElement('div');
@@ -466,7 +537,7 @@
     tile.append(head, stage, footer);
 
     const slot = {
-      index, game, tile, title, video, stage, status, sourceSelect,
+      index, game, tile, title, video, stage, status, sourceSelect, healthDot, liveEdgeBtn, clutchPill,
       audio, volume, playPause, airplayButton, fullscreen, hls: null, dash: null,
       streams: [], currentSourceIndex: -1, fatalRetries: 0, destroyed: false
     };
@@ -498,12 +569,62 @@
     });
 
     audio.addEventListener('click', () => {
-      setAudioOwner(audioOwner === index ? null : index);
+      setAudioOwner(audioOwner === slot.index ? null : slot.index);
+    });
+
+    // Click video stage to select audio quickly
+    stage.addEventListener('click', () => {
+      if (audioOwner !== slot.index) setAudioOwner(slot.index);
+    });
+
+    // Optional audio-follow-hover behavior
+    tile.addEventListener('pointerenter', () => {
+      if (hoverAudioEnabled && !slot.destroyed && audioOwner !== slot.index) {
+        setAudioOwner(slot.index);
+      }
+    });
+
+    // Drag-and-drop position swapping without reloading streams
+    tile.addEventListener('dragstart', (event) => {
+      dragSourceIndex = slot.index;
+      tile.classList.add('is-drag-source');
+      try { event.dataTransfer.setData('text/plain', String(slot.index)); } catch (_) {}
+    });
+    tile.addEventListener('dragend', () => {
+      dragSourceIndex = null;
+      tile.classList.remove('is-drag-source');
+      document.querySelectorAll('.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
+    });
+    tile.addEventListener('dragover', (event) => {
+      if (dragSourceIndex === null || dragSourceIndex === slot.index) return;
+      event.preventDefault();
+      tile.classList.add('is-drag-over');
+    });
+    tile.addEventListener('dragleave', () => {
+      tile.classList.remove('is-drag-over');
+    });
+    tile.addEventListener('drop', (event) => {
+      event.preventDefault();
+      tile.classList.remove('is-drag-over');
+      if (dragSourceIndex !== null && dragSourceIndex !== slot.index) {
+        swapSlots(dragSourceIndex, slot.index);
+      }
+      dragSourceIndex = null;
+    });
+
+    liveEdgeBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      try {
+        const s = video.seekable;
+        if (s && s.length > 0) video.currentTime = Math.max(0, s.end(s.length - 1) - 1);
+        video.play().catch(() => {});
+      } catch (_) {}
+      liveEdgeBtn.hidden = true;
     });
 
     volume.addEventListener('input', () => {
       video.volume = Number(volume.value);
-      if (audioOwner !== index) setAudioOwner(index);
+      if (audioOwner !== slot.index) setAudioOwner(slot.index);
     });
 
     playPause.addEventListener('click', () => {
@@ -562,6 +683,7 @@
       if (!slot) return;
       const enabled = slotIndex === audioOwner;
       slot.video.muted = !enabled;
+      slot.tile.classList.toggle('is-audio-owner', enabled);
       slot.audio.classList.toggle('is-active', enabled);
       slot.audio.textContent = enabled ? 'AUDIO ON' : 'MUTED';
       slot.audio.title = enabled
@@ -772,6 +894,7 @@
         slot.hls = instance;
         instance.on(Hls.Events.MANIFEST_PARSED, () => {
           if (slot.destroyed || slot.hls !== instance) return;
+          applyQualityCapToSlot(slot);
           slot.video.play().catch(() => {
             setSlotStatus(slot, 'Stream ready. Press the play button in this screen to start.');
             slot.tile.classList.remove('is-loading');
@@ -1076,16 +1199,18 @@
   }
 
   function setLayout(nextLayout) {
-    const next = Number(nextLayout);
-    if (![2, 4].includes(next) || next === layout) return;
-    if (next === 2 && (slots[2] || slots[3])) {
+    const mode = String(nextLayout) === 'focus' ? 'focus' : (Number(nextLayout) === 4 ? '4' : '2');
+    const nextCount = mode === '2' ? 2 : 4;
+    if (mode === layoutMode) return;
+    if (nextCount === 2 && (slots[2] || slots[3])) {
       const confirmed = window.confirm('Switching to 2 View will remove games in screens 3 and 4. Continue?');
       if (!confirmed) return;
       [2, 3].forEach(removeSlot);
     }
-    layout = next;
+    layoutMode = mode;
+    layout = nextCount;
     renderGrid();
-    setGlobalStatus('MultiView layout changed to ' + layout + ' screens.');
+    setGlobalStatus(mode === 'focus' ? 'Focus (1+3) layout enabled. Drag any game to the hero position.' : 'MultiView layout changed to ' + layout + ' screens.');
   }
 
   if (els.fullscreen) els.fullscreen.addEventListener('click', () => void enterBorderlessFullscreen());
@@ -1155,6 +1280,97 @@
   });
   els.search.addEventListener('input', renderGameList);
   els.layoutButtons.forEach((button) => button.addEventListener('click', () => setLayout(button.dataset.layout)));
+
+  if (els.hoverAudio) {
+    els.hoverAudio.addEventListener('click', () => {
+      hoverAudioEnabled = !hoverAudioEnabled;
+      els.hoverAudio.classList.toggle('is-active', hoverAudioEnabled);
+      els.hoverAudio.setAttribute('aria-pressed', String(hoverAudioEnabled));
+      setGlobalStatus(hoverAudioEnabled ? 'Audio-follow-hover enabled.' : 'Audio-follow-hover turned off.');
+    });
+  }
+  if (els.qualityCap) {
+    els.qualityCap.addEventListener('change', () => {
+      const val = els.qualityCap.value;
+      maxQualityHeight = val === 'auto' ? 0 : Number(val) || 0;
+      slots.forEach((s) => applyQualityCapToSlot(s));
+      setGlobalStatus(maxQualityHeight ? `Capped HLS streams to max ${maxQualityHeight}p.` : 'HLS quality set to Auto.');
+    });
+  }
+  if (els.clutchFill) {
+    els.clutchFill.addEventListener('click', () => {
+      const ranked = SA ? SA.sortGamesClutchFirst(games) : sortGames(games);
+      const liveOnly = ranked.filter((g) => String(g.state || '').toLowerCase() === 'in');
+      const activeKeys = new Set(slots.filter(Boolean).map((s) => gameKey(s.game)));
+      let added = 0;
+      for (const g of liveOnly) {
+        if (activeKeys.has(gameKey(g))) continue;
+        const idx = firstEmptySlot();
+        if (idx < 0) break;
+        activeKeys.add(gameKey(g));
+        void addGameToSlot(g, idx);
+        added += 1;
+      }
+      setGlobalStatus(added ? `Added ${added} live game(s) prioritized by closeness.` : 'No empty slots or additional live games to fill.');
+    });
+  }
+  if (els.saveLayout) {
+    els.saveLayout.addEventListener('click', () => {
+      const payload = {
+        layoutMode,
+        maxQualityHeight,
+        hoverAudioEnabled,
+        games: slots.slice(0, layout).map((s) => (s ? s.game : null))
+      };
+      try {
+        localStorage.setItem(SAVED_LAYOUT_KEY, JSON.stringify(payload));
+        if (els.loadLayout) els.loadLayout.hidden = false;
+        setGlobalStatus('Saved your current MultiView layout.');
+      } catch (_) {}
+    });
+  }
+  if (els.loadLayout) {
+    els.loadLayout.addEventListener('click', () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SAVED_LAYOUT_KEY) || 'null');
+        if (!saved) return;
+        setLayout(saved.layoutMode || '2');
+        maxQualityHeight = Number(saved.maxQualityHeight) || 0;
+        if (els.qualityCap) els.qualityCap.value = maxQualityHeight ? String(maxQualityHeight) : 'auto';
+        hoverAudioEnabled = saved.hoverAudioEnabled === true;
+        if (els.hoverAudio) {
+          els.hoverAudio.classList.toggle('is-active', hoverAudioEnabled);
+          els.hoverAudio.setAttribute('aria-pressed', String(hoverAudioEnabled));
+        }
+        const savedGames = Array.isArray(saved.games) ? saved.games : [];
+        savedGames.forEach((g, idx) => {
+          if (g && idx < layout && !slots[idx]) void addGameToSlot(g, idx);
+        });
+        setGlobalStatus('Restored your saved MultiView layout.');
+      } catch (_) {}
+    });
+  }
+
+  // Periodic stream health + live-edge check for all active tiles
+  setInterval(() => {
+    slots.forEach((slot) => {
+      if (!slot || slot.destroyed) return;
+      if (slot.healthDot && SA) {
+        const h = SA.computeBufferHealthBadge(slot.video, slot.hls);
+        slot.healthDot.className = 'mv-health-dot is-' + h;
+        slot.healthDot.title = 'Stream health: ' + h;
+      }
+      if (slot.liveEdgeBtn && String(slot.game && slot.game.state || '').toLowerCase() === 'in') {
+        try {
+          const s = slot.video.seekable;
+          slot.liveEdgeBtn.hidden = !(s && s.length > 0 && s.end(s.length - 1) - slot.video.currentTime > 15);
+        } catch (_) {
+          slot.liveEdgeBtn.hidden = true;
+        }
+      }
+    });
+  }, 2000);
+
   els.stopAll.addEventListener('click', () => {
     slots.forEach((slot) => {
       if (!slot) return;

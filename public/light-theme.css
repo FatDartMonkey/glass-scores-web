@@ -1,0 +1,654 @@
+/* ==========================================================================
+   Glass Streams — Light Mode Theme Layer
+   Scoped strictly to :root[data-theme="light"] / body.theme-light so dark
+   mode remains 100% untouched. Works across Sports Cinema, Box Score,
+   Standings, Schedule, Movies & Shows, Options, Profiles, Watch Party,
+   and Game Night / Clutch notifications.
+   ========================================================================== */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --nuvio-bg: #f4f6fa;
+  --nuvio-surface: #ffffff;
+  --nuvio-surface-2: #edf1f7;
+  --nuvio-glass: rgba(255, 255, 255, 0.82);
+  --nuvio-line: rgba(15, 23, 42, 0.11);
+  --nuvio-line-strong: rgba(15, 23, 42, 0.18);
+  --nuvio-text: #0f172a;
+  --nuvio-soft: #475569;
+  --nuvio-muted: #64748b;
+  --nuvio-primary: #0f172a;
+  --nuvio-primary-text: #ffffff;
+  --nuvio-accent: #2563eb;
+  --nuvio-live: #dc2626;
+
+  --bg: #f4f6fa;
+  --soft: #475569;
+  --text: #0f172a;
+  --muted: #475569;
+  --faint: #64748b;
+  --glass: rgba(255, 255, 255, 0.84);
+  --glass-full: rgba(255, 255, 255, 0.96);
+  --glass-solid: #ffffff;
+  --glass-border: rgba(15, 23, 42, 0.14);
+  --card: rgba(255, 255, 255, 0.9);
+  --card-border: rgba(15, 23, 42, 0.1);
+  --hover: rgba(15, 23, 42, 0.06);
+  --pill-track: rgba(255, 255, 255, 0.8);
+  --pill-thumb: rgba(15, 23, 42, 0.12);
+  --pill-hint: rgba(15, 23, 42, 0.05);
+  --scroll: rgba(15, 23, 42, 0.24);
+  --option-bg: #ffffff;
+  --option-text: #0f172a;
+  --scoring-bg: rgba(37, 99, 235, 0.08);
+  --accent: #2563eb;
+  --green: #059669;
+  --red: #dc2626;
+  --gold: #b45309;
+  --text-shadow: none;
+}
+
+:root[data-theme="light"],
+:root[data-theme="light"] body {
+  background: #f4f6fa !important;
+  color: #0f172a !important;
+}
+
+/* ---------------- Sports Cinema (#sportsCinema) ---------------- */
+:root[data-theme="light"] #sportsCinema {
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #edf1f7;
+  --line: rgba(15, 23, 42, 0.11);
+  --line-strong: rgba(15, 23, 42, 0.18);
+  --soft: #475569;
+  --muted: #64748b;
+  --accent: #2563eb;
+  color-scheme: light;
+  background: #f4f6fa;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] #sportsCinema .sc-brand {
+  color: #0f172a;
+  text-shadow: none;
+}
+:root[data-theme="light"] #sportsCinema .sc-brand span {
+  color: #475569;
+}
+
+:root[data-theme="light"] #sportsCinema header nav,
+:root[data-theme="light"] #sportsCinema header #gsOpen,
+:root[data-theme="light"] #sportsCinema #sportMulti,
+:root[data-theme="light"] #sportsCinema .sc-icon-pill,
+:root[data-theme="light"] #sportsCinema .sc-arrows button {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.13);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] #sportsCinema header nav :is(button, a)[aria-current="page"] {
+  background: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme="light"] #sportsCinema header nav :is(button, a):hover,
+:root[data-theme="light"] #sportsCinema header #gsOpen:hover,
+:root[data-theme="light"] #sportsCinema #sportMulti:hover,
+:root[data-theme="light"] #sportsCinema .sc-icon-pill:hover,
+:root[data-theme="light"] #sportsCinema .sc-arrows button:hover {
+  background: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] #sportsCinema header nav :is(button, a)[aria-current="page"]:hover {
+  background: #1e293b;
+}
+
+:root[data-theme="light"] #sportsCinema .sc-hero {
+  background:
+    radial-gradient(ellipse at 86% 42%, color-mix(in srgb, var(--host) 26%, transparent), transparent 52%),
+    radial-gradient(ellipse at 52% 28%, color-mix(in srgb, var(--visitor) 22%, transparent), transparent 62%),
+    #e8eef7;
+}
+:root[data-theme="light"] #sportsCinema .sc-hero::after {
+  background:
+    linear-gradient(0deg, #f4f6fa 0%, rgba(244, 246, 250, 0.86) 14%, rgba(244, 246, 250, 0.25) 56%, rgba(244, 246, 250, 0.55)),
+    linear-gradient(90deg, rgba(244, 246, 250, 0.94), rgba(244, 246, 250, 0.65) 40%, rgba(244, 246, 250, 0.08) 78%);
+}
+:root[data-theme="light"] #sportsCinema .sc-field {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 88px, rgba(15, 23, 42, 0.05) 89px 90px),
+    linear-gradient(90deg, transparent 49.7%, rgba(15, 23, 42, 0.09) 50%, transparent 50.3%);
+}
+:root[data-theme="light"] #sportsCinema .sc-field::after {
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 0 0 46px rgba(15, 23, 42, 0.03), 0 0 0 96px rgba(15, 23, 42, 0.015);
+}
+:root[data-theme="light"] #sportsCinema .sc-feature,
+:root[data-theme="light"] #sportsCinema .sc-feature h1,
+:root[data-theme="light"] #sportsCinema .sc-feature p {
+  color: #0f172a;
+  text-shadow: none;
+}
+:root[data-theme="light"] #sportsCinema .sc-feature p {
+  color: #334155;
+}
+:root[data-theme="light"] #sportsCinema .sc-facts {
+  color: #334155;
+}
+:root[data-theme="light"] #sportsCinema .sc-live-tag {
+  color: #b45309;
+}
+:root[data-theme="light"] #sportsCinema .sc-actions .primary,
+:root[data-theme="light"] #sportsCinema .sc-actions button:first-child {
+  background: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme="light"] #sportsCinema .sc-actions button:not(:first-child) {
+  background: rgba(255, 255, 255, 0.85);
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+:root[data-theme="light"] #sportsCinema .sc-actions button:not(:first-child):hover {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] #sportsCinema .sc-cover,
+:root[data-theme="light"] #sportsCinema .sc-match-row,
+:root[data-theme="light"] #sportsCinema .sc-stand-card,
+:root[data-theme="light"] #sportsCinema .sc-bracket-card,
+:root[data-theme="light"] #sportsCinema .sc-team-card,
+:root[data-theme="light"] #sportsCinema .sc-team-card-shell,
+:root[data-theme="light"] #sportsCinema .sc-empty-state,
+:root[data-theme="light"] #sportsCinema .sc-empty-inline,
+:root[data-theme="light"] #sportsCinema .sc-table-wrap,
+:root[data-theme="light"] #sportsCinema .sc-sched-group {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] #sportsCinema .sc-cover {
+  background: linear-gradient(155deg, #ffffff 0%, #eef2f9 100%);
+}
+:root[data-theme="light"] #sportsCinema .sc-cover-top,
+:root[data-theme="light"] #sportsCinema .sc-cover-vs,
+:root[data-theme="light"] #sportsCinema .sc-row-count,
+:root[data-theme="light"] #sportsCinema .sc-page-sub,
+:root[data-theme="light"] #sportsCinema .sc-mr-meta,
+:root[data-theme="light"] #sportsCinema .sc-mr-venue,
+:root[data-theme="light"] #sportsCinema .sc-mr-rec,
+:root[data-theme="light"] #sportsCinema .sc-mr-date,
+:root[data-theme="light"] #sportsCinema .sc-tbl-sub,
+:root[data-theme="light"] #sportsCinema .sc-team-meta,
+:root[data-theme="light"] #sportsCinema .sc-bracket-rec,
+:root[data-theme="light"] #sportsCinema .sc-bracket-note {
+  color: #475569;
+}
+:root[data-theme="light"] #sportsCinema .sc-cover-status,
+:root[data-theme="light"] #sportsCinema .sc-mr-status,
+:root[data-theme="light"] #sportsCinema .sc-mr-clock {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] #sportsCinema .sc-card:hover .sc-cover,
+:root[data-theme="light"] #sportsCinema .sc-card:focus-visible .sc-cover {
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 0 0 2.5px #0f172a;
+}
+
+:root[data-theme="light"] #sportsCinema #sportFilters button,
+:root[data-theme="light"] #sportsCinema .sc-tab-btn,
+:root[data-theme="light"] #sportsCinema .sc-day-btn,
+:root[data-theme="light"] #sportsCinema .sc-datebar,
+:root[data-theme="light"] #sportsCinema .sc-datebar button,
+:root[data-theme="light"] #sportsCinema .sc-datebar .sc-date-label,
+:root[data-theme="light"] #sportsCinema .sc-date-jump,
+:root[data-theme="light"] #sportsCinema .sc-segmented,
+:root[data-theme="light"] #sportsCinema .sc-bracket-switch,
+:root[data-theme="light"] #sportsCinema .sc-select,
+:root[data-theme="light"] #sportsCinema .sc-inline-input,
+:root[data-theme="light"] #sportsCinema .sc-subtle-btn,
+:root[data-theme="light"] #sportsCinema .sc-strip-arrow,
+:root[data-theme="light"] #sportsCinema .sc-mr-save {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.13);
+  color: #0f172a;
+}
+:root[data-theme="light"] #sportsCinema .sc-datebar button,
+:root[data-theme="light"] #sportsCinema .sc-datebar .sc-date-label {
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-theme="light"] #sportsCinema .sc-datebar button:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="light"] #sportsCinema .sc-datebar .sc-today-btn {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.1);
+}
+:root[data-theme="light"] #sportsCinema #sportFilters button:hover,
+:root[data-theme="light"] #sportsCinema .sc-tab-btn:hover {
+  background: #e8eef7;
+  color: #0f172a;
+}
+:root[data-theme="light"] #sportsCinema #sportFilters button[aria-pressed="true"],
+:root[data-theme="light"] #sportsCinema .sc-tab-btn[aria-pressed="true"],
+:root[data-theme="light"] #sportsCinema .sc-tab-btn.active,
+:root[data-theme="light"] #sportsCinema .sc-day-btn[aria-pressed="true"],
+:root[data-theme="light"] #sportsCinema .sc-segmented button[aria-pressed="true"],
+:root[data-theme="light"] #sportsCinema .sc-bracket-switch button.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme="light"] #sportsCinema #sportFilters button[aria-pressed="true"] .sc-tab-count,
+:root[data-theme="light"] #sportsCinema .sc-tab-btn[aria-pressed="true"] .sc-tab-count,
+:root[data-theme="light"] #sportsCinema .sc-tab-btn.active .sc-tab-count {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+:root[data-theme="light"] #sportsCinema .sc-table th {
+  color: #475569;
+  border-bottom-color: rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+}
+:root[data-theme="light"] #sportsCinema .sc-table td {
+  color: #0f172a;
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="light"] #sportsCinema .sc-table tr:hover td {
+  background: rgba(15, 23, 42, 0.035);
+}
+:root[data-theme="light"] #sportsCinema .sc-bracket-match {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] #sportsCinema .sc-bracket-team {
+  color: #0f172a;
+}
+:root[data-theme="light"] #sportsCinema .sc-bracket-team + .sc-bracket-team {
+  border-top-color: rgba(15, 23, 42, 0.09);
+}
+:root[data-theme="light"] #sportsCinema .sc-bracket-round-title,
+:root[data-theme="light"] #sportsCinema .sc-bracket-match-label,
+:root[data-theme="light"] #sportsCinema .sc-bracket-seed {
+  color: #475569;
+}
+:root[data-theme="light"] #sportsCinema .sc-inline-link,
+:root[data-theme="light"] #sportsCinema .sc-row-link,
+:root[data-theme="light"] #sportsCinema .sc-team-sched-link {
+  color: #2563eb;
+}
+:root[data-theme="light"] #sportsCinema .sc-footer-link {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+:root[data-theme="light"] #sportsCinema .sc-dot-nav button::before,
+:root[data-theme="light"] #sportsCinema .sc-card strong {
+  color: #0f172a;
+  text-shadow: none;
+}
+
+/* ---------------- Box Score / Player / Settings Overlays ---------------- */
+:root[data-theme="light"] #statsDrawer,
+:root[data-theme="light"] #playerModal,
+:root[data-theme="light"] #settingsDrawer {
+  background: #f4f6fa !important;
+  color: #0f172a !important;
+  scrollbar-color: rgba(15, 23, 42, 0.24) transparent;
+}
+:root[data-theme="light"] #statsDrawer .overlay-header,
+:root[data-theme="light"] #playerModal .overlay-header,
+:root[data-theme="light"] #settingsDrawer .overlay-header,
+:root[data-theme="light"] .nuvio-standings-header {
+  background: linear-gradient(180deg, rgba(244, 246, 250, 0.96) 0%, rgba(244, 246, 250, 0.72) 72%, transparent 100%) !important;
+}
+:root[data-theme="light"] #statsDrawer .overlay-header .back-btn,
+:root[data-theme="light"] #playerModal .overlay-header .back-btn,
+:root[data-theme="light"] #settingsDrawer .overlay-header .back-btn,
+:root[data-theme="light"] .nuvio-standings-header .back-btn,
+:root[data-theme="light"] #statsDrawer .overlay-header-actions .icon-btn,
+:root[data-theme="light"] #playerModal .overlay-header-actions .icon-btn {
+  background: rgba(255, 255, 255, 0.9) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08) !important;
+}
+:root[data-theme="light"] #statsDrawer .overlay-header .overlay-title,
+:root[data-theme="light"] #playerModal .overlay-header .overlay-title,
+:root[data-theme="light"] #settingsDrawer .overlay-header .overlay-title {
+  color: #0f172a !important;
+}
+:root[data-theme="light"] #statsDrawer .stats-hero {
+  color: #0f172a !important;
+}
+:root[data-theme="light"] #statsDrawer .detail-tab,
+:root[data-theme="light"] #statsDrawer .stats-team-tab {
+  background: #ffffff !important;
+  color: #334155 !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+:root[data-theme="light"] #statsDrawer .detail-tab.active,
+:root[data-theme="light"] #statsDrawer .stats-team-tab.active {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border-color: #0f172a !important;
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-stage {
+  background: radial-gradient(ellipse at 50% 0%, rgba(37, 99, 235, 0.14), transparent 65%), #e8eef7;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-launcher-title {
+  color: #0f172a;
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-status,
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-meta,
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-source-row label,
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-resolution-label {
+  color: #475569;
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-source-row {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-source-select,
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-source-refresh {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+:root[data-theme="light"] #statsDrawer .pane-watch .watch-resolution-badge {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+/* ---------------- Movies & Shows (movies.html) ---------------- */
+:root[data-theme="light"] body:has(#shelves) header,
+:root[data-theme="light"] body:has(#shelves) {
+  color: #0f172a;
+}
+:root[data-theme="light"] body:has(#shelves) .scores {
+  color: #0f172a;
+  text-shadow: none;
+}
+:root[data-theme="light"] body:has(#shelves) .brand span {
+  color: #475569;
+}
+:root[data-theme="light"] body:has(#shelves) nav,
+:root[data-theme="light"] body:has(#shelves) #settings,
+:root[data-theme="light"] body:has(#shelves) .close,
+:root[data-theme="light"] body:has(#shelves) .arrows button,
+:root[data-theme="light"] body:has(#shelves) .typeFilter,
+:root[data-theme="light"] body:has(#shelves) .quickActionBtn {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.13);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="light"] body:has(#shelves) nav [aria-current],
+:root[data-theme="light"] body:has(#shelves) .typeFilter button[aria-pressed=true] {
+  background: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme="light"] body:has(#shelves) nav a:hover,
+:root[data-theme="light"] body:has(#shelves) .quickActionBtn:hover,
+:root[data-theme="light"] body:has(#shelves) .arrows button:hover {
+  background: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] body:has(#shelves) nav a[aria-current]:hover {
+  background: #1e293b;
+}
+:root[data-theme="light"] body:has(#shelves) .heroMedia {
+  background: radial-gradient(ellipse at 70% 0%, #dce6f7, #f4f6fa 72%);
+}
+:root[data-theme="light"] body:has(#shelves) .heroMedia::after {
+  background:
+    linear-gradient(90deg, rgba(244, 246, 250, 0.94) 0%, rgba(244, 246, 250, 0.72) 38%, rgba(244, 246, 250, 0.14) 70%, rgba(244, 246, 250, 0.28) 100%),
+    linear-gradient(180deg, rgba(244, 246, 250, 0.56) 0%, rgba(244, 246, 250, 0.1) 30%, rgba(244, 246, 250, 0.65) 66%, #f4f6fa 100%);
+}
+:root[data-theme="light"] body:has(#shelves) #ambientBackdrop::after {
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(244, 246, 250, 0.5) 0%, rgba(244, 246, 250, 0.88) 58%, #f4f6fa 100%),
+    linear-gradient(180deg, rgba(244, 246, 250, 0.55) 0%, rgba(244, 246, 250, 0.92) 65%, #f4f6fa 100%);
+}
+:root[data-theme="light"] body:has(#shelves) #feature {
+  color: #0f172a;
+  text-shadow: none;
+}
+:root[data-theme="light"] body:has(#shelves) #feature p,
+:root[data-theme="light"] body:has(#shelves) .facts,
+:root[data-theme="light"] body:has(#shelves) #description {
+  color: #334155;
+}
+:root[data-theme="light"] body:has(#shelves) .actions .primary {
+  background: #0f172a;
+  color: #ffffff;
+}
+:root[data-theme="light"] body:has(#shelves) .actions button:not(.primary) {
+  background: rgba(255, 255, 255, 0.86);
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+:root[data-theme="light"] body:has(#shelves) h2,
+:root[data-theme="light"] body:has(#shelves) .card strong,
+:root[data-theme="light"] body:has(#shelves) #browse h1,
+:root[data-theme="light"] body:has(#shelves) #discover h1 {
+  color: #0f172a;
+  text-shadow: none;
+}
+:root[data-theme="light"] body:has(#shelves) .card small {
+  color: #475569;
+  text-shadow: none;
+}
+:root[data-theme="light"] body:has(#shelves) #dots button::before {
+  background: rgba(15, 23, 42, 0.28);
+}
+:root[data-theme="light"] body:has(#shelves) #dots [aria-pressed=true]::before {
+  background: #0f172a;
+}
+:root[data-theme="light"] body:has(#shelves) input:not([type=checkbox]),
+:root[data-theme="light"] body:has(#shelves) .selectWrap,
+:root[data-theme="light"] body:has(#shelves) .chipStrip button,
+:root[data-theme="light"] body:has(#shelves) .franchiseCard {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+:root[data-theme="light"] body:has(#shelves) .inlineActionLink {
+  color: #2563eb;
+}
+:root[data-theme="light"] body:has(#shelves) dialog#details,
+:root[data-theme="light"] body:has(#shelves) dialog#config,
+:root[data-theme="light"] dialog.gs-cal-dialog {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 32px 90px rgba(15, 23, 42, 0.22);
+}
+:root[data-theme="light"] body:has(#shelves) dialog#details::backdrop,
+:root[data-theme="light"] body:has(#shelves) dialog#config::backdrop,
+:root[data-theme="light"] dialog.gs-cal-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.35);
+}
+:root[data-theme="light"] .gs-rec-title,
+:root[data-theme="light"] .gs-rec-card strong,
+:root[data-theme="light"] .gs-cal-item strong {
+  color: #0f172a;
+}
+:root[data-theme="light"] .gs-rec-meta,
+:root[data-theme="light"] .gs-rec-card small,
+:root[data-theme="light"] .gs-cal-item small,
+:root[data-theme="light"] .gs-cal-item span {
+  color: #475569;
+}
+:root[data-theme="light"] .gs-cal-btn {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="light"] .gs-cal-btn:hover {
+  background: #e8eef7;
+  color: #0f172a;
+}
+:root[data-theme="light"] .rtBadge.fresh {
+  color: #c2410c;
+}
+:root[data-theme="light"] .rtBadge.rotten {
+  color: #15803d;
+}
+:root[data-theme="light"] .rating {
+  color: #b45309;
+}
+:root[data-theme="light"] #details .facts {
+  color: #334155;
+}
+:root[data-theme="light"] .creditsPanel {
+  color: #475569;
+  border-top-color: rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="light"] .creditLabel {
+  color: #0f172a;
+}
+:root[data-theme="light"] .creditLink {
+  color: #1d4ed8;
+  text-decoration-color: rgba(29, 78, 216, 0.32);
+}
+:root[data-theme="light"] .creditLink:hover,
+:root[data-theme="light"] .creditLink:focus-visible {
+  color: #1e3a8a;
+  text-decoration-color: #1e3a8a;
+}
+:root[data-theme="light"] .creditSep {
+  color: #94a3b8;
+}
+:root[data-theme="light"] .gs-cal-item {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] .gs-ep-pill {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.25);
+  color: #1d4ed8;
+}
+/* Keep white text on dark poster hover overlays / badges */
+:root[data-theme="light"] .cardHover,
+:root[data-theme="light"] .typeBadge,
+:root[data-theme="light"] .epBadge,
+:root[data-theme="light"] .scorePill {
+  color: #f8f9fb;
+}
+
+/* ---------------- Options (#gsPanel), Profiles, Watch Party, Banners ---------------- */
+:root[data-theme="light"] header .gs-tools #gsOpen,
+:root[data-theme="light"] #sportsCinema header #gsOpen {
+  background: rgba(255, 255, 255, 0.86);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+:root[data-theme="light"] header .gs-tools #gsOpen:hover,
+:root[data-theme="light"] #sportsCinema header #gsOpen:hover {
+  background: #e8eef7;
+}
+:root[data-theme="light"] #gsPanel {
+  color-scheme: light;
+  color: #0f172a;
+  background: radial-gradient(ellipse at 100% 0%, #dce8ff, transparent 65%), #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 32px 90px rgba(15, 23, 42, 0.2);
+}
+:root[data-theme="light"] #gsPanel::backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+:root[data-theme="light"] #gsPanel small,
+:root[data-theme="light"] #gsPanel .gs-section-title {
+  color: #2563eb;
+}
+:root[data-theme="light"] #gsPanel button,
+:root[data-theme="light"] #gsPanel select {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+:root[data-theme="light"] #gsPanel option {
+  background: #ffffff;
+  color: #0f172a;
+}
+:root[data-theme="light"] #gsPanel button span,
+:root[data-theme="light"] #gsPanel .gs-note {
+  color: #475569;
+}
+:root[data-theme="light"] #gsPanel button:hover,
+:root[data-theme="light"] #gsPanel button:focus-visible {
+  background: #eaf1ff;
+  border-color: #2563eb;
+}
+:root[data-theme="light"] #gsPanel label,
+:root[data-theme="light"] #gsPanel .gs-section {
+  border-color: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme="light"] #gsPanel .gs-done {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+:root[data-theme="light"] .gs-profile-dialog,
+:root[data-theme="light"] .gs-wp-drawer {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 28px 80px rgba(15, 23, 42, 0.2);
+}
+:root[data-theme="light"] .gs-profile-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+:root[data-theme="light"] .gs-prof-card,
+:root[data-theme="light"] .gs-prof-form,
+:root[data-theme="light"] .gs-prof-toggle,
+:root[data-theme="light"] .gs-prof-hist-row,
+:root[data-theme="light"] .gs-wp-section,
+:root[data-theme="light"] .gs-wp-msg {
+  background: #f4f6fa;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+}
+:root[data-theme="light"] .gs-prof-card.is-active {
+  background: #eaf1ff;
+  border-color: #2563eb;
+}
+:root[data-theme="light"] .gs-prof-btn,
+:root[data-theme="light"] .gs-wp-btn,
+:root[data-theme="light"] .gs-prof-form input[type="text"],
+:root[data-theme="light"] .gs-wp-input {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+:root[data-theme="light"] .gs-prof-btn.is-primary,
+:root[data-theme="light"] .gs-wp-btn.is-primary {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+:root[data-theme="light"] .gs-prof-note,
+:root[data-theme="light"] .gs-wp-note,
+:root[data-theme="light"] .gs-wp-msg.is-sys {
+  color: #475569;
+}
+
+:root[data-theme="light"] .gs-gn-banner,
+:root[data-theme="light"] .gs-clutch-toast {
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 22px 60px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] body.gs-tv-mode *:focus,
+:root[data-theme="light"] body.gs-tv-mode *:focus-visible {
+  outline: 3.5px solid #0f172a !important;
+  box-shadow: 0 0 0 7px rgba(37, 99, 235, 0.35), 0 18px 42px rgba(15, 23, 42, 0.2) !important;
+}
