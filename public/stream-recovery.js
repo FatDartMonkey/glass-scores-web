@@ -12,6 +12,15 @@
   const FROZEN_HARD_MS = 18000;
   const BUFFER_STALL_SOFT_MS = 11000;
   const BUFFER_STALL_HARD_MS = 24000;
+  const BLACK_SCREEN_MS = 2800;
+
+  function isUnsupportedVideoCodec(source) {
+    if (!source) return false;
+    const text = typeof source === 'string'
+      ? source
+      : [source.video, source.videoCodec, source.codec, source.info, source.name, source.title, source.description, source.url].filter(Boolean).join(' ');
+    return /\b(?:vvc1?|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)\b/i.test(text);
+  }
 
   function loadCooldowns(storage) {
     const store = storage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
@@ -112,8 +121,12 @@
     const frozenMs = Math.max(0, Number(s.frozenMs) || 0);
     const stalledMs = Math.max(0, Number(s.stalledMs) || 0);
     const waitingMs = Math.max(0, Number(s.waitingMs) || 0);
+    const blackScreenMs = Math.max(0, Number(s.blackScreenMs) || 0);
     const readyState = Number(s.readyState);
 
+    if (s.started && blackScreenMs >= BLACK_SCREEN_MS) {
+      return { status: 'black-screen', failure: 'black-screen', severity: 'hard' };
+    }
     if (s.started && frozenMs >= FROZEN_HARD_MS) {
       return { status: 'frozen', failure: 'frozen-video', severity: 'hard' };
     }
@@ -140,8 +153,9 @@
     const hasAlternate = Boolean(c.hasAlternate);
     const errorType = String(c.errorType || '');
     const unsupported = Boolean(c.unsupported);
+    const blackScreen = Boolean(c.blackScreen);
 
-    if (unsupported) {
+    if (unsupported || blackScreen) {
       return hasAlternate && totalSwitches < maxSwitches ? 'switch-source' : 'give-up';
     }
     if (attempts >= maxPerSource) {
@@ -335,6 +349,8 @@
     FROZEN_HARD_MS,
     BUFFER_STALL_SOFT_MS,
     BUFFER_STALL_HARD_MS,
+    BLACK_SCREEN_MS,
+    isUnsupportedVideoCodec,
     sourceCooldownKey,
     createCooldownTracker,
     classifyPlaybackState,

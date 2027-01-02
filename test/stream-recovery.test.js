@@ -96,3 +96,19 @@ test('collectRealMediaStats returns only genuine obtainable measurements', () =>
   const empty = recovery.collectRealMediaStats({ video: { videoWidth: 0, videoHeight: 0 } });
   assert.equal(empty.length, 0);
 });
+
+test('classifyPlaybackState and chooseRecoveryAction handle black-screen / zero-dimension video', () => {
+  const res = recovery.classifyPlaybackState({ started: true, blackScreenMs: recovery.BLACK_SCREEN_MS });
+  assert.equal(res.status, 'black-screen');
+  assert.equal(res.severity, 'hard');
+  assert.equal(recovery.classifyPlaybackState({ started: true, paused: true, blackScreenMs: 10000 }).status, 'healthy');
+  assert.equal(recovery.chooseRecoveryAction({ blackScreen: true, hasAlternate: true, totalSwitches: 0 }), 'switch-source');
+  assert.equal(recovery.chooseRecoveryAction({ blackScreen: true, hasAlternate: false }), 'give-up');
+});
+
+test('isUnsupportedVideoCodec detects VVC / H.266 streams without flagging H.264/HEVC', () => {
+  assert.equal(recovery.isUnsupportedVideoCodec({ info: '1080p vvc1 · E-AC-3 7ch' }), true);
+  assert.equal(recovery.isUnsupportedVideoCodec({ name: 'Movie.2026.1080p.H266.WEB-DL.mp4' }), true);
+  assert.equal(recovery.isUnsupportedVideoCodec({ info: '1080p H.264 · AAC 2ch' }), false);
+  assert.equal(recovery.isUnsupportedVideoCodec({ info: '4K HEVC · HDR · AAC' }), false);
+});

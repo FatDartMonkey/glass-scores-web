@@ -312,8 +312,16 @@
       !/\b(?:aac|ac[ .-]?3|e[ .-]?ac[ .-]?3|ddp|dd\+|mp3)\b/i.test(text);
   }
 
+  function isUnsupportedVideoCodecHint(s) {
+    if (!s) return false;
+    const text = typeof s === 'string'
+      ? s
+      : [s.video, s.videoCodec, s.codec, s.info, s.name, s.title, s.description, s.url].filter(Boolean).join(' ');
+    return /\b(?:vvc1?|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)\b/i.test(text);
+  }
+
   function appleCompatTier(s) {
-    if (isUnplayableContainerHint(s)) return 0;
+    if (isUnplayableContainerHint(s) || isUnsupportedVideoCodecHint(s)) return 0;
     if (hasMp4Hint(s)) return hasAppleBadAudioHint(s) ? 2 : 3;
     return hasAppleBadAudioHint(s) ? 1 : 2;
   }
@@ -481,6 +489,7 @@
     isCamStream,
     streamQualityTier,
     isUnplayableContainerHint,
+    isUnsupportedVideoCodecHint,
     appleCompatTier,
     compareSources,
     isAppleMobileDevice,

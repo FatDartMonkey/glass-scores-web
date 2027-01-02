@@ -158,6 +158,8 @@
     if (/^video\/(?:x-msvideo|avi|x-flv|x-ms-wmv)$/.test(mime) || /\.(?:avi|flv|wmv)$/.test(urlPath)) return true;
     if (!canPlayMkv && (mime === 'video/x-matroska' || /\.mkv$/.test(urlPath))) return true;
     if (!canPlayWebm && (mime === 'video/webm' || /\.webm$/.test(urlPath))) return true;
+    if ((recoveryApi && recoveryApi.isUnsupportedVideoCodec && recoveryApi.isUnsupportedVideoCodec(source)) ||
+        (audioLang && audioLang.isUnsupportedVideoCodecHint && audioLang.isUnsupportedVideoCodecHint(source))) return true;
     return false;
   }
   const remotePlayPause = document.getElementById('remotePlayPause');
@@ -1339,6 +1341,8 @@
         return true;
       });
     candidates.sort((a, b) =>
+      Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(a.src) || audioLang?.isUnsupportedVideoCodecHint?.(a.src))) -
+        Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(b.src) || audioLang?.isUnsupportedVideoCodecHint?.(b.src))) ||
       b.langEligible - a.langEligible ||
       a.tier - b.tier ||
       b.compat - a.compat ||
@@ -2697,9 +2701,67 @@
   let fpsLastWall = 0;
   let recoveryCountThisSource = 0;
   let totalAutoSwitches = 0;
+  let zeroVideoSinceWall = 0;
+
+  function checkBlackScreenAndRecover() {
+    if (!playbackStarted || document.hidden || !recoveryApi || video.paused || video.seeking || video.ended) {
+      zeroVideoSinceWall = 0;
+      return false;
+    }
+    const hasDims = Number(video.videoWidth) > 0 && Number(video.videoHeight) > 0;
+    if (hasDims) {
+      zeroVideoSinceWall = 0;
+      return false;
+    }
+    if (video.readyState < 2 && (Number(video.currentTime) || 0) < 0.25) return false;
+    const now = Date.now();
+    if (!zeroVideoSinceWall) {
+      zeroVideoSinceWall = now;
+      return false;
+    }
+    const blackScreenMs = now - zeroVideoSinceWall;
+    if (blackScreenMs < (recoveryApi.BLACK_SCREEN_MS || 2800)) return false;
+
+    zeroVideoSinceWall = 0;
+    const savedPos = currentPlayerPayload?.isMovie ? (Number(video.currentTime) || 0) : 0;
+    const movieHasAlt = Boolean(currentPlayerPayload?.isMovie && Array.isArray(currentPlayerPayload.movieSources) && currentPlayerPayload.movieSources.length > 1);
+    const hasAlt = currentPlayerPayload?.isMovie ? movieHasAlt : hasAlternateSources();
+    const action = recoveryApi.chooseRecoveryAction({
+      blackScreen: true,
+      totalSwitches: totalAutoSwitches,
+      hasAlternate: hasAlt
+    });
+    if (action !== 'switch-source') {
+      showStatus('This stream’s video codec cannot be played on this browser. Try another source.', hasAlt);
+      return false;
+    }
+    totalAutoSwitches += 1;
+    recoveryCountThisSource = 0;
+    if (cooldownTracker && streams[activeSourceIndex]) {
+      cooldownTracker.markUnreliable(streams[activeSourceIndex], 'black-screen');
+    }
+    showRecoveryNotice('Black screen detected — switching source…', true);
+    if (currentPlayerPayload?.isMovie) {
+      const currentIdx = Number.isInteger(Number(currentPlayerPayload.activeMovieSourceIndex))
+        ? Number(currentPlayerPayload.activeMovieSourceIndex) : 0;
+      attemptedMovieSourceIndexes.add(currentIdx);
+      const nextIdx = pickNextMovieSourceIndex(currentPlayerPayload);
+      if (nextIdx >= 0) {
+        attemptedMovieSourceIndexes.add(nextIdx);
+        automaticMovieRetry = true;
+        showLoadingScreen('Loading…');
+        requestMovieSource(nextIdx, savedPos);
+        return true;
+      }
+      showStatus('No other compatible video sources available for this title.', false);
+      return false;
+    }
+    return advanceToNextSource('Black screen detected (unsupported video codec)');
+  }
 
   function noteTimeAdvance() {
     const t = Number(video.currentTime) || 0;
+    if (Number(video.videoWidth) > 0 && Number(video.videoHeight) > 0) zeroVideoSinceWall = 0;
     if (Math.abs(t - lastProgressTime) > 0.05) {
       lastProgressTime = t;
       lastProgressWall = Date.now();
@@ -2713,10 +2775,23 @@
     }
   }
   video.addEventListener('timeupdate', noteTimeAdvance, { passive: true });
-  video.addEventListener('playing', () => { waitingSinceWall = 0; lastProgressWall = Date.now(); }, { passive: true });
-  video.addEventListener('seeking', () => { lastProgressWall = Date.now(); waitingSinceWall = 0; }, { passive: true });
+  video.addEventListener('loadstart', () => { zeroVideoSinceWall = 0; }, { passive: true });
+  video.addEventListener('loadeddata', () => {
+    if (Number(video.videoWidth) > 0 && Number(video.videoHeight) > 0) zeroVideoSinceWall = 0;
+    else if (!zeroVideoSinceWall) zeroVideoSinceWall = Date.now();
+  }, { passive: true });
+  video.addEventListener('playing', () => {
+    waitingSinceWall = 0;
+    lastProgressWall = Date.now();
+    if (Number(video.videoWidth) === 0 || Number(video.videoHeight) === 0) {
+      if (!zeroVideoSinceWall) zeroVideoSinceWall = Date.now();
+    } else {
+      zeroVideoSinceWall = 0;
+    }
+  }, { passive: true });
+  video.addEventListener('seeking', () => { lastProgressWall = Date.now(); waitingSinceWall = 0; zeroVideoSinceWall = 0; }, { passive: true });
   video.addEventListener('seeked', () => { lastProgressWall = Date.now(); lastProgressTime = Number(video.currentTime) || 0; }, { passive: true });
-  video.addEventListener('pause', () => { waitingSinceWall = 0; }, { passive: true });
+  video.addEventListener('pause', () => { waitingSinceWall = 0; zeroVideoSinceWall = 0; }, { passive: true });
   video.addEventListener('waiting', () => { if (!waitingSinceWall) waitingSinceWall = Date.now(); }, { passive: true });
 
   window.setInterval(() => {
@@ -2742,6 +2817,8 @@
 
     const frozenMs = video.paused || video.seeking || video.ended ? 0 : Math.max(0, now - lastProgressWall);
     const waitingMs = waitingSinceWall && !video.paused && !video.seeking ? Math.max(0, now - waitingSinceWall) : 0;
+    const blackScreenMs = zeroVideoSinceWall && !video.paused && !video.seeking && !video.ended ? Math.max(0, now - zeroVideoSinceWall) : 0;
+    if (checkBlackScreenAndRecover()) return;
     const state = recoveryApi.classifyPlaybackState({
       started: playbackStarted,
       paused: video.paused,
@@ -2750,7 +2827,8 @@
       readyState: video.readyState,
       frozenMs,
       waitingMs,
-      stalledMs: waitingMs
+      stalledMs: waitingMs,
+      blackScreenMs
     });
 
     if (state.severity === 'soft' && recoveryCountThisSource === 0) {
@@ -2778,7 +2856,10 @@
         attemptsOnSource: recoveryCountThisSource,
         totalSwitches: totalAutoSwitches,
         isHls: Boolean(hls),
-        hasAlternate: hasAlternateSources(),
+        hasAlternate: currentPlayerPayload?.isMovie
+          ? Boolean(Array.isArray(currentPlayerPayload.movieSources) && currentPlayerPayload.movieSources.length > 1)
+          : hasAlternateSources(),
+        blackScreen: state.status === 'black-screen',
         errorType: state.failure === 'frozen-video' ? 'media' : 'network'
       });
       recoveryCountThisSource += 1;
@@ -2796,14 +2877,22 @@
           cooldownTracker.markUnreliable(streams[activeSourceIndex], state.failure || 'stalled');
         }
         if (currentPlayerPayload?.isMovie) {
-          requestMovieSource(pickNextMovieSourceIndex(currentPlayerPayload), savedPos);
+          const currentIdx = Number.isInteger(Number(currentPlayerPayload.activeMovieSourceIndex))
+            ? Number(currentPlayerPayload.activeMovieSourceIndex) : 0;
+          attemptedMovieSourceIndexes.add(currentIdx);
+          const nextIdx = pickNextMovieSourceIndex(currentPlayerPayload);
+          if (nextIdx >= 0) {
+            attemptedMovieSourceIndexes.add(nextIdx);
+            automaticMovieRetry = true;
+            requestMovieSource(nextIdx, savedPos);
+          }
         } else {
           advanceToNextSource(state.failure || 'Stream remained frozen');
         }
       }
     }
     if (techInfoPanel && !techInfoPanel.hidden) updateTechInfoPanel();
-  }, 2000);
+  }, 1500);
 
   // ---- Optional Technical Info Panel (real measurements only) ----
   const techInfoBtn = document.getElementById('techInfoBtn');
