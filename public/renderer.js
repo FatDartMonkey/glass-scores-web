@@ -1010,12 +1010,149 @@
         const meta = el('div', 'search-meta');
         meta.append(
           el('div', 'search-name', t.name),
-          el('div', 'search-sub', [t.league, t.abbr, 'Team stats & schedule'].filter(Boolean).join(' · '))
+          el('div', 'search-sub', [t.league, t.abbr].filter(Boolean).join(' · '))
         );
+        const nextGameEl = el('button', 'search-team-next', '');
+        nextGameEl.type = 'button';
+        nextGameEl.hidden = true;
         teamMain.append(meta, el('span', 'search-badge search-team-badge', 'Team'));
         teamMain.addEventListener('click', () => {
           openTeamCenter(t.league, t.id, t);
         });
+
+        const fetchTeamScheduleCached = (team) => {
+          const cacheKey = [team.league, team.competitionId || '', team.id].join(':');
+          let cached = teamScheduleSearchCache.get(cacheKey);
+          if (!cached || cached.expiresAt <= Date.now()) {
+            const promise = window.widget.searchTeamSchedule(team.league, team.id, '', team.competitionId)
+              .then((response) => {
+                if (!response || !response.ok) {
+                  throw new Error(response && response.error || 'Could not load this team schedule.');
+                }
+                return Array.isArray(response.results) ? response.results : [];
+              })
+              .catch((error) => {
+                teamScheduleSearchCache.delete(cacheKey);
+                throw error;
+              });
+            cached = { promise, expiresAt: Date.now() + 2 * 60 * 1000 };
+            teamScheduleSearchCache.set(cacheKey, cached);
+          }
+          return cached.promise;
+        };
+
+        const pickNextGame = (schedule) => {
+          if (!Array.isArray(schedule) || !schedule.length) return null;
+          const liveGame = schedule.find((g) => g && g.state === 'in');
+          if (liveGame) return liveGame;
+          const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+          const upcoming = schedule
+            .filter((g) => {
+              if (!g || g.state !== 'pre') return false;
+              const ts = Date.parse(g.date || '');
+              return !Number.isFinite(ts) || ts >= cutoff;
+            })
+            .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+          return upcoming[0] || null;
+        };
+
+        const findLocalNextGame = (team) => {
+          const bucket = state.data && state.data[team.league];
+          const list = bucket && Array.isArray(bucket.games) ? bucket.games : [];
+          const teamId = String(team.id || '');
+          if (!teamId || !list.length) return null;
+          const matches = list.filter((g) =>
+            g && (String(g.home && g.home.id || '') === teamId || String(g.away && g.away.id || '') === teamId)
+          );
+          return pickNextGame(matches);
+        };
+
+        const paintNextGame = (game, statusText = '') => {
+          if (!nextGameEl.isConnected) return;
+          nextGameEl.classList.remove('is-live', 'is-upcoming', 'is-muted');
+          nextGameEl.onclick = null;
+          nextGameEl.disabled = true;
+          nextGameEl.title = '';
+          if (!game) {
+            if (!statusText) {
+              nextGameEl.hidden = true;
+              nextGameEl.textContent = '';
+              return;
+            }
+            nextGameEl.hidden = false;
+            nextGameEl.classList.add('is-muted');
+            nextGameEl.textContent = statusText;
+            return;
+          }
+          const isHome = String(game.home && game.home.id || '') === String(t.id || '');
+          const opp = isHome ? game.away : game.home;
+          const oppLabel = (opp && (opp.abbr || opp.shortName || opp.name)) || 'TBD';
+          const prefix = isHome ? 'vs ' : '@ ';
+          const d = game.date ? new Date(game.date) : null;
+          let text = '';
+          if (game.state === 'in') {
+            nextGameEl.classList.add('is-live');
+            const clock = String(game.statusDetail || game.status || 'Live').trim();
+            text = `LIVE · ${prefix}${oppLabel}${clock ? ' · ' + clock : ''}`;
+          } else {
+            nextGameEl.classList.add('is-upcoming');
+            let when = searchGameDate(game);
+            if (d && !Number.isNaN(d.getTime())) {
+              const now = new Date();
+              const todayKey = now.toDateString();
+              const tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+              if (d.toDateString() === todayKey) when = 'Today';
+              else if (d.toDateString() === tom.toDateString()) when = 'Tomorrow';
+              else {
+                when = d.toLocaleDateString([], {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                  ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+                });
+              }
+              const rawStatus = String(game.statusDetail || game.status || '');
+              const isTbd = /\b(?:tbd|tba|postponed|ppd|cancel)/i.test(rawStatus);
+              const timeStr = isTbd
+                ? rawStatus
+                : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+              text = `Next: ${when}${timeStr ? ' · ' + timeStr : ''} ${prefix}${oppLabel}`;
+            } else {
+              text = `Next: ${when || 'Scheduled'} ${prefix}${oppLabel}`;
+            }
+          }
+          nextGameEl.textContent = text;
+          nextGameEl.hidden = false;
+          nextGameEl.disabled = false;
+          nextGameEl.title = 'Open matchup details';
+          nextGameEl.onclick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            clearSearch();
+            openStatsDrawer(game);
+          };
+        };
+
+        // Attach nextGameEl before initial paintNextGame checks isConnected.
+        teamResult.append(teamRow, nextGameEl);
+        const teamPos = items.indexOf(itemData);
+        const localNext = findLocalNextGame(t);
+        if (localNext) {
+          paintNextGame(localNext);
+        } else if (teamPos < 4) {
+          paintNextGame(null, 'Finding next game…');
+        }
+        if (teamPos < 4) {
+          fetchTeamScheduleCached(t)
+            .then((schedule) => {
+              const next = pickNextGame(schedule);
+              if (next) paintNextGame(next);
+              else if (!localNext) paintNextGame(null, 'No upcoming game scheduled');
+            })
+            .catch(() => {
+              if (!localNext) paintNextGame(null, '');
+            });
+        }
 
         // The Games pill sits beside the Team badge on this same result card.
         // It expands the selected team's schedule without replacing search results.
@@ -1040,27 +1177,13 @@
           gamesPanel.dataset.loading = 'true';
           gamesPanel.replaceChildren(el('div', 'search-empty', 'Loading team games…'));
 
-          const cacheKey = [t.league, t.competitionId || '', t.id].join(':');
-          let cached = teamScheduleSearchCache.get(cacheKey);
-          if (!cached || cached.expiresAt <= Date.now()) {
-            const promise = window.widget.searchTeamSchedule(t.league, t.id, '', t.competitionId)
-              .then((response) => {
-                if (!response || !response.ok) {
-                  throw new Error(response && response.error || 'Could not load this team schedule.');
-                }
-                return Array.isArray(response.results) ? response.results : [];
-              })
-              .catch((error) => {
-                teamScheduleSearchCache.delete(cacheKey);
-                throw error;
-              });
-            cached = { promise, expiresAt: Date.now() + 2 * 60 * 1000 };
-            teamScheduleSearchCache.set(cacheKey, cached);
-          }
+          const schedulePromise = fetchTeamScheduleCached(t);
 
           try {
-            const schedule = await cached.promise;
+            const schedule = await schedulePromise;
             if (!gamesPanel.isConnected) return;
+            const nextFromSchedule = pickNextGame(schedule);
+            if (nextFromSchedule) paintNextGame(nextFromSchedule);
             const live = schedule.filter((game) => game.state === 'in');
             const upcoming = schedule.filter((game) => game.state === 'pre')
               .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
@@ -1092,7 +1215,7 @@
         });
 
         teamRow.append(teamMain, gamesToggle);
-        teamResult.append(teamRow, gamesPanel);
+        teamResult.append(gamesPanel);
         els.searchResults.append(teamResult);
         continue;
       } else {

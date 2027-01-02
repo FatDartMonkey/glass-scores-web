@@ -25,9 +25,30 @@
     b.onclick = fn;
     return b;
   }
+  function timeoutSignal(ms) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return AbortSignal.timeout(ms);
+    }
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), ms);
+    return ctrl.signal;
+  }
+  function prefersMp4ForDevice() {
+    const audioLang = window.AudioLanguage;
+    if (audioLang?.isAppleMobileDevice?.()) return true;
+    try {
+      const probe = document.createElement('video');
+      if (typeof probe.canPlayType === 'function' && probe.canPlayType('video/x-matroska') === '') return true;
+    } catch {}
+    return false;
+  }
+  function sourceSortPrefs() {
+    const opts = window.glassOptions || {};
+    return prefersMp4ForDevice() ? { ...opts, preferMp4: true } : opts;
+  }
   async function json(url, timeout = 13000) {
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(timeout),
+      signal: timeoutSignal(timeout),
       credentials: 'omit',
       redirect: url.startsWith('https://v3-cinemeta.strem.io/') ? 'follow' : 'error',
       cache: 'no-store',
@@ -141,7 +162,7 @@
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items: batch }),
-        signal: AbortSignal.timeout(15000)
+        signal: timeoutSignal(15000)
       });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -357,7 +378,7 @@
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       redirect: 'error',
-      signal: AbortSignal.timeout(20000)
+      signal: timeoutSignal(20000)
     });
     if (response.status === 429) {
       const retry = response.headers.get('Retry-After') || '';
@@ -411,7 +432,7 @@
       };
     });
     if (audioLang) {
-      streams.sort((a, b) => audioLang.compareSources(a, b, window.glassOptions));
+      streams.sort((a, b) => audioLang.compareSources(a, b, sourceSortPrefs()));
     } else {
       streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
     }
@@ -461,7 +482,7 @@
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(25000)
+      signal: timeoutSignal(25000)
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -2047,7 +2068,7 @@
             choice.qualityScore = window.AudioLanguage.qualityScore(rawText, choice.quality);
           }
         }
-        if (window.AudioLanguage) choices.sort((a, b) => window.AudioLanguage.compareSources(a, b, window.glassOptions));
+        if (window.AudioLanguage) choices.sort((a, b) => window.AudioLanguage.compareSources(a, b, sourceSortPrefs()));
       }
       const audioLang = window.AudioLanguage;
       const isMobile = Boolean(audioLang?.isMobileDevice?.());

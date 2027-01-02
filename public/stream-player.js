@@ -126,9 +126,36 @@
   let sourceAdvanceTimer = null;
   let activeSourceIndex = -1;
   const attemptedSourceIndexes = new Set();
+  const attemptedMovieSourceIndexes = new Set();
+  const MAX_AUTO_MOVIE_RETRIES = 8;
   const MAX_PLAYBACK_RECOVERIES = 2;
   const SOURCE_STARTUP_TIMEOUT_MS = 45000;
   const SOURCE_STALL_TIMEOUT_MS = 32000;
+  function timeoutSignal(ms) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return AbortSignal.timeout(ms);
+    }
+    const ctrl = new AbortController();
+    window.setTimeout(() => ctrl.abort(), ms);
+    return ctrl.signal;
+  }
+  const canPlayMkv = (() => {
+    try { return Boolean(video && typeof video.canPlayType === 'function' && video.canPlayType('video/x-matroska')); }
+    catch { return false; }
+  })();
+  const canPlayWebm = (() => {
+    try { return Boolean(video && typeof video.canPlayType === 'function' && video.canPlayType('video/webm')); }
+    catch { return false; }
+  })();
+  function isUnplayableContainer(source) {
+    if (!source) return false;
+    const mime = String(source.mimeType || '').split(';')[0].trim().toLowerCase();
+    const urlPath = String(source.url || '').split(/[?#]/)[0].toLowerCase();
+    if (/^video\/(?:x-msvideo|avi|x-flv|x-ms-wmv)$/.test(mime) || /\.(?:avi|flv|wmv)$/.test(urlPath)) return true;
+    if (!canPlayMkv && (mime === 'video/x-matroska' || /\.mkv$/.test(urlPath))) return true;
+    if (!canPlayWebm && (mime === 'video/webm' || /\.webm$/.test(urlPath))) return true;
+    return false;
+  }
   const remotePlayPause = document.getElementById('remotePlayPause');
   const castStop = document.getElementById('castStop');
   const castButton = document.getElementById('castButton');
@@ -280,9 +307,14 @@
       break;
     }
     if (nextIndex < 0) {
+      if (currentPlayerPayload?.isMovie && advanceMovieSource(reason)) return true;
       const msg = hasAlternateSources()
-        ? 'This source did not start. Tap Switch source to try another one.'
-        : 'This stream did not start. Try another source or go back to retry.';
+        ? (!canPlayMkv
+          ? 'This source format is not supported on iPhone/iPad (e.g. MKV). Tap Switch source to pick an MP4 stream.'
+          : 'This source did not start. Tap Switch source to try another one.')
+        : (!canPlayMkv
+          ? 'This stream could not play on this device. Try another source or go back to retry.'
+          : 'This stream did not start. Try another source or go back to retry.');
       showStatus(msg, hasAlternateSources());
       console.warn('[stream-player] All unique sources were tried.', { attempted: Array.from(attemptedSourceIndexes), reason });
       return false;
@@ -626,7 +658,7 @@
         const response = await fetch('/api/movies/select', {
           method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
           headers:{'Content-Type':'application/json'}, body:JSON.stringify({ticket:item.ticket}),
-          signal:AbortSignal.timeout(Math.min(18000, Math.max(timeoutMs, 8000)))
+          signal:timeoutSignal(Math.min(18000, Math.max(timeoutMs, 8000)))
         });
         if (!response.ok) throw Error('HTTP ' + response.status);
         path = (await response.json()).url;
@@ -634,7 +666,7 @@
       if (!relayPath.test(path)) throw Error('Missing signed movie');
       item.originalPath = path;
       const res = await fetch(path + '?inspect=1', {
-        cache:'no-store', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(timeoutMs)
+        cache:'no-store', credentials:'same-origin', redirect:'error', signal:timeoutSignal(timeoutMs)
       });
       if (!res.ok) {
         res.body?.cancel?.().catch(() => {});
@@ -809,6 +841,12 @@
       !castContext?.getCurrentSession() && !preparingTVSource && !manualSelection &&
       !audioSheet?.open && !sourceSheetEl?.open;
     const currentIdx = movie.activeMovieSourceIndex;
+    const initialSource = streams[initialIndex];
+    if (isUnplayableContainer(initialSource)) {
+      if (advanceMovieSource('This video format is not supported on this device')) return;
+      playSource(initialIndex);
+      return;
+    }
     showStatus('Checking audio language…', false);
     let info;
     try {
@@ -818,6 +856,11 @@
       return;
     }
     if (!stillActive()) return;
+    if (!canPlayMkv && info.container === 'mkv') {
+      if (advanceMovieSource('MKV is not supported on this device')) return;
+      playSource(initialIndex);
+      return;
+    }
     const active = defaultAudio(info);
     const activeTrack = info.tracks[active];
     const firstTrack = info.tracks[0];
@@ -845,10 +888,11 @@
         .map((item, index) => ({
           index,
           rank: streamQualityRank(item),
+          compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(item) : 1,
           langRank: typeof item.langRank === 'number' ? item.langRank : 2
         }))
-        .filter(row => row.index !== currentIdx && row.langRank > 0 && (!isMobilePlayback() || !is4KSource(movie.movieSources[row.index])))
-        .sort((a, b) => b.rank - a.rank || b.langRank - a.langRank)
+        .filter(row => row.index !== currentIdx && row.langRank > 0 && row.compat > 0 && (!isMobilePlayback() || !is4KSource(movie.movieSources[row.index])))
+        .sort((a, b) => b.compat - a.compat || b.rank - a.rank || b.langRank - a.langRank)
         .slice(0, 4);
       const started = Date.now();
       for (const alt of alternates) {
@@ -863,7 +907,11 @@
         }
         if (!stillActive()) return;
         if (isMobilePlayback() && actualHeight(altInfo) >= 2160) continue;
-        if (!/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(altInfo.video)) continue;
+        if (!canPlayMkv) {
+          if (altInfo.container !== 'mp4' || !/^(?:avc[13]|hvc1|hev1)$/i.test(altInfo.video)) continue;
+        } else if (!/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(altInfo.video)) {
+          continue;
+        }
         const altEngTrack = localEnglishCandidate(altInfo);
         if (altEngTrack >= 0) {
           const next = trackPayload(movie, alt.index, altEngTrack);
@@ -1250,6 +1298,46 @@
     requestMovieSource(index, time);
     return true;
   }
+  function pickNextMovieSourceIndex(movie) {
+    const list = Array.isArray(movie?.movieSources) ? movie.movieSources : [];
+    const block4K = isMobilePlayback() && !castContext?.getCurrentSession();
+    const candidates = list
+      .map((src, pos) => ({
+        src,
+        idx: src && src.index != null ? Number(src.index) : pos,
+        compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1,
+        langEligible: (typeof src?.langRank === 'number' ? src.langRank : 2) > 0 ? 1 : 0,
+        rank: streamQualityRank(src)
+      }))
+      .filter(({ src, idx, compat }) => {
+        if (!src || !src.ticket) return false;
+        if (attemptedMovieSourceIndexes.has(idx)) return false;
+        if (block4K && is4KSource(src)) return false;
+        if (!canPlayMkv && compat === 0) return false;
+        return true;
+      });
+    candidates.sort((a, b) =>
+      b.langEligible - a.langEligible ||
+      b.compat - a.compat ||
+      b.rank - a.rank
+    );
+    return candidates.length ? candidates[0].idx : -1;
+  }
+  function advanceMovieSource(reason) {
+    const movie = currentPlayerPayload;
+    if (!movie?.isMovie || !Array.isArray(movie.movieSources) || movie.movieSources.length < 2) return false;
+    if (!window.parent || window.parent === window || castContext?.getCurrentSession() || preparingTVSource) return false;
+    const currentIdx = Number.isInteger(Number(movie.activeMovieSourceIndex)) ? Number(movie.activeMovieSourceIndex) : 0;
+    attemptedMovieSourceIndexes.add(currentIdx);
+    if (attemptedMovieSourceIndexes.size >= Math.min(movie.movieSources.length, MAX_AUTO_MOVIE_RETRIES)) return false;
+    const nextIdx = pickNextMovieSourceIndex(movie);
+    if (nextIdx < 0) return false;
+    attemptedMovieSourceIndexes.add(nextIdx);
+    automaticMovieRetry = true;
+    showStatus((reason ? reason + '. ' : '') + 'Trying compatible source ' + (nextIdx + 1) + '…', false);
+    requestMovieSource(nextIdx, moviePosition(movie));
+    return true;
+  }
   function requestMovieSource(index, time) {
     window.parent.postMessage({
       type: 'glass-scores-movie-select-source', index, startTime: Number(time) || 0
@@ -1346,7 +1434,7 @@
             method: 'POST', credentials: 'same-origin', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({ playUrl: play.pathname }),
-            signal: AbortSignal.timeout(10000)
+            signal: timeoutSignal(10000)
           }).then(r => r.ok ? r.json() : null).catch(() => null);
         } else if (/\.mkv(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/x-matroska';
         else if (/\.webm(?:$|[?#])/i.test(mediaUrl)) contentType = 'video/webm';
@@ -1832,20 +1920,41 @@
       return;
     }
 
-    video.dataset.errorMessage =
-      'Chromium could not play this direct media URL. It may be expired, unsupported, or a webpage rather than a video stream.';
+    if (currentPlayerPayload?.isMovie && isUnplayableContainer(source)) {
+      if (advanceMovieSource('This file format is not supported on this device')) return;
+      showStatus(!canPlayMkv
+        ? 'This title is in a format iPhone/iPad cannot play (such as MKV). Tap Switch source to pick an MP4 source.'
+        : 'This file format is not supported by this browser. Tap Switch source to try another.', hasAlternateSources());
+      return;
+    }
+
+    video.dataset.errorMessage = !canPlayMkv
+      ? 'This browser could not play this video format. Try an MP4 source from Sources.'
+      : 'This browser could not play this direct media URL. It may be expired, unsupported, or a webpage rather than a video stream.';
 
     let didSeekStart = false;
-    video.onloadedmetadata = () => {
+    const applyResumeSeek = () => {
       const startAt = Number(currentPlayerPayload && currentPlayerPayload.startTime) || 0;
-      if (!didSeekStart && currentPlayerPayload && currentPlayerPayload.isMovie && startAt > 0 && Number.isFinite(video.duration) && startAt < video.duration) {
+      if (didSeekStart || !currentPlayerPayload || !currentPlayerPayload.isMovie) return;
+      if (!(startAt > 0 && Number.isFinite(video.duration) && startAt < video.duration)) return;
+      if (video.seekable && video.seekable.length > 0) {
         didSeekStart = true;
         try { video.currentTime = startAt; } catch (_) {}
       }
+    };
+    video.onloadedmetadata = () => {
+      applyResumeSeek();
+      if (!didSeekStart && currentPlayerPayload?.isMovie && Number(currentPlayerPayload.startTime) > 0) {
+        video.addEventListener('canplay', applyResumeSeek, { once: true });
+      }
       showStatus(currentPlayerPayload && currentPlayerPayload.isSeries ? 'Starting episode…' : (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Starting movie…' : 'Direct media source loaded. Starting playback…'));
 
-      video.play().catch(() => {
-        showStatus('The source loaded. Press Play to start playback.');
+      video.play().catch((err) => {
+        if (err && err.name === 'NotAllowedError') {
+          showStatus('Ready. Tap Play to start playback.');
+        } else {
+          showStatus('The source loaded. Tap Play to start playback.');
+        }
       });
     };
 
@@ -1945,7 +2054,11 @@
     if (localAudioHelp) localAudioHelp.hidden = true;
     if (audioSheet?.open) audioSheet.close();
     if (audioButton) audioButton.hidden = !payload.isMovie;
+    if (!switchingSource && !automaticMovieRetry) attemptedMovieSourceIndexes.clear();
     currentPlayerPayload = payload;
+    if (payload.isMovie && Number.isInteger(Number(payload.activeMovieSourceIndex))) {
+      attemptedMovieSourceIndexes.add(Number(payload.activeMovieSourceIndex));
+    }
     nextEpDismissed = false;
     nextEpTriggered = false;
     hideNextEpisodeCard(false);
@@ -2038,9 +2151,15 @@
         sourceSheetList.replaceChildren();
         if (movieSources.length) {
           const ranked = movieSources
-            .map((src, idx) => ({ src, idx: src.index != null ? src.index : idx, score: tvScore(src) }))
+            .map((src, idx) => ({
+              src,
+              idx: src.index != null ? src.index : idx,
+              score: tvScore(src),
+              compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1
+            }))
             .filter(({ src }) => !block4KHere || !is4KSource(src));
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
+          else if (!canPlayMkv) ranked.sort((a, b) => b.compat - a.compat);
           ranked.forEach(({ src, idx }) => {
             const recommended = src.inspected && bestAudio(src.inspected) >= 0;
             const measured = src.inspected?.tracks.map(t => t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ');
@@ -2061,6 +2180,7 @@
             row.addEventListener('click', () => {
               if (sourceSheet?.open) sourceSheet.close();
               if (idx === activeMovieIdx) return;
+              attemptedMovieSourceIndexes.clear();
               showStatus('Switching movie source…', false);
               const time = remoteMovie() ? remotePlayer.currentTime :
                 (video.getAttribute('src') ? video.currentTime : currentPlayerPayload.startTime);
@@ -2525,6 +2645,7 @@
       }
       if (automaticMovieRetry) {
         automaticMovieRetry = false;
+        if (advanceMovieSource('That source was unavailable')) return;
         playSource(0);
       }
       showStatus('Could not open that source. Try another one.', true);

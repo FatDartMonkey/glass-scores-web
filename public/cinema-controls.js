@@ -191,11 +191,19 @@ window.attachCinemaControls = function (api) {
     v.append(tr);
     selectCaption(tr.track);
   }
+  function timeoutSignal(ms) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return AbortSignal.timeout(ms);
+    }
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), ms);
+    return ctrl.signal;
+  }
   async function loadOnlineSubtitle(sub, silent = false) {
     if (!sub?.url) return false;
     try {
       if (!silent) toast('Loading subtitles…');
-      const res = await fetch(sub.url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
+      const res = await fetch(sub.url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: timeoutSignal(15000) });
       if (!res.ok) throw Error('HTTP ' + res.status);
       const raw = await res.text();
       applySubtitleText(raw, sub.label || 'English', 0, sub.id);
@@ -217,7 +225,7 @@ window.attachCinemaControls = function (api) {
     onlineSubsError = '';
     if (panel.open && page === 'Subtitles') render('Subtitles');
     try {
-      const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: timeoutSignal(15000) });
       if (!res.ok) throw Error('HTTP ' + res.status);
       const data = await res.json();
       onlineSubs = subApi.rankSubtitles(data?.subtitles || [], state.sourceHint || '', false);

@@ -264,7 +264,30 @@
   // Among English-capable streams: cached first -> optional user stream mode
   // ('best' | 'hdr' | 'mp4' | 'fast') -> overall qualityScore desc -> pure English tiebreak.
   function hasMp4Hint(s) {
-    return /\bmp4\b|\.mp4\b/i.test(String(s?.info || '') + ' ' + String(s?.name || '') + ' ' + String(s?.url || ''));
+    const mime = String(s?.mimeType || '').toLowerCase();
+    if (mime === 'video/mp4' || mime === 'video/quicktime') return true;
+    return /\b(?:mp4|m4v|mov)\b|\.(?:mp4|m4v|mov)(?:$|[?#])/i.test(String(s?.info || '') + ' ' + String(s?.name || '') + ' ' + String(s?.url || ''));
+  }
+
+  function isUnplayableContainerHint(s) {
+    const mime = String(s?.mimeType || '').toLowerCase();
+    if (/^video\/(?:x-matroska|x-msvideo|avi|x-flv|x-ms-wmv)$/.test(mime)) return true;
+    const text = String(s?.info || '') + ' ' + String(s?.name || '') + ' ' + String(s?.url || '');
+    if (/\.(?:mkv|avi|flv|wmv)(?:$|[?#])/i.test(text)) return true;
+    if (/\b(?:mkv|avi|xvid|divx)\b/i.test(text) && !/\b(?:mp4|m4v|mov)\b/i.test(text)) return true;
+    return false;
+  }
+
+  function hasAppleBadAudioHint(s) {
+    const text = String(s?.info || '') + ' ' + String(s?.name || '');
+    return /\b(?:true[ .-]?hd|dts(?:[ .-]?hd(?:[ .-]?ma)?)?)\b/i.test(text) &&
+      !/\b(?:aac|ac[ .-]?3|e[ .-]?ac[ .-]?3|ddp|dd\+|mp3)\b/i.test(text);
+  }
+
+  function appleCompatTier(s) {
+    if (isUnplayableContainerHint(s)) return 0;
+    if (hasMp4Hint(s)) return hasAppleBadAudioHint(s) ? 2 : 3;
+    return hasAppleBadAudioHint(s) ? 1 : 2;
   }
 
   function hasHdrHint(s) {
@@ -281,7 +304,10 @@
     if (cachedDiff !== 0) return cachedDiff;
 
     const mode = prefs && prefs.streamMode ? String(prefs.streamMode) : 'best';
-    if (mode === 'mp4') {
+    const preferMp4 = Boolean(prefs && prefs.preferMp4) || mode === 'mp4';
+    if (preferMp4) {
+      const compatDiff = appleCompatTier(b) - appleCompatTier(a);
+      if (compatDiff !== 0) return compatDiff;
       const mp4Diff = Number(hasMp4Hint(b)) - Number(hasMp4Hint(a));
       if (mp4Diff !== 0) return mp4Diff;
     } else if (mode === 'hdr') {
@@ -361,16 +387,25 @@
     return langScore + containerScore + videoScore + audioScore + channelScore + defaultScore;
   }
 
+  function isAppleMobileDevice(env) {
+    const nav = env || (typeof navigator !== 'undefined' ? navigator : null);
+    if (!nav) return false;
+    const ua = String(nav.userAgent || '');
+    const platform = String(nav.platform || '');
+    const touchPoints = Number(nav.maxTouchPoints || 0);
+    if (/iPhone|iPod|iPad/i.test(ua)) return true;
+    // iPadOS 13+ reports Macintosh / MacIntel in its user agent.
+    if (platform === 'MacIntel' && touchPoints > 1) return true;
+    return false;
+  }
+
   function isMobileDevice(env) {
     const nav = env || (typeof navigator !== 'undefined' ? navigator : null);
     if (!nav) return false;
     if (nav.userAgentData && nav.userAgentData.mobile === true) return true;
+    if (isAppleMobileDevice(nav)) return true;
     const ua = String(nav.userAgent || '');
-    const platform = String(nav.platform || '');
-    const touchPoints = Number(nav.maxTouchPoints || 0);
-    if (/iPhone|iPod|iPad|Android|webOS|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) return true;
-    // iPadOS 13+ reports Macintosh / MacIntel in its user agent.
-    if (platform === 'MacIntel' && touchPoints > 1) return true;
+    if (/Android|webOS|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) return true;
     return false;
   }
 
@@ -407,7 +442,11 @@
     qualityScore,
     qualityTags,
     resRank,
+    hasMp4Hint,
+    isUnplayableContainerHint,
+    appleCompatTier,
     compareSources,
+    isAppleMobileDevice,
     isMobileDevice,
     is4KStream,
     filterStreamsForDevice

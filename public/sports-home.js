@@ -93,7 +93,8 @@
 
     <section id="sportBrowse" hidden>
       <h1 id="sportBrowseTitle">Search</h1>
-      <input id="sportQuery" type="search" autocomplete="off" placeholder="Search teams, games, or leagues" aria-label="Search games" maxlength="100">
+      <input id="sportQuery" type="search" autocomplete="off" placeholder="Search teams, games, or leagues" aria-label="Search teams and games" maxlength="100">
+      <div id="sportTeamResults" hidden></div>
       <p id="sportBrowseMsg" role="status"></p>
       <div id="sportResults"></div>
     </section>
@@ -279,7 +280,10 @@
   byId('sportMulti').onclick = () => { byId('multiViewBtn')?.click(); };
   byId('scPrevDay').onclick = () => { dayOffset--; index = 0; load(); };
   byId('scNextDay').onclick = () => { dayOffset++; index = 0; load(); };
-  byId('sportQuery').addEventListener('input', renderBrowse);
+  byId('sportQuery').addEventListener('input', () => {
+    renderBrowse();
+    scheduleTeamSearch();
+  });
 
   function openClassicGameDetails(g) {
     if (detailDialog.open) detailDialog.close();
@@ -541,11 +545,189 @@
     return b;
   }
 
+  const teamScheduleCache = new Map();
+  let teamSearchSeq = 0;
+  let teamSearchTimer = 0;
+
+  function fetchTeamSchedule(team) {
+    const key = [team.league, team.competitionId || '', team.id].join(':');
+    const cached = teamScheduleCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.promise;
+    const promise = window.widget.searchTeamSchedule(team.league, team.id, '', team.competitionId)
+      .then(res => {
+        if (!res || !res.ok) throw Error('Schedule unavailable');
+        return Array.isArray(res.results) ? res.results : [];
+      })
+      .catch(err => {
+        teamScheduleCache.delete(key);
+        throw err;
+      });
+    teamScheduleCache.set(key, { promise, expiresAt: Date.now() + 2 * 60 * 1000 });
+    return promise;
+  }
+
+  function pickTeamNextGame(schedule) {
+    if (!Array.isArray(schedule) || !schedule.length) return null;
+    const live = schedule.find(g => g && g.state === 'in');
+    if (live) return live;
+    const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+    const upcoming = schedule
+      .filter(g => {
+        if (!g || g.state !== 'pre') return false;
+        const ts = Date.parse(g.date || '');
+        return !Number.isFinite(ts) || ts >= cutoff;
+      })
+      .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+    return upcoming[0] || null;
+  }
+
+  function findLoadedTeamNextGame(team) {
+    const id = String(team.id || '');
+    if (!id) return null;
+    const matches = games.filter(g =>
+      g && g.league === team.league &&
+      (String(g.home?.id || '') === id || String(g.away?.id || '') === id)
+    );
+    return pickTeamNextGame(matches);
+  }
+
+  function formatNextGameLabel(g, team) {
+    const isHome = String(g.home?.id || '') === String(team.id || '');
+    const opp = isHome ? g.away : g.home;
+    const oppLabel = (opp && (opp.abbr || opp.shortName || opp.name)) || 'TBD';
+    const prefix = isHome ? 'vs ' : '@ ';
+    if (g.state === 'in') {
+      const clock = String(g.statusDetail || g.shortDetail || g.displayClock || 'Live').trim();
+      return { live: true, text: `LIVE · ${prefix}${oppLabel}${clock ? ' · ' + clock : ''}` };
+    }
+    const d = g.date ? new Date(g.date) : null;
+    if (!d || Number.isNaN(d.getTime())) {
+      return { live: false, text: `Next: Scheduled ${prefix}${oppLabel}` };
+    }
+    const now = new Date();
+    const tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    let when;
+    if (d.toDateString() === now.toDateString()) when = 'Today';
+    else if (d.toDateString() === tom.toDateString()) when = 'Tomorrow';
+    else {
+      when = d.toLocaleDateString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+      });
+    }
+    const rawDetail = String(g.statusDetail || g.shortDetail || '');
+    const isTbd = /\b(?:tbd|tba|postponed|ppd|cancel)/i.test(rawDetail);
+    const timeStr = isTbd
+      ? rawDetail
+      : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return { live: false, text: `Next: ${when}${timeStr ? ' · ' + timeStr : ''} ${prefix}${oppLabel}` };
+  }
+
+  function scheduleTeamSearch() {
+    clearTimeout(teamSearchTimer);
+    const wrap = byId('sportTeamResults');
+    if (view !== 'search') {
+      if (wrap) { wrap.hidden = true; wrap.replaceChildren(); }
+      return;
+    }
+    const q = byId('sportQuery').value.trim();
+    if (q.length < 2) {
+      ++teamSearchSeq;
+      if (wrap) { wrap.hidden = true; wrap.replaceChildren(); }
+      return;
+    }
+    const seq = ++teamSearchSeq;
+    teamSearchTimer = setTimeout(async () => {
+      if (seq !== teamSearchSeq || view !== 'search') return;
+      if (typeof window.widget.searchTeams !== 'function') return;
+      try {
+        const res = await window.widget.searchTeams(q);
+        if (seq !== teamSearchSeq || view !== 'search') return;
+        const list = res && res.ok && Array.isArray(res.results) ? res.results : [];
+        const seen = new Set();
+        const unique = list.filter(t => {
+          const k = t && t.id ? `${t.league}:${t.id}` : '';
+          if (!k || seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        }).slice(0, 6);
+        if (!unique.length) {
+          wrap.hidden = true;
+          wrap.replaceChildren();
+          return;
+        }
+        const heading = el('h2', 'Teams & next game', 'sc-team-heading');
+        const grid = el('div', '', 'sc-team-grid');
+        wrap.replaceChildren(heading, grid);
+        wrap.hidden = false;
+
+        unique.forEach((team) => {
+          const item = el('button', '', 'sc-team-card');
+          item.type = 'button';
+          item.disabled = true;
+          const logoWrap = el('span', '', 'sc-team-logo');
+          logoWrap.append(logo(team));
+          const meta = el('span', '', 'sc-team-meta');
+          meta.append(
+            el('strong', team.name || team.fullName || 'Team'),
+            el('small', [LABELS[team.league] || team.league, team.abbr].filter(Boolean).join(' · '))
+          );
+          const nextLine = el('span', 'Finding next game…', 'sc-team-next is-muted');
+          meta.append(nextLine);
+          item.append(logoWrap, meta);
+          grid.append(item);
+
+          const applyGame = (g, emptyText = '') => {
+            if (!item.isConnected || seq !== teamSearchSeq) return;
+            nextLine.classList.remove('is-live', 'is-muted');
+            if (!g) {
+              nextLine.classList.add('is-muted');
+              nextLine.textContent = emptyText || 'No upcoming game scheduled';
+              item.disabled = true;
+              item.onclick = null;
+              return;
+            }
+            const formatted = formatNextGameLabel(g, team);
+            nextLine.textContent = formatted.text;
+            if (formatted.live) nextLine.classList.add('is-live');
+            item.disabled = false;
+            item.onclick = () => openGame({ ...g, league: g.league || team.league }, false);
+          };
+
+          const localNext = findLoadedTeamNextGame(team);
+          if (localNext) applyGame(localNext);
+          fetchTeamSchedule(team)
+            .then(schedule => {
+              const next = pickTeamNextGame(schedule);
+              if (next) applyGame(next);
+              else if (!localNext) applyGame(null, 'No upcoming game scheduled');
+            })
+            .catch(() => {
+              if (!localNext) applyGame(null, 'Schedule unavailable');
+            });
+        });
+        const msg = byId('sportBrowseMsg');
+        if (msg && msg.textContent.startsWith('No games matching')) {
+          msg.textContent = '';
+        }
+      } catch {
+        if (seq === teamSearchSeq && wrap) {
+          wrap.hidden = true;
+          wrap.replaceChildren();
+        }
+      }
+    }, 220);
+  }
+
   function renderBrowse() {
     const msg = byId('sportBrowseMsg');
     const grid = byId('sportResults');
+    const teamWrap = byId('sportTeamResults');
     grid.replaceChildren();
     if (view === 'list') {
+      if (teamWrap) { teamWrap.hidden = true; teamWrap.replaceChildren(); }
       if (!myList.length) {
         msg.textContent = 'Your list is empty. Tap + My list on any game to save it here.';
         return;
@@ -561,10 +743,10 @@
       return hay.includes(q);
     });
     if (!matches.length) {
-      msg.textContent = lastError || (q ? `No games matching "${q}".` : `No games scheduled for ${formatDateLabel()}.`);
+      msg.textContent = lastError || (q ? `No games matching "${q}" on ${formatDateLabel()}.` : `No games scheduled for ${formatDateLabel()}.`);
       return;
     }
-    msg.textContent = q ? `${matches.length} result${matches.length === 1 ? '' : 's'}` : `${matches.length} matchups · ${formatDateLabel()}`;
+    msg.textContent = q ? `${matches.length} game${matches.length === 1 ? '' : 's'} on ${formatDateLabel()}` : `${matches.length} matchups · ${formatDateLabel()}`;
     grid.append(...matches.map(card));
   }
 

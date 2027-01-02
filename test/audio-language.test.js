@@ -239,4 +239,42 @@ test('compareSources honors streamMode (hdr, mp4, fast) while keeping English an
   assert.equal(byFast[byFast.length - 1].id, 'fr-hdr');
 });
 
+test('isAppleMobileDevice and preferMp4 prioritize MP4 over MKV/DTS while keeping English and cached first', () => {
+  assert.equal(lang.isAppleMobileDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1' }), true);
+  assert.equal(lang.isAppleMobileDevice({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15' }), true);
+  assert.equal(lang.isAppleMobileDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 }), true);
+  assert.equal(lang.isAppleMobileDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/130.0.0.0 Mobile Safari/537.36' }), false);
+  assert.equal(lang.isAppleMobileDevice({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 0 }), false);
 
+  assert.equal(lang.isUnplayableContainerHint({ info: '2.4 GB · MKV · DDP5.1' }), true);
+  assert.equal(lang.isUnplayableContainerHint({ mimeType: 'video/x-matroska', info: '2.4 GB' }), true);
+  assert.equal(lang.isUnplayableContainerHint({ info: '1.9 GB · AVI · XviD' }), true);
+  assert.equal(lang.isUnplayableContainerHint({ info: '2.1 GB · MP4 · AAC' }), false);
+  assert.equal(lang.isUnplayableContainerHint({ mimeType: 'video/mp4', info: '2.1 GB' }), false);
+  assert.equal(lang.hasMp4Hint({ mimeType: 'video/mp4', info: '2.1 GB' }), true);
+  assert.equal(lang.hasMp4Hint({ info: '2.1 GB · M4V · AAC' }), true);
+
+  const mk = (id, info, quality, sizeBytes, extra = {}) => ({
+    id, info, quality, sizeBytes, langRank: 2, cached: true,
+    qualityScore: lang.qualityScore(info, quality, sizeBytes),
+    ...extra
+  });
+  const mkvRemux = mk('mkv-remux', '1080p BluRay Remux HEVC MKV TrueHD Atmos', '1080p', 5.5 * 1024 ** 3);
+  const unknownDts = mk('unknown-dts', '1080p BluRay DTS-HD MA', '1080p', 4.5 * 1024 ** 3);
+  const unknownAac = mk('unknown-aac', '1080p WEB-DL AAC', '1080p', 2.4 * 1024 ** 3);
+  const mp4Aac = mk('mp4-aac', '1080p WEB-DL MP4 AAC 2.0', '1080p', 2.1 * 1024 ** 3);
+  const mp4Fr = mk('mp4-fr', '1080p WEB-DL MP4 AAC', '1080p', 2.1 * 1024 ** 3, { langRank: 0 });
+  const mkvMime = mk('mkv-mime', '1080p WEB-DL AAC', '1080p', 2.6 * 1024 ** 3, { mimeType: 'video/x-matroska' });
+
+  // PC default still picks the highest quality Remux MKV
+  const pcOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, {}));
+  assert.equal(pcOrder[0].id, 'mkv-remux');
+
+  // iOS/Safari preferMp4 picks MP4 AAC -> unknown AAC -> unknown DTS -> MKV -> foreign
+  const iosOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, { preferMp4: true }));
+  assert.equal(iosOrder[0].id, 'mp4-aac');
+  assert.equal(iosOrder[1].id, 'unknown-aac');
+  assert.equal(iosOrder[2].id, 'unknown-dts');
+  assert.equal(iosOrder[iosOrder.length - 1].id, 'mp4-fr');
+  assert.ok(iosOrder.indexOf(mkvMime) > iosOrder.indexOf(unknownDts));
+});
