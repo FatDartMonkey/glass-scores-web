@@ -33,18 +33,11 @@
     setTimeout(() => ctrl.abort(), ms);
     return ctrl.signal;
   }
-  function prefersMp4ForDevice() {
-    const audioLang = window.AudioLanguage;
-    if (audioLang?.isAppleMobileDevice?.()) return true;
-    try {
-      const probe = document.createElement('video');
-      if (typeof probe.canPlayType === 'function' && probe.canPlayType('video/x-matroska') === '') return true;
-    } catch {}
-    return false;
-  }
   function sourceSortPrefs() {
     const opts = window.glassOptions || {};
-    return prefersMp4ForDevice() ? { ...opts, preferMp4: true } : opts;
+    const mode = opts.streamMode || 'best';
+    const preferMp4 = mode === 'mp4' || (mode === 'best' && opts.preferMp4 !== false);
+    return { ...opts, preferMp4 };
   }
   async function json(url, timeout = 13000) {
     const res = await fetch(url, {
@@ -419,15 +412,21 @@
       const sizeText = s.isPack
         ? (label.epSize || (s.size / 1024 ** 3).toFixed(2) + ' GB')
         : (s.size / 1024 ** 3).toFixed(2) + ' GB';
+      const sizeBytes = s.isPack ? 0 : (Number(s.size) || 0);
       const score = audioLang
-        ? audioLang.qualityScore(label.rawText, label.quality, s.isPack ? 0 : s.size)
+        ? audioLang.qualityScore(label.rawText, label.quality, sizeBytes)
         : undefined;
+      const isCam = audioLang ? audioLang.isCamStream({ info: label.rawText, quality: label.quality }) : false;
+      const qualityTier = audioLang ? audioLang.streamQualityTier({ info: label.rawText, quality: label.quality, isCam }) : 0;
       return {
         ticket: s.ticket,
         cached: true,
         quality: label.quality,
         langRank: label.langRank,
         qualityScore: score,
+        sizeBytes,
+        isCam,
+        qualityTier,
         info: [sizeText, label.langTag, label.formats, s.isPack ? 'Season pack' : ''].filter(Boolean).join(' · ')
       };
     });
@@ -455,11 +454,11 @@
     }
     if (b && b.disabled) return false;
     if (b) b.disabled = true;
-    $('streamStatus').textContent = 'Opening cached video…';
+    $('streamStatus').textContent = 'Loading…';
     try {
       const result = await sharedRequest('select', { ticket: s.ticket });
       if (id === loadID) {
-        $('streamStatus').textContent = 'Playing first source. Switch anytime from Sources in the player.';
+        $('streamStatus').textContent = '';
         play(result.url, { ...s, mimeType: result.mimeType || s.mimeType || '' }, idx, overrideStartTime);
         return true;
       }
@@ -1152,9 +1151,13 @@
   function renderFranchiseGrid() {
     const grid = $('franchiseGrid');
     if (!discoverApi || !grid) return;
-    const term = ($('franchiseFilterInput')?.value || '').trim().toLowerCase();
+    const term = ($('franchiseFilterInput')?.value || '').trim();
+    const matched = term && discoverApi.findMatchingFranchises
+      ? new Set(discoverApi.findMatchingFranchises(term).map(f => f.id))
+      : null;
+    const lc = term.toLowerCase();
     const list = discoverApi.FRANCHISES.filter(f =>
-      !term || f.name.toLowerCase().includes(term) || f.tagline.toLowerCase().includes(term)
+      !term || (matched && matched.has(f.id)) || f.name.toLowerCase().includes(lc) || f.tagline.toLowerCase().includes(lc)
     );
     grid.replaceChildren(...list.map(f => {
       const tile = el('button', 'franchiseTile' + (discoverState.franchise === f.id ? ' active' : ''));
@@ -1215,32 +1218,60 @@
     $('discoverSummary').textContent = labelParts.join(' · ');
 
     if (!discoverLoading) {
-      $('discoverMessage').textContent = sorted.length
-        ? ''
-        : (discoverRawItems.length ? 'No titles match your current rating or era filters. Try widening them.' : 'No titles found.');
+      let emptyMsg = 'No titles found.';
+      if (discoverRawItems.length) {
+        if (activeFilter === 'series' && discoverRawItems.every(x => (x.type || 'movie') === 'movie')) {
+          emptyMsg = `All ${discoverRawItems.length} titles here are movies — switch the filter to All or Movies.`;
+        } else if (activeFilter === 'movie' && discoverRawItems.every(x => x.type === 'series')) {
+          emptyMsg = `All ${discoverRawItems.length} titles here are series — switch the filter to All or Series.`;
+        } else {
+          emptyMsg = 'No titles match your current rating or era filters. Try widening them.';
+        }
+      }
+      $('discoverMessage').textContent = sorted.length ? '' : emptyMsg;
     }
     $('discoverMore').hidden = !discoverHasMore || discoverLoading || discoverState.mode === 'franchise';
   }
 
   const franchiseCache = new Map();
+  const franchiseItemCache = new Map();
+  async function fetchSingleFranchiseEntry(entry) {
+    const key = entry.type + ':' + entry.id;
+    if (franchiseItemCache.has(key)) return franchiseItemCache.get(key);
+    const url = 'https://v3-cinemeta.strem.io/meta/' + entry.type + '/' + entry.id + '.json';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const data = await json(url, 12000);
+        const meta = data?.meta;
+        if (!meta) continue;
+        const item = entry.type === 'series' ? api.series(meta) : api.movie(meta);
+        if (item) {
+          franchiseItemCache.set(key, item);
+          return item;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
   async function fetchFranchiseItems(franchise) {
     if (franchiseCache.has(franchise.id)) return franchiseCache.get(franchise.id);
     const entries = discoverApi.franchiseEntries(franchise, 'all');
-    const batches = await Promise.allSettled(
-      entries.map(entry =>
-        json('https://v3-cinemeta.strem.io/meta/' + entry.type + '/' + entry.id + '.json', 12000)
-          .then(data => {
-            const meta = data?.meta;
-            if (!meta) return null;
-            return entry.type === 'series' ? api.series(meta) : api.movie(meta);
-          })
-      )
-    );
-    const items = discoverApi.dedupeItems(
-      batches.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
-    );
+    const results = new Array(entries.length).fill(null);
+    let cursor = 0;
+    const concurrency = Math.min(6, Math.max(1, entries.length));
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (cursor < entries.length) {
+        const i = cursor++;
+        results[i] = await fetchSingleFranchiseEntry(entries[i]);
+      }
+    });
+    await Promise.all(workers);
+    const items = discoverApi.dedupeItems(results.filter(Boolean));
     rememberItems(items);
-    if (items.length) franchiseCache.set(franchise.id, items);
+    if (items.length === entries.length && entries.length > 0) {
+      franchiseCache.set(franchise.id, items);
+    }
     return items;
   }
 
@@ -1397,12 +1428,18 @@
 
     const chipHost = $('searchFranchiseChips');
     if (discoverApi && chipHost) {
-      chipHost.replaceChildren(...discoverApi.FRANCHISES.slice(0, 12).map(f => {
-        const b = el('button', 'chipBtn', f.name);
-        b.type = 'button';
-        b.onclick = () => openDiscover({ mode: 'franchise', franchise: f.id, sort: 'oldest' });
-        return b;
-      }));
+      const moreBtn = el('button', 'chipBtn', 'All ' + discoverApi.FRANCHISES.length + ' franchises →');
+      moreBtn.type = 'button';
+      moreBtn.onclick = () => openDiscover({ mode: 'franchise', sort: 'oldest' });
+      chipHost.replaceChildren(
+        ...discoverApi.FRANCHISES.slice(0, 14).map(f => {
+          const b = el('button', 'chipBtn', f.name);
+          b.type = 'button';
+          b.onclick = () => openDiscover({ mode: 'franchise', franchise: f.id, sort: 'oldest' });
+          return b;
+        }),
+        moreBtn
+      );
       bindHorizontalWheel(chipHost);
     }
   }
@@ -1520,16 +1557,38 @@
     const term = $('query').value.trim();
     lastSearchItems = [];
     $('results').replaceChildren();
+    $('browseStats').hidden = true;
     renderSearchExtras();
     $('message').textContent = term ? 'Searching…' : '';
     if (!term) return;
     searchJob = setTimeout(async () => {
       try {
-        const items = await mixedCatalog(term, '', activeFilter);
+        const matchedFranchises = discoverApi?.findMatchingFranchises
+          ? discoverApi.findMatchingFranchises(term).slice(0, 1)
+          : [];
+        const [catalogRes, franchiseRes] = await Promise.allSettled([
+          mixedCatalog(term, '', activeFilter),
+          matchedFranchises.length ? fetchFranchiseItems(matchedFranchises[0]) : Promise.resolve([])
+        ]);
         if (id !== searchID) return;
+        const catalogItems = catalogRes.status === 'fulfilled' ? catalogRes.value : [];
+        const rawFranchiseItems = franchiseRes.status === 'fulfilled' ? franchiseRes.value : [];
+        const franchiseItems = rawFranchiseItems.filter(x => activeFilter === 'all' || (x.type || 'movie') === activeFilter);
+        if (catalogRes.status === 'rejected' && !franchiseItems.length) {
+          throw catalogRes.reason;
+        }
+        const items = discoverApi
+          ? discoverApi.dedupeItems([...franchiseItems, ...catalogItems])
+          : [...franchiseItems, ...catalogItems];
         lastSearchItems = items;
         saveRecentSearch(term);
         renderSearchResults();
+        if (matchedFranchises.length && franchiseItems.length) {
+          $('browseStats').textContent = `${matchedFranchises[0].name} collection · ${franchiseItems.length} titles included`;
+          $('browseStats').hidden = false;
+        } else {
+          $('browseStats').hidden = true;
+        }
         $('message').textContent = items.length ? '' : 'No matching titles found.';
       } catch {
         if (id === searchID) $('message').textContent = 'Search failed. Try again.';
@@ -2030,9 +2089,7 @@
     $('sourceHeading').textContent = targetEp
       ? ('Sources · ' + shortEpLabel(targetEp) + ' — ' + targetEp.title)
       : 'Choose a source';
-    $('streamStatus').textContent = targetEp
-      ? ('Finding cached sources for ' + shortEpLabel(targetEp) + '…')
-      : 'Finding the best source…';
+    $('streamStatus').textContent = 'Loading…';
     $('sources').replaceChildren();
     if (!options.silent) $('sourcePanel').scrollIntoView({ block: 'nearest' });
 
@@ -2074,7 +2131,16 @@
       const isMobile = Boolean(audioLang?.isMobileDevice?.());
       const allow4kOnPc = window.glassOptions?.allow4kOnPc !== false;
       const rawCount = choices.length;
-      const deviceChoices = audioLang ? audioLang.filterStreamsForDevice(choices, isMobile, allow4kOnPc) : choices;
+      let deviceChoices = audioLang ? audioLang.filterStreamsForDevice(choices, isMobile, allow4kOnPc) : choices;
+      if (audioLang && deviceChoices.length) {
+        if (deviceChoices.some(s => !audioLang.isCamStream(s))) {
+          deviceChoices = deviceChoices.filter(s => !audioLang.isCamStream(s));
+        }
+        if (deviceChoices.some(s => audioLang.streamQualityTier(s) === 0)) {
+          deviceChoices = deviceChoices.filter(s => audioLang.streamQualityTier(s) === 0);
+        }
+        deviceChoices.sort((a, b) => audioLang.compareSources(a, b, sourceSortPrefs()));
+      }
       const skipped4k = rawCount - deviceChoices.length;
       movieChoices = deviceChoices;
       if (!deviceChoices.length) {
@@ -2086,7 +2152,7 @@
         renderSourceRows(deviceChoices);
         return false;
       }
-      $('streamStatus').textContent = 'Opening first stream…';
+      $('streamStatus').textContent = 'Loading…';
       const ok = await choose(deviceChoices[0], null, id, 0);
       if (id !== loadID || rev !== providerRevision) return false;
       if (!ok) {
@@ -2097,8 +2163,8 @@
         $('sourcePanel').hidden = true;
         renderSourceRows(deviceChoices);
         $('streamStatus').textContent = skipped4k > 0
-          ? (isMobile ? 'TorBox · 4K hidden on mobile · Select a source or tap Watch to autoplay.' : 'TorBox · 4K disabled in Options · Select a source or tap Watch to autoplay.')
-          : 'TorBox · Select a source or tap Watch to autoplay.';
+          ? (isMobile ? '4K hidden on mobile · Select a source or tap Watch to play.' : '4K disabled in Options · Select a source or tap Watch to play.')
+          : 'Select a source or tap Watch to play.';
       }
       return ok;
     } catch (err) {
@@ -2194,6 +2260,7 @@
         ticket: s.ticket || undefined,
         resolution: s.quality || 'HD',
         langRank: typeof s.langRank === 'number' ? s.langRank : 2,
+        qualityTier: typeof s.qualityTier === 'number' ? s.qualityTier : undefined,
         name: [s.cached ? 'Cached' : '', s.info].filter(Boolean).join(' · ') || `Source ${idx + 1}`
       })),
       streams: [{

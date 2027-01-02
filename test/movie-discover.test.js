@@ -185,3 +185,23 @@ test('expanded franchise library has 42 verified franchises and franchiseProgres
   assert.equal(empty.watched, 0);
   assert.equal(empty.percent, 0);
 });
+
+test('findMatchingFranchises matches aliases and punctuation variations without short-term false positives', () => {
+  assert.equal(discover.findMatchingFranchises('007')[0]?.id, 'james-bond');
+  assert.equal(discover.findMatchingFranchises('Fast and Furious')[0]?.id, 'fast-furious');
+  assert.equal(discover.findMatchingFranchises('Fast & Furious')[0]?.id, 'fast-furious');
+  assert.equal(discover.findMatchingFranchises('Hobbit')[0]?.id, 'lotr');
+  assert.equal(discover.findMatchingFranchises('MCU')[0]?.id, 'marvel');
+  assert.equal(discover.findMatchingFranchises('Fantastic Beasts')[0]?.id, 'harry-potter');
+  assert.equal(discover.findMatchingFranchises('Spiderman')[0]?.id, 'spider-man');
+  assert.equal(discover.findMatchingFranchises('Dark Knight')[0]?.id, 'batman');
+  assert.deepEqual(discover.findMatchingFranchises('me'), []);
+  assert.deepEqual(discover.findMatchingFranchises('a'), []);
+  // Verify Spider-Man Homecoming/Far From Home/No Way Home and Deadpool & Wolverine exist in Marvel
+  const marvel = discover.FRANCHISES.find(f => f.id === 'marvel');
+  assert.ok(marvel.entries.includes('tt2250912'));
+  assert.ok(marvel.entries.includes('tt6320628'));
+  assert.ok(marvel.entries.includes('tt10872600'));
+  assert.ok(marvel.entries.includes('tt6263850'));
+});
+

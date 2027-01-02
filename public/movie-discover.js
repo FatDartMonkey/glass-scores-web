@@ -77,6 +77,7 @@
         'series:tt9140560', 'series:tt9208876', 'series:tt9140554', 'tt3480822', 'tt9376612',
         'tt9032400', 'series:tt10160804', 'series:tt10234724', 'tt9419884', 'tt10648342',
         'tt9114286', 'tt10954600', 'tt6791350', 'tt10676048',
+        'tt2250912', 'tt6320628', 'tt10872600', 'tt6263850',
         'tt14513804', 'series:tt18923754', 'tt20969586', 'tt10676052'
       ]
     },
@@ -340,7 +341,7 @@
       tint: '#2e2629',
       entries: [
         'tt1457767', 'tt3322940', 'tt3065204', 'tt5140878', 'tt5814060',
-        'tt8350360', 'tt7069210', 'tt10160976', 'tt22898462'
+        'tt4913966', 'tt8350360', 'tt7069210', 'tt10160976', 'tt22898462'
       ]
     },
     {
@@ -394,8 +395,8 @@
       tint: '#25314a',
       entries: [
         'tt0770828', 'tt2975590', 'tt0451279', 'tt1477834', 'tt0448115',
-        'tt12361974', 'tt6334354', 'series:tt13146488', 'tt6443346',
-        'tt0439572', 'tt5950044'
+        'tt7126948', 'tt12361974', 'tt6334354', 'series:tt13146488', 'tt6443346',
+        'tt0439572', 'tt10151854', 'tt9362930', 'tt9663764', 'tt5950044'
       ]
     },
     {
@@ -461,8 +462,9 @@
       type: 'movie',
       tint: '#3d2820',
       entries: [
-        'tt0077651', 'tt0082495', 'tt0085636', 'tt0095271', 'tt0120694',
-        'tt0373883', 'tt1502407', 'tt10665338', 'tt10665342'
+        'tt0077651', 'tt0082495', 'tt0085636', 'tt0095271', 'tt0097474', 'tt0113253',
+        'tt0120694', 'tt0220506', 'tt0373883', 'tt1311067',
+        'tt1502407', 'tt10665338', 'tt10665342'
       ]
     },
     {
@@ -596,6 +598,87 @@
       if (idSet && idSet.has(item.id)) return f;
     }
     return null;
+  }
+
+  const FRANCHISE_ALIASES = {
+    'star-wars': ['star wars', 'skywalker', 'mandalorian'],
+    'marvel': ['marvel', 'mcu', 'avengers', 'marvel cinematic universe'],
+    'spider-man': ['spider man', 'spiderman', 'spider verse', 'spiderverse'],
+    'batman': ['batman', 'dark knight', 'the dark knight', 'gotham'],
+    'harry-potter': ['harry potter', 'wizarding world', 'fantastic beasts', 'hogwarts'],
+    'lotr': ['lord of the rings', 'the lord of the rings', 'lotr', 'hobbit', 'the hobbit', 'middle earth'],
+    'john-wick': ['john wick', 'ballerina'],
+    'dune': ['dune'],
+    'mission-impossible': ['mission impossible', 'mi'],
+    'fast-furious': ['fast and furious', 'fast furious', 'the fast and the furious', 'hobbs and shaw', 'tokyo drift'],
+    'jurassic': ['jurassic', 'jurassic park', 'jurassic world'],
+    'james-bond': ['james bond', '007', 'bond'],
+    'matrix': ['matrix', 'the matrix'],
+    'x-men': ['x men', 'xmen', 'wolverine', 'deadpool'],
+    'pirates': ['pirates of the caribbean', 'pirates'],
+    'indiana-jones': ['indiana jones', 'indy'],
+    'alien': ['alien', 'aliens'],
+    'planet-apes': ['planet of the apes'],
+    'hunger-games': ['hunger games', 'the hunger games'],
+    'rocky': ['rocky', 'creed'],
+    'godfather': ['godfather', 'the godfather'],
+    'toy-story': ['toy story'],
+    'shrek': ['shrek', 'puss in boots'],
+    'mad-max': ['mad max', 'furiosa'],
+    'blade-runner': ['blade runner'],
+    'back-to-future': ['back to the future', 'bttf'],
+    'scream': ['scream'],
+    'conjuring': ['conjuring', 'the conjuring', 'annabelle', 'the nun'],
+    'bourne': ['bourne', 'jason bourne'],
+    'transformers': ['transformers'],
+    'studio-ghibli': ['studio ghibli', 'ghibli', 'miyazaki'],
+    'pixar': ['pixar', 'pixar classics'],
+    'dc-universe': ['dc', 'dcu', 'dceu', 'dc universe', 'justice league'],
+    'terminator': ['terminator', 'the terminator'],
+    'predator': ['predator'],
+    'avatar': ['avatar'],
+    'die-hard': ['die hard'],
+    'men-in-black': ['men in black', 'mib'],
+    'rambo': ['rambo', 'first blood'],
+    'monsterverse': ['monsterverse', 'godzilla', 'kong', 'godzilla and kong'],
+    'halloween': ['halloween', 'michael myers'],
+    'evil-dead': ['evil dead', 'army of darkness']
+  };
+
+  function normalizeFranchiseQuery(value) {
+    return String(value || '')
+      .toLowerCase()
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  function findMatchingFranchises(query) {
+    const q = normalizeFranchiseQuery(query);
+    if (!q || q.length < 2) return [];
+    const scored = [];
+    for (const f of FRANCHISES) {
+      const candidates = [
+        normalizeFranchiseQuery(f.name),
+        normalizeFranchiseQuery(f.id),
+        ...(FRANCHISE_ALIASES[f.id] || []).map(normalizeFranchiseQuery)
+      ].filter(Boolean);
+      let best = 0;
+      for (const c of candidates) {
+        if (c === q) {
+          best = Math.max(best, 100);
+        } else if (q.length >= 3 && c.startsWith(q)) {
+          best = Math.max(best, 80);
+        } else if (q.length >= 4 && c.includes(q)) {
+          best = Math.max(best, 60);
+        } else if (q.length >= 4 && c.length >= 4 && q.startsWith(c + ' ')) {
+          best = Math.max(best, 55);
+        }
+      }
+      if (best > 0) scored.push({ franchise: f, score: best });
+    }
+    scored.sort((a, b) => b.score - a.score || b.franchise.entries.length - a.franchise.entries.length);
+    return scored.map(x => x.franchise);
   }
 
   function filterItems(items, opts = {}) {
@@ -746,6 +829,7 @@
     franchiseProgress,
     filterFranchiseResults,
     findFranchiseForItem,
+    findMatchingFranchises,
     filterItems,
     sortItems,
     computeSimilar,

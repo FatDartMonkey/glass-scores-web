@@ -499,6 +499,54 @@
       flex-wrap: wrap;
     }
 
+    /* Clean full-frame loading screen */
+    .loading-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 42%, rgba(22, 26, 36, 0.94), rgba(9, 10, 14, 0.98) 72%);
+      color: var(--text);
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.24s var(--ease), visibility 0.24s var(--ease);
+      pointer-events: none;
+    }
+    .loading-screen.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+    }
+    .loading-screen-inner {
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      padding: 20px;
+    }
+    .loading-spinner {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.14);
+      border-top-color: #ffffff;
+      animation: gs-player-spin 0.8s linear infinite;
+    }
+    .loading-screen-label {
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: rgba(255, 255, 255, 0.82);
+    }
+    @keyframes gs-player-spin {
+      to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .loading-spinner { animation-duration: 2.2s; }
+    }
+    .brand-meta:has(#playerMetaSource:empty) > span[aria-hidden="true"] {
+      display: none;
+    }
+
     #castNotice {
       position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
       z-index: 50; max-width: 90vw; padding: 12px 18px; border-radius: 16px;
@@ -989,7 +1037,13 @@
 </head>
 <body>
   <main class="video-stage controls-visible">
-    <video id="playerVideo" autoplay playsinline x-webkit-airplay="allow" airplay="allow"></video>
+    <video id="playerVideo" autoplay playsinline preload="auto" x-webkit-airplay="allow" airplay="allow"></video>
+    <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite" aria-busy="true">
+      <div class="loading-screen-inner">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <span id="loadingScreenText" class="loading-screen-label">Loading…</span>
+      </div>
+    </div>
     <div class="scrim-bottom" aria-hidden="true"></div>
 
     <div class="video-controls-bar" id="videoControlsBar" aria-label="Video controls">
@@ -1058,8 +1112,8 @@
     </button>
 
     <button id="castNotice" type="button" aria-live="polite" hidden></button>
-    <div class="status" id="playerStatus" role="status" aria-live="polite">
-      <span id="playerStatusText">Preparing stream…</span>
+    <div class="status" id="playerStatus" role="status" aria-live="polite" hidden>
+      <span id="playerStatusText"></span>
       <button type="button" id="tvAudioHelp" class="status-action-btn" hidden>No sound? Try another source</button>
       <button type="button" id="statusSwitchSource" class="status-action-btn" hidden>Switch source</button>
     </div>
@@ -1087,18 +1141,18 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </button>
       <div class="brand">
-        <strong id="gameTitle">Connecting to stream…</strong>
+        <strong id="gameTitle">Loading…</strong>
         <div class="brand-meta">
           <span id="playerMetaLeague">Glass Streams</span>
           <span aria-hidden="true">·</span>
-          <span id="playerMetaSource">Selecting source</span>
+          <span id="playerMetaSource"></span>
         </div>
       </div>
     </div>
 
     <div class="controls pill-capsule">
       <select id="sourceSelect" class="sr-select" aria-label="Stream source" disabled>
-        <option>Loading sources…</option>
+        <option>Loading…</option>
       </select>
       
       <button id="sourcePickerBtn" title="Sources (S)" aria-label="Sources" class="nav-pill-btn" type="button" aria-haspopup="dialog" aria-controls="sourceSheet" disabled>
@@ -1149,9 +1203,9 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="https://cdn.dashjs.org/v5.2.1/modern/umd/dash.all.min.js"></script>
   <script src="/web-stream-player.js?v=glass-streams-20261231"></script>
-  <script src="/audio-language.js?v=ios-20270101-1"></script>
+  <script src="/audio-language.js?v=universal-mp4-20270101-1"></script>
   <script src="/subtitles.js?v=mega-20270101"></script>
   <script src="/cinema-controls.js?v=ios-20270101-1"></script>
-  <script src="/stream-player.js?v=ios-20270101-1"></script>
+  <script src="/stream-player.js?v=universal-mp4-20270101-1"></script>
 </body>
 </html>

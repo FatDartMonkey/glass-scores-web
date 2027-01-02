@@ -266,15 +266,58 @@ test('isAppleMobileDevice and preferMp4 prioritize MP4 over MKV/DTS while keepin
   const mp4Fr = mk('mp4-fr', '1080p WEB-DL MP4 AAC', '1080p', 2.1 * 1024 ** 3, { langRank: 0 });
   const mkvMime = mk('mkv-mime', '1080p WEB-DL AAC', '1080p', 2.6 * 1024 ** 3, { mimeType: 'video/x-matroska' });
 
-  // PC default still picks the highest quality Remux MKV
-  const pcOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, {}));
-  assert.equal(pcOrder[0].id, 'mkv-remux');
+  // Standard default on all devices picks MP4 AAC -> unknown AAC -> unknown DTS -> MKV -> foreign
+  const defaultOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, {}));
+  assert.equal(defaultOrder[0].id, 'mp4-aac');
+  assert.equal(defaultOrder[1].id, 'unknown-aac');
+  assert.equal(defaultOrder[2].id, 'unknown-dts');
+  assert.equal(defaultOrder[defaultOrder.length - 1].id, 'mp4-fr');
+  assert.ok(defaultOrder.indexOf(mkvMime) > defaultOrder.indexOf(unknownDts));
 
-  // iOS/Safari preferMp4 picks MP4 AAC -> unknown AAC -> unknown DTS -> MKV -> foreign
+  // Explicit opt-out (preferMp4: false) still allows raw highest-score MKV Remux first
+  const rawQualityOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, { preferMp4: false }));
+  assert.equal(rawQualityOrder[0].id, 'mkv-remux');
+
+  // iOS/Safari preferMp4 produces the same universal compatible order
   const iosOrder = [mkvRemux, unknownDts, unknownAac, mp4Aac, mp4Fr, mkvMime].sort((a, b) => lang.compareSources(a, b, { preferMp4: true }));
-  assert.equal(iosOrder[0].id, 'mp4-aac');
-  assert.equal(iosOrder[1].id, 'unknown-aac');
-  assert.equal(iosOrder[2].id, 'unknown-dts');
-  assert.equal(iosOrder[iosOrder.length - 1].id, 'mp4-fr');
-  assert.ok(iosOrder.indexOf(mkvMime) > iosOrder.indexOf(unknownDts));
+  assert.deepEqual(iosOrder.map(x => x.id), defaultOrder.map(x => x.id));
+});
+
+test('MP4/M4V/MOV load first with highest quality while CAM rips and low-quality SD stay strictly below HD+', () => {
+  assert.equal(lang.hasMp4Hint({ mimeType: 'video/x-m4v', info: '2.1 GB' }), true);
+  assert.equal(lang.hasMp4Hint({ info: '2.1 GB · MOV · AAC' }), true);
+  assert.equal(lang.hasMp4Hint({ info: '2.1 GB · M4V · AAC' }), true);
+
+  assert.equal(lang.isCamStream({ info: '1080p HDCAM MP4 AAC' }), true);
+  assert.equal(lang.isCamStream({ info: '1080p PreDVD M4V AAC' }), true);
+  assert.equal(lang.isCamStream({ info: '720p HDTS MOV AAC' }), true);
+  assert.equal(lang.isCamStream({ info: '1080p WEB-DL AAC.ts' }), false);
+  assert.equal(lang.isCamStream({ info: '1080p BluRay MP4 AAC' }), false);
+
+  assert.equal(lang.streamQualityTier({ info: '1080p BluRay MP4 AAC', quality: '1080p' }), 0);
+  assert.equal(lang.streamQualityTier({ info: '480p DVDRip MP4 AAC', quality: '480p' }), 1);
+  assert.equal(lang.streamQualityTier({ info: '360p MP4 AAC', quality: '360p' }), 1);
+  assert.equal(lang.streamQualityTier({ info: '1080p HDCAM MP4 AAC', quality: '1080p' }), 2);
+
+  const mk = (id, info, quality, sizeBytes) => ({
+    id, info, quality, sizeBytes, langRank: 2, cached: true,
+    qualityScore: lang.qualityScore(info, quality, sizeBytes)
+  });
+
+  const camMp4 = mk('cam-mp4', '1080p HDCAM MP4 AAC 2.0', '1080p', 2.0 * 1024 ** 3);
+  const sdMp4 = mk('sd-mp4', '480p WEB-DL MP4 AAC 2.0', '480p', 0.9 * 1024 ** 3);
+  const hd720Mp4 = mk('720-mp4', '720p WEB-DL MP4 AAC 2.0', '720p', 1.5 * 1024 ** 3);
+  const hd1080Mov = mk('1080-mov', '1080p BluRay MOV AAC 5.1', '1080p', 4.1 * 1024 ** 3);
+  const uhd4kM4v = mk('4k-m4v', '2160p WEB-DL DV HDR10+ M4V DDP5.1', '4K', 5.2 * 1024 ** 3);
+  const hd1080Mkv = mk('1080-mkv', '1080p BluRay Remux MKV TrueHD', '1080p', 5.5 * 1024 ** 3);
+
+  const ordered = [camMp4, sdMp4, hd720Mp4, hd1080Mov, uhd4kM4v, hd1080Mkv].sort((a, b) => lang.compareSources(a, b, {}));
+  assert.deepEqual(ordered.map(x => x.id), [
+    '4k-m4v',
+    '1080-mov',
+    '720-mp4',
+    '1080-mkv',
+    'sd-mp4',
+    'cam-mp4'
+  ]);
 });

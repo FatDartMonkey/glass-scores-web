@@ -101,7 +101,7 @@
   const HLG_TAG = /\bhlg\b/i;
   const BIT10_TAG = /\b(?:10[ .-]?bit|hi10p|main10)\b/i;
   const IMAX_TAG = /\bimax(?:[ .-]?enhanced)?\b/i;
-  const JUNK_CAM_TAG = /\b(?:hdcam|camrip|hd[ .-]?ts|telesync|telecine|dvdscr|screener|workprint)\b/i;
+  const JUNK_CAM_TAG = /\b(?:hd[ .-]?cam|hq[ .-]?cam|new[ .-]?cam|cam[ .-]?rip|hd[ .-]?ts|hd[ .-]?tc|ts[ .-]?rip|telesync|telecine|dvd[ .-]?scr|web[ .-]?scr|screener|workprint|pre[ .-]?dvd|pdvd|hc[ .-]?hdrip|kor[ .-]?sub|mic[ .-]?dub|line[ .-]?audio|r[56])\b/i;
   const JUNK_SHORT_TAG = /\b(?:CAM|TC|SCR)\b/;
   const TS_TAG = /\bTS\b/;
   const REMUX_TAG = /\b(?:bd|uhd[ .-]?)?remux\b/i;
@@ -265,8 +265,36 @@
   // ('best' | 'hdr' | 'mp4' | 'fast') -> overall qualityScore desc -> pure English tiebreak.
   function hasMp4Hint(s) {
     const mime = String(s?.mimeType || '').toLowerCase();
-    if (mime === 'video/mp4' || mime === 'video/quicktime') return true;
+    if (mime === 'video/mp4' || mime === 'video/quicktime' || mime === 'video/x-m4v') return true;
     return /\b(?:mp4|m4v|mov)\b|\.(?:mp4|m4v|mov)(?:$|[?#])/i.test(String(s?.info || '') + ' ' + String(s?.name || '') + ' ' + String(s?.url || ''));
+  }
+
+  function isCamStream(s) {
+    if (!s) return false;
+    if (typeof s.isCam === 'boolean') return s.isCam;
+    const raw = typeof s === 'string'
+      ? s
+      : [s.info, s.name, s.title, s.description, s.url].filter(Boolean).join(' ');
+    const isTsExt = /\.ts(?:\s|$|[?#])/i.test(String(raw || '').trim());
+    const cleaned = (isTsExt ? String(raw).replace(/\.ts\b/gi, '') : String(raw || '')).replace(/[._]+/g, ' ');
+    return JUNK_CAM_TAG.test(cleaned) || JUNK_SHORT_TAG.test(cleaned) || (!isTsExt && TS_TAG.test(cleaned));
+  }
+
+  // Quality floor tier (lower is better):
+  //   0 = Clean HD+ (720p, 1080p, 1440p, 4K, or untagged non-CAM/non-DVDRip)
+  //   1 = Low quality / SD (<720p such as 240p/360p/480p/540p/576p, or DVDRip without HD)
+  //   2 = CAM / Telesync / Telecine / Screener / PreDVD rip
+  function streamQualityTier(s) {
+    if (!s) return 0;
+    if (typeof s.qualityTier === 'number' && Number.isFinite(s.qualityTier)) return s.qualityTier;
+    if (isCamStream(s)) return 2;
+    const raw = typeof s === 'string'
+      ? s
+      : [s.info, s.name, s.title, s.description, s.url].filter(Boolean).join(' ');
+    const res = inferResolution(raw, typeof s === 'object' ? s.quality || s.resolution : '');
+    if (res > 0 && res < 720) return 1;
+    if (res < 720 && DVDRIP_TAG.test(String(raw || '').replace(/[._]+/g, ' '))) return 1;
+    return 0;
   }
 
   function isUnplayableContainerHint(s) {
@@ -303,8 +331,15 @@
     const cachedDiff = Number(Boolean(b.cached)) - Number(Boolean(a.cached));
     if (cachedDiff !== 0) return cachedDiff;
 
+    // Never put CAM rips or low-quality SD streams ahead of clean HD+ streams,
+    // even if the CAM/SD file is an MP4/M4V/MOV.
+    const tierDiff = streamQualityTier(a) - streamQualityTier(b);
+    if (tierDiff !== 0) return tierDiff;
+
     const mode = prefs && prefs.streamMode ? String(prefs.streamMode) : 'best';
-    const preferMp4 = Boolean(prefs && prefs.preferMp4) || mode === 'mp4';
+    const preferMp4 = mode === 'mp4' ||
+      Boolean(prefs && prefs.preferMp4 === true) ||
+      (mode === 'best' && !(prefs && prefs.preferMp4 === false));
     if (preferMp4) {
       const compatDiff = appleCompatTier(b) - appleCompatTier(a);
       if (compatDiff !== 0) return compatDiff;
@@ -443,6 +478,8 @@
     qualityTags,
     resRank,
     hasMp4Hint,
+    isCamStream,
+    streamQualityTier,
     isUnplayableContainerHint,
     appleCompatTier,
     compareSources,

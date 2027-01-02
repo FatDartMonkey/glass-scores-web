@@ -3638,10 +3638,82 @@ async function loadTeamScheduleSeason(league, teamId, season, competitionId) {
   }
 }
 
+async function loadSoccerTeamFixtures(teamId, competitionId) {
+  const config = getLeagueConfig('SOCCER', competitionId);
+  if (!config || !/^[a-zA-Z0-9_-]{1,24}$/.test(String(teamId || ''))) return [];
+  const key = `SOCCER:${competitionId || ''}:${teamId}:fixtures`;
+  const cached = getCacheEntry(teamScheduleCache, key);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+  const allUrl = `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${encodeURIComponent(teamId)}/schedule?fixture=true&_t=${Date.now()}`;
+  const fallbackUrl = `${config.teams}/${encodeURIComponent(teamId)}/schedule?fixture=true&_t=${Date.now()}`;
+  const promise = (async () => {
+    let events = [];
+    let allSucceeded = false;
+    let fallbackSucceeded = false;
+    let lastError = null;
+    try {
+      const json = await fetchJson(allUrl);
+      events = extractScheduleEventArray(json);
+      allSucceeded = true;
+    } catch (error) {
+      lastError = error;
+    }
+    if (!events.length) {
+      try {
+        const json = await fetchJson(fallbackUrl);
+        events = extractScheduleEventArray(json);
+        fallbackSucceeded = true;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!allSucceeded && !fallbackSucceeded) {
+      throw lastError || new Error('Soccer fixtures unavailable.');
+    }
+    if (!events.length) return [];
+
+    const eventMeta = new Map();
+    for (const ev of events) {
+      if (ev && ev.id) eventMeta.set(String(ev.id), ev.league || null);
+    }
+    const games = normalizeScoreboard({ events }, 'SOCCER');
+    const defaultComp = SOCCER_COMPETITIONS[config.leagueSlug];
+    for (const game of games) {
+      const leagueInfo = eventMeta.get(String(game.id));
+      const slug = leagueInfo && leagueInfo.slug ? String(leagueInfo.slug) : '';
+      game.competitionId = Object.prototype.hasOwnProperty.call(SOCCER_COMPETITIONS, slug)
+        ? slug
+        : config.leagueSlug;
+      game.competitionName =
+        (leagueInfo && (leagueInfo.shortName || leagueInfo.abbreviation || leagueInfo.name)) ||
+        (defaultComp ? defaultComp.name : 'Soccer');
+    }
+    return games;
+  })();
+
+  const cacheEntry = { promise, expiresAt: Date.now() + TEAM_SCHEDULE_TTL_MS, pending: true };
+  setCacheEntry(teamScheduleCache, key, cacheEntry, 500);
+  try {
+    return await promise;
+  } catch (error) {
+    if (teamScheduleCache.get(key) === cacheEntry) teamScheduleCache.delete(key);
+    throw error;
+  } finally {
+    cacheEntry.pending = false;
+    pruneCache(teamScheduleCache, 500);
+  }
+}
+
 async function getTeamScheduleGames(team, query = '') {
   if (!team || !ENDPOINTS[team.league]) return [];
+  const hasExplicitYear = /\b(20\d{2})\b/.test(String(query || ''));
   const seasons = scheduleSeasonsForSearch(team.league, query);
-  const results = await Promise.allSettled(seasons.map((season) => loadTeamScheduleSeason(team.league, team.id, season, team.competitionId)));
+  const requests = seasons.map((season) => loadTeamScheduleSeason(team.league, team.id, season, team.competitionId));
+  if (team.league === 'SOCCER' && !hasExplicitYear) {
+    requests.push(loadSoccerTeamFixtures(team.id, team.competitionId));
+  }
+  const results = await Promise.allSettled(requests);
   const seen = new Set();
   const games = [];
   for (const result of results) {

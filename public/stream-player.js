@@ -178,6 +178,23 @@
   }
   document.addEventListener('fullscreenchange', updateVisiblePlayerHeight);
 
+  const loadingScreenEl = document.getElementById('loadingScreen');
+  const loadingScreenTextEl = document.getElementById('loadingScreenText');
+  function showLoadingScreen(message = 'Loading…') {
+    if (loadingScreenTextEl) loadingScreenTextEl.textContent = String(message || 'Loading…');
+    if (loadingScreenEl) {
+      loadingScreenEl.classList.remove('is-hidden');
+      loadingScreenEl.setAttribute('aria-busy', 'true');
+    }
+    hideStatus();
+  }
+  function hideLoadingScreen() {
+    if (loadingScreenEl) {
+      loadingScreenEl.classList.add('is-hidden');
+      loadingScreenEl.setAttribute('aria-busy', 'false');
+    }
+  }
+
   const statusTextEl = document.getElementById('playerStatusText');
   const statusSwitchSourceBtn = document.getElementById('statusSwitchSource');
   function hasAlternateSources() {
@@ -187,6 +204,7 @@
     return movieSources.length > 1 || streams.length > 1;
   }
   function showStatus(message, offerSourceSwitch = null) {
+    hideLoadingScreen();
     const text = String(message || '');
     if (statusTextEl) statusTextEl.textContent = text;
     else status.textContent = text;
@@ -215,9 +233,10 @@
     window.clearTimeout(bufferStatusTimer);
     bufferStatusTimer = null;
 
-    // HLS fatal-error recovery notices can outlive the actual interruption:
-    // a live feed may resume from its buffer without firing another "playing"
-    // event. Clear those notices as soon as the media clock/buffer recovers.
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      hideLoadingScreen();
+    }
+
     const message = String((statusTextEl || status).textContent || '');
     if (/^(Buffering live stream|The stream connection paused|The stream stalled\. Reconnecting video segments|A stream segment is delayed|Playlist loaded\. Waiting for video segments|Waiting for the first video segments)/i.test(message)) {
       hideStatus();
@@ -237,9 +256,9 @@
     bufferStatusTimer = window.setTimeout(() => {
       bufferStatusTimer = null;
       if (!video.paused && !video.ended && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
-        showStatus(message);
+        showLoadingScreen(message || 'Loading…');
       }
-    }, 1400);
+    }, 1200);
   }
 
   function clearPlaybackHealthTimers() {
@@ -319,8 +338,7 @@
       console.warn('[stream-player] All unique sources were tried.', { attempted: Array.from(attemptedSourceIndexes), reason });
       return false;
     }
-    const nextSource = streams[nextIndex];
-    showStatus((reason || 'The stream did not start') + '. Switching to ' + (nextSource.name || ('Stream ' + (nextIndex + 1))) + '…');
+    showLoadingScreen('Loading…');
     sourceSelect.value = String(nextIndex);
     console.warn('[stream-player] Advancing to next source.', { from: activeSourceIndex, to: nextIndex, reason });
     sourceAdvanceTimer = window.setTimeout(() => {
@@ -360,9 +378,7 @@
     const attempt = ++playbackRetryAttempts;
     const generation = playbackGeneration;
     const delay = attempt === 1 ? 1200 : 3500;
-    showStatus(reason === 'media'
-      ? 'Recovering the video decoder…'
-      : `The stream stalled. Reconnecting video segments (${attempt}/${MAX_PLAYBACK_RECOVERIES})…`);
+    showLoadingScreen('Loading…');
 
     playbackRetryTimer = window.setTimeout(() => {
       playbackRetryTimer = null;
@@ -424,6 +440,7 @@
     playbackStartupTimer = null;
     playbackStallTimer = null;
     playbackRetryTimer = null;
+    hideLoadingScreen();
     hideStatus();
 
     // Only reset the retry budget after playback has remained healthy for a
@@ -830,35 +847,25 @@
     native.forEach(t => { t.enabled = t === best; });
   }
   video.addEventListener('loadedmetadata', selectNativeEnglishAudioTrack);
-  // Ensure local movie/show playback starts in English when the file offers
-  // a playable English track or a compatible English source exists.
-  // For multi-audio selectable files, also force rewrite if Track 0 is not
-  // main English (Chrome/Edge often play Track 0 even when FlagDefault is set
-  // on another track). Fails open immediately if inspection is unavailable.
+  // Check audio language in the background after playback has already started,
+  // so iOS-compatible MP4 sources begin playing immediately without stalling on
+  // /api/movies/info. Switches only if an unsupported MKV or foreign default
+  // track is actually detected.
   async function ensureEnglishAudio(movie, initialIndex, allowAlternateSource = true) {
     const id = ++localCheck;
     const stillActive = () => id === localCheck && movie === currentPlayerPayload &&
       !castContext?.getCurrentSession() && !preparingTVSource && !manualSelection &&
       !audioSheet?.open && !sourceSheetEl?.open;
     const currentIdx = movie.activeMovieSourceIndex;
-    const initialSource = streams[initialIndex];
-    if (isUnplayableContainer(initialSource)) {
-      if (advanceMovieSource('This video format is not supported on this device')) return;
-      playSource(initialIndex);
-      return;
-    }
-    showStatus('Checking audio language…', false);
     let info;
     try {
-      info = await sourceInfo(movie, currentIdx, 4500);
+      info = await sourceInfo(movie, currentIdx, 3000);
     } catch {
-      if (stillActive()) playSource(initialIndex);
       return;
     }
     if (!stillActive()) return;
     if (!canPlayMkv && info.container === 'mkv') {
-      if (advanceMovieSource('MKV is not supported on this device')) return;
-      playSource(initialIndex);
+      advanceMovieSource('MKV is not supported on this device');
       return;
     }
     const active = defaultAudio(info);
@@ -870,7 +877,6 @@
     const activeIsMainEnglish = isEnglishTrack(activeTrack) && !isSecondaryEnglishTrack(activeTrack);
     const singleOk = info.tracks.length === 1 && !isForeignTrack(activeTrack);
     if (singleOk || (isEnglishTrack(activeTrack) && (!multiSelectable || (firstIsMainEnglish && activeIsMainEnglish) || engTrack < 0 || (isSecondaryEnglishTrack(info.tracks[engTrack]) && activeIsMainEnglish)))) {
-      playSource(initialIndex);
       return;
     }
     if (info.selectable) {
@@ -888,29 +894,27 @@
         .map((item, index) => ({
           index,
           rank: streamQualityRank(item),
-          compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(item) : 1,
+          tier: audioLang?.streamQualityTier ? audioLang.streamQualityTier(item) : 0,
+          compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(item) : 1,
           langRank: typeof item.langRank === 'number' ? item.langRank : 2
         }))
-        .filter(row => row.index !== currentIdx && row.langRank > 0 && row.compat > 0 && (!isMobilePlayback() || !is4KSource(movie.movieSources[row.index])))
-        .sort((a, b) => b.compat - a.compat || b.rank - a.rank || b.langRank - a.langRank)
+        .filter(row => row.index !== currentIdx && row.langRank > 0 && (canPlayMkv || row.compat > 0) && (!isMobilePlayback() || !is4KSource(movie.movieSources[row.index])))
+        .sort((a, b) => a.tier - b.tier || b.compat - a.compat || b.rank - a.rank || b.langRank - a.langRank)
         .slice(0, 4);
       const started = Date.now();
       for (const alt of alternates) {
-        if (!stillActive() || Date.now() - started > 15000) break;
-        showStatus('Finding English audio · Source ' + (alt.index + 1), false);
+        if (!stillActive() || Date.now() - started > 9000) break;
         let altInfo;
         try {
-          altInfo = await sourceInfo(movie, alt.index, 6000);
+          altInfo = await sourceInfo(movie, alt.index, 4000);
         } catch (err) {
           if (/HTTP 429/.test(String(err?.message || ''))) break;
           continue;
         }
         if (!stillActive()) return;
         if (isMobilePlayback() && actualHeight(altInfo) >= 2160) continue;
-        if (!canPlayMkv) {
-          if (altInfo.container !== 'mp4' || !/^(?:avc[13]|hvc1|hev1)$/i.test(altInfo.video)) continue;
-        } else if (!/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(altInfo.video)) {
-          continue;
+        if (altInfo.container !== 'mp4' || !/^(?:avc[13]|hvc1|hev1)$/i.test(altInfo.video)) {
+          if (!canPlayMkv || !/^(avc[13]|V_MPEG4\/ISO\/AVC|V_VP[89]|av01|V_AV1)$/.test(altInfo.video)) continue;
         }
         const altEngTrack = localEnglishCandidate(altInfo);
         if (altEngTrack >= 0) {
@@ -922,7 +926,6 @@
         }
       }
     }
-    if (stillActive()) playSource(initialIndex);
   }
   function localValid(movie, id) {
     return id === localCheck && movie === currentPlayerPayload && !!video.getAttribute('src') &&
@@ -1305,7 +1308,8 @@
       .map((src, pos) => ({
         src,
         idx: src && src.index != null ? Number(src.index) : pos,
-        compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1,
+        tier: audioLang?.streamQualityTier ? audioLang.streamQualityTier(src) : 0,
+        compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1,
         langEligible: (typeof src?.langRank === 'number' ? src.langRank : 2) > 0 ? 1 : 0,
         rank: streamQualityRank(src)
       }))
@@ -1318,6 +1322,7 @@
       });
     candidates.sort((a, b) =>
       b.langEligible - a.langEligible ||
+      a.tier - b.tier ||
       b.compat - a.compat ||
       b.rank - a.rank
     );
@@ -1334,7 +1339,7 @@
     if (nextIdx < 0) return false;
     attemptedMovieSourceIndexes.add(nextIdx);
     automaticMovieRetry = true;
-    showStatus((reason ? reason + '. ' : '') + 'Trying compatible source ' + (nextIdx + 1) + '…', false);
+    showLoadingScreen('Loading…');
     requestMovieSource(nextIdx, moviePosition(movie));
     return true;
   }
@@ -1665,7 +1670,7 @@
     video.onloadedmetadata = null;
     video.onerror = null;
 
-    showStatus(`Connecting to ${source.name || 'selected stream'}… Buffering before fallback…`);
+    showLoadingScreen('Loading…');
 
     const headers = source.headers && typeof source.headers === 'object'
       ? source.headers
@@ -1682,12 +1687,12 @@
     ) {
       const DashLib = window.dashjs;
       if (!DashLib || typeof DashLib.MediaPlayer !== 'function') {
-        showStatus('DASH playback is unavailable in this player. Trying the next source…');
+        showLoadingScreen('Loading…');
         advanceToNextSource('DASH playback library is unavailable');
         return;
       }
       if (hasHeaders) {
-        showStatus('This DASH source requires headers the player cannot attach. Trying the next source…');
+        showLoadingScreen('Loading…');
         advanceToNextSource('DASH source requires unsupported request headers');
         return;
       }
@@ -1699,20 +1704,19 @@
           instance.on(events.ERROR, () => {
             if (dash !== instance) return;
             console.warn('[stream-player] DASH reported a playback error; allowing its buffer window to recover.');
-            showStatus('DASH reported a playback issue. Holding this source while it buffers…');
+            showLoadingScreen('Loading…');
           });
         }
         if (events.STREAM_INITIALIZED) {
           instance.on(events.STREAM_INITIALIZED, () => {
             if (dash !== instance) return;
-            showStatus('DASH stream connected. Starting playback…');
             video.play().catch(() => {});
           });
         }
         instance.initialize(video, source.url, true);
       } catch (error) {
         dash = null;
-        showStatus('Could not start this DASH stream. Trying the next source…');
+        showLoadingScreen('Loading…');
         advanceToNextSource('DASH initialization failed');
       }
       return;
@@ -1734,19 +1738,18 @@
       source.castSourceId &&
       video.canPlayType('application/vnd.apple.mpegurl')
     ) {
-      showStatus('Preparing secure native HLS playback for AirPlay…');
+      showLoadingScreen('Loading…');
       prepareAirPlaySession(source).then((relayUrl) => {
         if (streams[index] !== source) return;
         video.onerror = () => {
           if (streams[index] !== source) return;
-          showStatus('Safari could not load the secure HLS stream. Try another stream source.');
+          showStatus('Could not load this stream. Try another source.');
         };
         video.onloadedmetadata = () => {
           if (streams[index] !== source) return;
           video.onloadedmetadata = null;
-          showStatus('Native HLS connected. Starting playback…');
           video.play().catch(() => {
-            showStatus('Native HLS is ready. Press Play, then tap AirPlay to send video to your television.');
+            showStatus('Ready. Tap Play to start playback.');
           });
         };
         video.src = relayUrl;
@@ -1826,7 +1829,7 @@
             // playback session or treating one dropped segment as a dead stream.
             if (/FRAG_LOAD_(ERROR|TIMEOUT)|LEVEL_LOAD_(ERROR|TIMEOUT)|MANIFEST_LOAD_(ERROR|TIMEOUT)/.test(String(data.details || '')) &&
                 !video.paused && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
-              showStatus('A stream segment is delayed. HLS is retrying…');
+              showLoadingScreen('Loading…');
             }
             return;
           }
@@ -1870,7 +1873,7 @@
               if (instance.currentLevel > maxNon4K) instance.currentLevel = maxNon4K;
             }
           }
-          showStatus('Playlist loaded. Waiting for video segments…');
+          showLoadingScreen('Loading…');
           // Arm before calling play(): the play() promise may remain pending
           // indefinitely while the browser is stuck waiting for the first frame.
           armPlaybackStartupWatchdog(instance);
@@ -1879,11 +1882,11 @@
             if (error && error.name === 'NotAllowedError') {
               window.clearTimeout(playbackStartupTimer);
               playbackStartupTimer = null;
-              showStatus('Stream is ready. Press Play to begin playback.');
+              showStatus('Ready. Tap Play to start playback.');
               console.info('[stream-player] Browser requires a manual Play action:', String(error.message || error));
               return;
             }
-            showStatus('The playlist loaded, but playback has not started yet. Checking the stream connection…');
+            showLoadingScreen('Loading…');
           });
         });
 
@@ -1896,16 +1899,18 @@
         video.dataset.errorMessage = 'The browser could not play this HLS source.';
 
         video.onloadedmetadata = () => {
-          showStatus('HLS stream connected. Press Play if needed.');
-          video.play().catch(() => {});
+          video.play().catch(() => {
+            showStatus('Ready. Tap Play to start playback.');
+          });
         };
 
+        video.preload = 'auto';
         video.src = source.url;
         video.load();
         return;
       }
 
-      showStatus('This HLS source is not supported by the current player. Trying the next source…');
+      showLoadingScreen('Loading…');
       advanceToNextSource(hasHeaders
         ? 'The native HLS player cannot attach this source request headers'
         : 'HLS playback is not supported by this browser');
@@ -1915,7 +1920,7 @@
     // Direct MP4, WebM, OGG and unknown HTTP/HTTPS media URLs.
     // Chromium will inspect the actual response content type.
     if (hasHeaders) {
-      showStatus('This source requires request headers the native player cannot attach. Trying the next source…');
+      showLoadingScreen('Loading…');
       advanceToNextSource('The browser cannot attach this source request headers');
       return;
     }
@@ -1947,17 +1952,16 @@
       if (!didSeekStart && currentPlayerPayload?.isMovie && Number(currentPlayerPayload.startTime) > 0) {
         video.addEventListener('canplay', applyResumeSeek, { once: true });
       }
-      showStatus(currentPlayerPayload && currentPlayerPayload.isSeries ? 'Starting episode…' : (currentPlayerPayload && currentPlayerPayload.isMovie ? 'Starting movie…' : 'Direct media source loaded. Starting playback…'));
-
       video.play().catch((err) => {
         if (err && err.name === 'NotAllowedError') {
           showStatus('Ready. Tap Play to start playback.');
         } else {
-          showStatus('The source loaded. Tap Play to start playback.');
+          showStatus('Ready. Tap Play to start playback.');
         }
       });
     };
 
+    video.preload = 'auto';
     video.src = source.url;
     video.load();
   }
@@ -1994,7 +1998,7 @@
     nextEpTriggered = true;
     clearNextEpisodeTimer();
     if (nextEpCard) nextEpCard.hidden = true;
-    showStatus('Loading ' + (currentPlayerPayload.nextEpisode.label || 'next episode') + '…', false);
+    showLoadingScreen('Loading…');
     try {
       window.parent.postMessage({ type: 'glass-scores-series-next-episode' }, location.origin);
     } catch (_) {}
@@ -2139,7 +2143,7 @@
       const current = movieSources.length ? movieSources[activeMovieIdx] : streams[activeIdx];
       const label = current
         ? `${current.resolution || 'HD'} · ${current.name || `Stream ${activeIdx + 1}`}`
-        : 'Selecting source';
+        : '';
       if (playerMetaSource) playerMetaSource.textContent = label;
       if (sourcePickerLabel) {
         sourcePickerLabel.textContent = current && current.resolution
@@ -2155,11 +2159,12 @@
               src,
               idx: src.index != null ? src.index : idx,
               score: tvScore(src),
-              compat: !canPlayMkv && audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1
+              tier: audioLang?.streamQualityTier ? audioLang.streamQualityTier(src) : 0,
+              compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1
             }))
             .filter(({ src }) => !block4KHere || !is4KSource(src));
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
-          else if (!canPlayMkv) ranked.sort((a, b) => b.compat - a.compat);
+          else ranked.sort((a, b) => a.tier - b.tier || b.compat - a.compat || a.idx - b.idx);
           ranked.forEach(({ src, idx }) => {
             const recommended = src.inspected && bestAudio(src.inspected) >= 0;
             const measured = src.inspected?.tracks.map(t => t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ');
@@ -2181,7 +2186,7 @@
               if (sourceSheet?.open) sourceSheet.close();
               if (idx === activeMovieIdx) return;
               attemptedMovieSourceIndexes.clear();
-              showStatus('Switching movie source…', false);
+              showLoadingScreen('Loading…');
               const time = remoteMovie() ? remotePlayer.currentTime :
                 (video.getAttribute('src') ? video.currentTime : currentPlayerPayload.startTime);
               if (castLoadInProgress || automaticMovieRetry || preparingTVSource) {
@@ -2241,9 +2246,17 @@
         void scanForTV(payload,true);
       else if (switchingSource) void castSelectedSource(allowAlternate);
       else handOffMovie();
-    } else if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
-      void ensureEnglishAudio(payload, initial, !switchingSource);
-    } else playSource(initial);
+    } else if (isMovie && isUnplayableContainer(streams[initial])) {
+      showLoadingScreen('Loading…');
+      if (!advanceMovieSource('This video format is not supported on this device')) {
+        playSource(initial);
+      }
+    } else {
+      playSource(initial);
+      if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
+        void ensureEnglishAudio(payload, initial, !switchingSource);
+      }
+    }
   }
 
 
@@ -2517,6 +2530,9 @@
 
   video.addEventListener('playing', markPlaybackStarted);
   video.addEventListener('canplay', clearBufferStatus);
+  video.addEventListener('loadeddata', () => {
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused) hideLoadingScreen();
+  });
   let lastMovieProgressPost = 0;
   function postMovieProgress(force) {
     if (!currentPlayerPayload || !currentPlayerPayload.isMovie) return;
@@ -2566,9 +2582,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) postMovieProgress(true); });
   video.addEventListener('waiting', () => {
     if (video.paused || video.ended) return;
-    scheduleBufferStatus(playbackStarted
-      ? 'Buffering live stream… Holding this source while it recovers.'
-      : 'Waiting for the first video segments… Buffering before trying another source.');
+    scheduleBufferStatus('Loading…');
     const generation = playbackGeneration;
     if (playbackStarted) armSourceStallWatchdog(activeSourceIndex, generation, SOURCE_STALL_TIMEOUT_MS);
     if (hls && !playbackRetryTimer) {
@@ -2577,9 +2591,7 @@
   });
   video.addEventListener('stalled', () => {
     if (video.paused || video.ended) return;
-    // "stalled" reports a delayed network read, not necessarily a frozen picture.
-    // Wait for the readyState check before displaying a warning.
-    scheduleBufferStatus('The stream connection paused. Holding the screen while the feed recovers…');
+    scheduleBufferStatus('Loading…');
     const generation = playbackGeneration;
     if (playbackStarted) armSourceStallWatchdog(activeSourceIndex, generation, SOURCE_STALL_TIMEOUT_MS);
     if (hls) armPlaybackStallWatchdog(hls, 10000);

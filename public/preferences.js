@@ -86,7 +86,7 @@
         <div class="gs-section">
           <div class="gs-section-title">Streams &amp; Subtitles</div>
           <label>Stream priority<select id="gsStreamMode">
-            <option value="best">Best quality</option>
+            <option value="best">Best compatible (MP4 first)</option>
             <option value="hdr">Prefer HDR / Dolby Vision</option>
             <option value="mp4">Prefer MP4 (TV casting)</option>
             <option value="fast">Smaller &amp; faster (&lt;3 GB)</option>
