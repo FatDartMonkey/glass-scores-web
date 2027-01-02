@@ -13,6 +13,10 @@ window.attachCinemaControls = function (api) {
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(prefKey))); } catch {}
   let rate = 1, timer = 0, deadline = 0, toastTimer = 0, mode = 'Standard', boost = 1;
   let graph, lastTitle, page = 'Settings', customTrack, captionURL;
+  let subOffset = 0, rawSubtitleText = '', activeSubLabel = '', activeSubId = '';
+  let onlineSubs = [], onlineSubsKey = '', onlineSubsLoading = false, onlineSubsError = '', showAllSubLangs = false;
+  let autoSubAttemptedKey = '';
+  const subApi = window.GlassSubtitles;
   const paths = {
     Quality:'M3 5h18v13H3zM7 14v-4m5 4V8m5 6v-3',
     Speed:'M3 18a10 10 0 1 1 18 0M12 14l5-5M5 18h14',
@@ -163,22 +167,76 @@ window.attachCinemaControls = function (api) {
     for (const t of captions()) t.mode = t === track ? 'showing' : 'disabled';
     el('cinemaCC').setAttribute('aria-pressed',String(!!track));
   }
-  el('captionFile').addEventListener('change',async event=>{
+  function applySubtitleText(raw, label, offsetSec = 0, id = '') {
+    let vtt;
+    if (subApi) vtt = subApi.toWebVTT(raw, offsetSec);
+    else {
+      const cleaned = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      vtt = /^WEBVTT\b/.test(cleaned) ? cleaned : 'WEBVTT\n\n' + cleaned.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+      if (!vtt.includes('-->')) throw Error('Invalid subtitle format');
+    }
+    rawSubtitleText = raw;
+    activeSubLabel = label;
+    activeSubId = id;
+    subOffset = Math.round((Number(offsetSec) || 0) * 10) / 10;
+    if (customTrack) customTrack.remove();
+    if (captionURL) URL.revokeObjectURL(captionURL);
+    captionURL = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+    const tr = customTrack = document.createElement('track');
+    tr.kind = 'subtitles';
+    tr.label = label;
+    tr.src = captionURL;
+    tr.onload = () => { if (panel.open && page === 'Subtitles') render('Subtitles'); };
+    tr.onerror = () => { tr.remove(); note('This subtitle file could not be read.'); };
+    v.append(tr);
+    selectCaption(tr.track);
+  }
+  async function loadOnlineSubtitle(sub, silent = false) {
+    if (!sub?.url) return false;
+    try {
+      if (!silent) toast('Loading subtitles…');
+      const res = await fetch(sub.url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw Error('HTTP ' + res.status);
+      const raw = await res.text();
+      applySubtitleText(raw, sub.label || 'English', 0, sub.id);
+      if (!silent) toast('Subtitles: ' + (sub.label || 'Loaded'));
+      return true;
+    } catch {
+      if (!silent) note('Could not download this subtitle track.');
+      return false;
+    }
+  }
+  async function fetchOnlineSubtitles(force = false) {
+    const state = api.state();
+    if (!subApi || !state.movie || !state.imdbId) return [];
+    const url = subApi.subtitlesURL(state.imdbId, state.mediaType || 'movie', state.season, state.episode);
+    if (!url) return [];
+    if (!force && onlineSubsKey === url && (onlineSubs.length || onlineSubsLoading)) return onlineSubs;
+    onlineSubsKey = url;
+    onlineSubsLoading = true;
+    onlineSubsError = '';
+    if (panel.open && page === 'Subtitles') render('Subtitles');
+    try {
+      const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw Error('HTTP ' + res.status);
+      const data = await res.json();
+      onlineSubs = subApi.rankSubtitles(data?.subtitles || [], state.sourceHint || '', false);
+      return onlineSubs;
+    } catch {
+      onlineSubsError = 'Could not load online subtitles right now.';
+      return [];
+    } finally {
+      onlineSubsLoading = false;
+      if (panel.open && page === 'Subtitles') render('Subtitles');
+    }
+  }
+  el('captionFile').addEventListener('change', async event => {
     const file = event.target.files?.[0]; event.target.value = '';
     if (!file) return;
     if (file.size > 4000000) return note('Choose a subtitle file under 4 MB.');
     try {
-      let raw = (await file.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
-      if (!/^WEBVTT\b/.test(raw)) raw = 'WEBVTT\n\n' + raw.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g,'$1.$2');
-      if (!raw.includes('-->')) throw Error();
-      if (customTrack) customTrack.remove();
-      if (captionURL) URL.revokeObjectURL(captionURL);
-      captionURL = URL.createObjectURL(new Blob([raw],{type:'text/vtt'}));
-      const tr = customTrack = document.createElement('track');
-      tr.kind = 'subtitles'; tr.label = file.name; tr.src = captionURL;
-      tr.onload = ()=> { if (panel.open && page === 'Subtitles') render('Subtitles'); };
-      tr.onerror = ()=> { tr.remove(); note('This subtitle file could not be read.'); };
-      v.append(tr); selectCaption(tr.track);
+      const raw = await file.text();
+      applySubtitleText(raw, file.name, 0, 'local:' + file.name);
     } catch { note('Choose an SRT or WebVTT file with timed captions.'); }
   });
   function render(name) {
@@ -247,13 +305,50 @@ window.attachCinemaControls = function (api) {
       option('Skip length · '+prefs.skip+' s',()=>render('Skip length'));
       note('Space   Play or pause\n←  →   Skip backward or forward\nF   Fullscreen\nM   Mute\nS   Sources\nA   Audio tracks\nC   Subtitles\nG   Settings\nEsc   Close panel');
     } else if (page === 'Subtitles') {
-      if (tv) note('Local subtitle files are only shown on this device.');
+      if (tv) note('Subtitles overlay is only shown on this device.');
       else {
         const tracks = captions();
-        option('Off',()=>launch(()=>selectCaption(null)),!tracks.some(t=>t.mode==='showing'));
-        tracks.forEach((t,i)=>option(t.label||t.language||'Track '+(i+1),()=>launch(()=>selectCaption(t)),t.mode==='showing'));
-        option('Open SRT or VTT file…',()=>el('captionFile').click());
-        option('Subtitle appearance',()=>render('Subtitle appearance'));
+        option('Off', () => launch(() => selectCaption(null)), !tracks.some(t => t.mode === 'showing'));
+        tracks.forEach((t, i) => option(t.label || t.language || 'Track ' + (i + 1), () => launch(() => selectCaption(t)), t.mode === 'showing'));
+        if (rawSubtitleText) {
+          note('Timing offset: ' + (subOffset > 0 ? '+' : '') + subOffset.toFixed(1) + 's');
+          const row = document.createElement('div');
+          row.className = 'mark-line';
+          for (const [lbl, delta] of [['-0.5s', -0.5], ['-0.1s', -0.1], ['Reset', null], ['+0.1s', 0.1], ['+0.5s', 0.5]]) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = lbl;
+            b.onclick = () => {
+              const next = delta === null ? 0 : Math.max(-15, Math.min(15, subOffset + delta));
+              applySubtitleText(rawSubtitleText, activeSubLabel, next, activeSubId);
+              render('Subtitles');
+            };
+            row.append(b);
+          }
+          body.append(row);
+        }
+        if (state.movie && state.imdbId && subApi) {
+          const engList = onlineSubs.filter(s => subApi.isEnglishSub(s));
+          const displayList = showAllSubLangs ? onlineSubs.slice(0, 20) : engList.slice(0, 12);
+          if (onlineSubsLoading) note('Searching OpenSubtitles…');
+          else if (onlineSubsError) note(onlineSubsError);
+          else if (displayList.length) {
+            note('Online subtitles (OpenSubtitles):');
+            for (const sub of displayList) {
+              option(sub.label, () => launch(() => void loadOnlineSubtitle(sub)), activeSubId === sub.id);
+            }
+            if (onlineSubs.length > engList.length) {
+              option(showAllSubLangs ? 'Show English only' : 'Show all languages (' + onlineSubs.length + ')', () => {
+                showAllSubLangs = !showAllSubLangs;
+                render('Subtitles');
+              });
+            }
+          } else {
+            option('Search online subtitles', () => void fetchOnlineSubtitles(true));
+          }
+        }
+        option('Open SRT or VTT file…', () => el('captionFile').click());
+        option('Subtitle appearance', () => render('Subtitle appearance'));
       }
     }
     body.scrollTop = 0;
@@ -263,6 +358,9 @@ window.attachCinemaControls = function (api) {
     if (panel.open) return close();
     api.hold();
     render(name);
+    if (name === 'Subtitles' && !api.state().tv && api.state().imdbId) {
+      void fetchOnlineSubtitles(false);
+    }
     panel.showModal();
     gear.setAttribute('aria-expanded','true');
   }
@@ -300,11 +398,27 @@ window.attachCinemaControls = function (api) {
       const state = api.state();
       document.body.classList.toggle('movie-view',!!state.movie);
       if (panel.open) close();
-      if (lastTitle && lastTitle!==state.title && customTrack) {
-        el('cinemaCC').setAttribute('aria-pressed','false');
-        customTrack.remove(); customTrack=null; URL.revokeObjectURL(captionURL);captionURL=null;
+      if (lastTitle && lastTitle !== state.title) {
+        el('cinemaCC').setAttribute('aria-pressed', 'false');
+        if (customTrack) { customTrack.remove(); customTrack = null; }
+        if (captionURL) { URL.revokeObjectURL(captionURL); captionURL = null; }
+        rawSubtitleText = ''; activeSubLabel = ''; activeSubId = ''; subOffset = 0;
+        onlineSubs = []; onlineSubsKey = ''; onlineSubsError = ''; showAllSubLangs = false;
       }
-      lastTitle=state.title;draw();
+      lastTitle = state.title;
+      draw();
+      if (state.autoSubtitles && state.movie && state.imdbId && !state.tv && subApi) {
+        const key = state.imdbId + ':' + (state.season ?? '') + ':' + (state.episode ?? '');
+        if (autoSubAttemptedKey !== key) {
+          autoSubAttemptedKey = key;
+          void fetchOnlineSubtitles(false).then(list => {
+            const eng = list.find(s => subApi.isEnglishSub(s));
+            if (eng && !rawSubtitleText && api.state().title === lastTitle) {
+              void loadOnlineSubtitle(eng, true);
+            }
+          });
+        }
+      }
     }
   };
 };

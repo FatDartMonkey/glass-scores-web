@@ -411,7 +411,7 @@
       };
     });
     if (audioLang) {
-      streams.sort(audioLang.compareSources);
+      streams.sort((a, b) => audioLang.compareSources(a, b, window.glassOptions));
     } else {
       streams.sort((a, b) => resRank(b.quality) - resRank(a.quality));
     }
@@ -482,22 +482,38 @@
   const discoverApi = window.MovieDiscover;
   let providerRevision = 0;
   const stateKey = 'glass-movie-library-v1';
-  let saved = [], history = [], episodeState = {}, watchedMovies = {}, recentSearches = [];
-  try {
-    const data = JSON.parse(localStorage.getItem(stateKey));
-    if (Array.isArray(data?.saved)) saved = data.saved.map(x => ({ ...x, type: x.type === 'series' ? 'series' : 'movie' }));
-    if (Array.isArray(data?.history)) {
-      history = data.history.map(h => h?.movie ? { ...h, movie: { ...h.movie, type: h.movie.type === 'series' ? 'series' : 'movie' } } : null).filter(Boolean);
-    }
-    if (data?.episodeState && typeof data.episodeState === 'object') episodeState = data.episodeState;
-    if (data?.watchedMovies && typeof data.watchedMovies === 'object') watchedMovies = data.watchedMovies;
-    if (Array.isArray(data?.recentSearches)) recentSearches = data.recentSearches.filter(x => typeof x === 'string' && x.trim()).slice(0, 6);
-  } catch {}
+  let saved = [], history = [], episodeState = {}, watchedMovies = {}, recentSearches = [], collections = [];
+  let activeCollectionId = 'all';
+
+  function loadLibraryFromStorage() {
+    try {
+      const data = JSON.parse(localStorage.getItem(stateKey));
+      saved = Array.isArray(data?.saved) ? data.saved.map(x => ({ ...x, type: x.type === 'series' ? 'series' : 'movie' })) : [];
+      history = Array.isArray(data?.history)
+        ? data.history.map(h => h?.movie ? { ...h, movie: { ...h.movie, type: h.movie.type === 'series' ? 'series' : 'movie' } } : null).filter(Boolean)
+        : [];
+      episodeState = (data?.episodeState && typeof data.episodeState === 'object') ? data.episodeState : {};
+      watchedMovies = (data?.watchedMovies && typeof data.watchedMovies === 'object') ? data.watchedMovies : {};
+      recentSearches = Array.isArray(data?.recentSearches) ? data.recentSearches.filter(x => typeof x === 'string' && x.trim()).slice(0, 6) : [];
+      collections = Array.isArray(data?.collections)
+        ? data.collections.filter(c => c && c.id && c.name && Array.isArray(c.items))
+        : [];
+    } catch {}
+  }
+  loadLibraryFromStorage();
 
   function persist() {
-    try { localStorage.setItem(stateKey, JSON.stringify({ saved, history, episodeState, watchedMovies, recentSearches })); }
+    try { localStorage.setItem(stateKey, JSON.stringify({ saved, history, episodeState, watchedMovies, recentSearches, collections })); }
     catch { notice('Your browser could not save your list and watch progress.'); }
   }
+
+  window.addEventListener('glass-library-updated', () => {
+    loadLibraryFromStorage();
+    recent();
+    if (location.hash === '#library') library();
+    if (discoverState?.mode === 'franchise') renderFranchiseGrid();
+    if (selected && $('details').open) { drawButtons(); drawMetadata(); renderSeasonPanel(); }
+  });
 
   const catalogPool = new Map();
   function rememberItems(items) {
@@ -903,7 +919,20 @@
       const tile = el('button', 'franchiseTile');
       tile.type = 'button';
       if (f.tint) tile.style.setProperty('--tile-tint', f.tint);
+      const prog = discoverApi?.franchiseProgress ? discoverApi.franchiseProgress(f, watchedMovies, episodeState) : null;
       tile.append(el('strong', '', f.name), el('small', '', f.tagline));
+      if (prog && prog.total > 0) {
+        const meta = el('div', 'franchiseMeta');
+        meta.append(el('span', '', prog.watched ? `${prog.watched} / ${prog.total} watched` : `${prog.total} titles`));
+        tile.append(meta);
+        if (prog.watched > 0) {
+          const bar = el('div', 'franchiseProgressTrack');
+          const fill = el('div', 'franchiseProgressFill');
+          fill.style.width = prog.percent + '%';
+          bar.append(fill);
+          tile.append(bar);
+        }
+      }
       tile.onclick = () => openDiscover({ mode: 'franchise', franchise: f.id, sort: 'oldest' });
       track.append(tile);
     }
@@ -1111,7 +1140,20 @@
       tile.type = 'button';
       if (f.tint) tile.style.setProperty('--tile-tint', f.tint);
       tile.setAttribute('aria-pressed', String(discoverState.franchise === f.id));
+      const prog = discoverApi?.franchiseProgress ? discoverApi.franchiseProgress(f, watchedMovies, episodeState) : null;
       tile.append(el('strong', '', f.name), el('small', '', f.tagline));
+      if (prog && prog.total > 0) {
+        const meta = el('div', 'franchiseMeta');
+        meta.append(el('span', '', prog.watched ? `${prog.watched} / ${prog.total} watched` : `${prog.total} titles`));
+        tile.append(meta);
+        if (prog.watched > 0) {
+          const bar = el('div', 'franchiseProgressTrack');
+          const fill = el('div', 'franchiseProgressFill');
+          fill.style.width = prog.percent + '%';
+          bar.append(fill);
+          tile.append(bar);
+        }
+      }
       tile.onclick = () => {
         discoverState.franchise = f.id;
         discoverState.sort = 'oldest';
@@ -1159,6 +1201,28 @@
     $('discoverMore').hidden = !discoverHasMore || discoverLoading || discoverState.mode === 'franchise';
   }
 
+  const franchiseCache = new Map();
+  async function fetchFranchiseItems(franchise) {
+    if (franchiseCache.has(franchise.id)) return franchiseCache.get(franchise.id);
+    const entries = discoverApi.franchiseEntries(franchise, 'all');
+    const batches = await Promise.allSettled(
+      entries.map(entry =>
+        json('https://v3-cinemeta.strem.io/meta/' + entry.type + '/' + entry.id + '.json', 12000)
+          .then(data => {
+            const meta = data?.meta;
+            if (!meta) return null;
+            return entry.type === 'series' ? api.series(meta) : api.movie(meta);
+          })
+      )
+    );
+    const items = discoverApi.dedupeItems(
+      batches.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
+    );
+    rememberItems(items);
+    if (items.length) franchiseCache.set(franchise.id, items);
+    return items;
+  }
+
   async function loadDiscover(reset = true) {
     if (!discoverApi) return;
     if (reset) {
@@ -1175,13 +1239,9 @@
     try {
       if (discoverState.mode === 'franchise') {
         const franchise = discoverApi.FRANCHISES.find(f => f.id === discoverState.franchise) || discoverApi.FRANCHISES[0];
-        const queryType = franchise.type === 'movie' ? 'movie' : (activeFilter === 'all' ? 'all' : activeFilter);
-        const batches = await Promise.allSettled(
-          franchise.queries.map(q => mixedCatalog(q, '', queryType))
-        );
+        const items = await fetchFranchiseItems(franchise);
         if (reqId !== discoverReqID) return;
-        const combined = batches.flatMap(r => r.status === 'fulfilled' ? r.value : []);
-        discoverRawItems = discoverApi.filterFranchiseResults(combined, franchise);
+        discoverRawItems = discoverApi.filterFranchiseResults(items, franchise);
         discoverHasMore = false;
       } else if (discoverState.mode === 'year') {
         const items = await mixedCatalog('', discoverState.year, activeFilter, { catalogId: 'year', skip: discoverSkip });
@@ -1326,10 +1386,73 @@
     }
   }
 
+  function createCollection(name) {
+    const clean = String(name || '').trim().slice(0, 40);
+    if (!clean) return null;
+    const existing = collections.find(c => c.name.toLowerCase() === clean.toLowerCase());
+    if (existing) return existing;
+    const id = 'col-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    const col = { id, name: clean, items: [] };
+    collections.push(col);
+    persist();
+    return col;
+  }
+
+  function renderCollectionBar() {
+    const tabsHost = $('collectionTabs');
+    const delBtn = $('deleteCollectionBtn');
+    if (!tabsHost) return;
+    if (activeCollectionId !== 'all' && !collections.some(c => c.id === activeCollectionId)) {
+      activeCollectionId = 'all';
+    }
+    const mkTab = (id, label, count) => {
+      const b = el('button', 'chipBtn', count != null ? `${label} (${count})` : label);
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-pressed', String(activeCollectionId === id));
+      b.onclick = () => { activeCollectionId = id; library(); };
+      return b;
+    };
+    tabsHost.replaceChildren(
+      mkTab('all', 'All saved', saved.length),
+      ...collections.map(c => mkTab(c.id, c.name, c.items.length))
+    );
+    bindHorizontalWheel(tabsHost);
+    if (delBtn) delBtn.hidden = activeCollectionId === 'all';
+  }
+
+  if ($('createCollectionBtn')) {
+    $('createCollectionBtn').onclick = () => {
+      const input = $('newCollectionInput');
+      const col = createCollection(input?.value);
+      if (!col) return;
+      input.value = '';
+      activeCollectionId = col.id;
+      library();
+    };
+  }
+  if ($('newCollectionInput')) {
+    $('newCollectionInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); $('createCollectionBtn')?.click(); }
+    });
+  }
+  if ($('deleteCollectionBtn')) {
+    $('deleteCollectionBtn').onclick = () => {
+      if (activeCollectionId === 'all') return;
+      collections = collections.filter(c => c.id !== activeCollectionId);
+      activeCollectionId = 'all';
+      persist();
+      library();
+    };
+  }
+
   function library() {
+    renderCollectionBar();
     const filterTerm = ($('libraryFilter')?.value || '').trim().toLowerCase();
     const sortMode = $('browseSort')?.value || 'popular';
-    let items = saved.filter(x => activeFilter === 'all' || (x.type || 'movie') === activeFilter);
+    const activeCol = activeCollectionId === 'all' ? null : collections.find(c => c.id === activeCollectionId);
+    const sourceItems = activeCol ? activeCol.items : saved;
+    let items = sourceItems.filter(x => activeFilter === 'all' || (x.type || 'movie') === activeFilter);
     if (filterTerm) {
       items = items.filter(x => [x.name, x.year, ...(x.genres || [])].join(' ').toLowerCase().includes(filterTerm));
     }
@@ -1341,12 +1464,18 @@
     const inProgress = history.filter(h => h.time > 0 && (activeFilter === 'all' || (h.movie.type || 'movie') === activeFilter)).length;
     const watchedCount = Object.values(watchedMovies).filter(Boolean).length;
     const stats = [];
-    stats.push(saved.length + ' saved');
+    if (activeCol) stats.push(`${activeCol.name}: ${activeCol.items.length}`);
+    else stats.push(saved.length + ' saved');
+    if (collections.length && !activeCol) stats.push(collections.length + (collections.length === 1 ? ' list' : ' lists'));
     if (inProgress) stats.push(inProgress + ' in progress');
     if (watchedCount) stats.push(watchedCount + ' watched');
     $('browseStats').textContent = stats.join(' · ');
-    $('browseStats').hidden = !saved.length && !inProgress && !watchedCount;
-    $('message').textContent = items.length ? '' : (saved.length ? 'Nothing matching this filter in My list.' : 'Add a movie or show to My list to keep it here.');
+    $('browseStats').hidden = !saved.length && !collections.length && !inProgress && !watchedCount;
+    $('message').textContent = items.length ? '' : (
+      activeCol
+        ? `No titles in "${activeCol.name}" yet. Open any movie or show and tap Lists to add it.`
+        : (saved.length ? 'Nothing matching this filter in My list.' : 'Add a movie or show to My list to keep it here.')
+    );
   }
 
   function renderSearchResults() {
@@ -1412,6 +1541,7 @@
     $('notice').hidden = view !== '#home' || !$('notice').textContent;
     $('query').hidden = view !== '#search';
     $('libraryFilter').hidden = view !== '#library';
+    if ($('collectionBar')) $('collectionBar').hidden = view !== '#library';
     $('browseStats').hidden = view !== '#library';
     $('viewName').textContent = view === '#library' ? 'My list' : 'Search';
     if (view === '#library') {
@@ -1437,6 +1567,100 @@
   let activeSeasonNum = 1;
   let selectedEpisode = null;
   let loadID = 0;
+
+  function openTrailer(ytId) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(String(ytId || ''))) return;
+    const frame = $('trailerFrame');
+    const dialog = $('trailerDialog');
+    if (!frame || !dialog) return;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.src = 'https://www.youtube-nocookie.com/embed/' + ytId + '?autoplay=1&rel=0&playsinline=1';
+    if (!dialog.open) dialog.showModal();
+  }
+  if ($('trailerDialog')) {
+    $('trailerDialog').querySelector('.close').onclick = () => $('trailerDialog').close();
+    $('trailerDialog').onclose = () => { if ($('trailerFrame')) $('trailerFrame').src = 'about:blank'; };
+    $('trailerDialog').addEventListener('click', e => {
+      if (e.target === $('trailerDialog')) $('trailerDialog').close();
+    });
+  }
+
+  function renderCollectionPicker() {
+    const picker = $('collectionPicker');
+    if (!picker || !selected) return;
+    const listWrap = el('div', 'collectionPickerList');
+    if (collections.length) {
+      for (const col of collections) {
+        const has = col.items.some(i => i.id === selected.id);
+        const btn = el('button', 'collectionToggle', (has ? '✓ ' : '+ ') + col.name);
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(has));
+        btn.onclick = () => {
+          if (has) col.items = col.items.filter(i => i.id !== selected.id);
+          else col.items.unshift({ ...selected });
+          persist();
+          renderCollectionPicker();
+          if (location.hash === '#library') library();
+        };
+        listWrap.append(btn);
+      }
+    } else {
+      listWrap.append(el('span', 'small', 'Create a list below (e.g. Movie Night, Rewatches).'));
+    }
+    const newRow = el('div', 'collectionPickerNew');
+    const input = el('input');
+    input.type = 'text';
+    input.maxLength = 40;
+    input.placeholder = 'New list name…';
+    input.setAttribute('aria-label', 'New list name');
+    const addBtn = el('button', 'quickActionBtn', 'Add');
+    addBtn.type = 'button';
+    const submit = () => {
+      const col = createCollection(input.value);
+      if (!col) return;
+      if (!col.items.some(i => i.id === selected.id)) col.items.unshift({ ...selected });
+      persist();
+      renderCollectionPicker();
+      if (location.hash === '#library') library();
+    };
+    addBtn.onclick = submit;
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    newRow.append(input, addBtn);
+    picker.replaceChildren(listWrap, newRow);
+  }
+
+  function renderCredits() {
+    const panel = $('creditsPanel');
+    if (!panel || !selected) return;
+    const dirs = Array.isArray(selected.director) ? selected.director : [];
+    const cast = Array.isArray(selected.cast) ? selected.cast : [];
+    if (!dirs.length && !cast.length) { panel.hidden = true; panel.replaceChildren(); return; }
+    panel.hidden = false;
+    const buildRow = (label, names) => {
+      const row = el('div', 'creditRow');
+      row.append(el('span', 'creditLabel', label));
+      names.forEach((name, idx) => {
+        if (idx > 0) row.append(el('span', 'creditSep', '·'));
+        const b = el('button', 'creditLink', name);
+        b.type = 'button';
+        b.title = 'Search titles featuring ' + name;
+        b.onclick = () => {
+          if ($('details').open) $('details').close();
+          activeFilter = 'all';
+          syncFilterButtons();
+          location.hash = '#search';
+          $('query').value = name;
+          $('query').oninput();
+        };
+        row.append(b);
+      });
+      return row;
+    };
+    const rows = [];
+    if (dirs.length) rows.push(buildRow('Director', dirs));
+    if (cast.length) rows.push(buildRow('Cast', cast));
+    panel.replaceChildren(...rows);
+  }
 
   function drawButtons() {
     if (!selected) return;
@@ -1464,6 +1688,16 @@
       button((shared || secret) ? label : 'Connect TorBox', 'play', onWatch, 'primary'),
       listButton(selected)
     ];
+    if (Array.isArray(selected.trailers) && selected.trailers.length) {
+      btns.push(button('Trailer', 'film', () => openTrailer(selected.trailers[0])));
+    }
+    btns.push(button('Lists', 'plus', () => {
+      const picker = $('collectionPicker');
+      if (!picker) return;
+      if (!picker.hidden) { picker.hidden = true; return; }
+      renderCollectionPicker();
+      picker.hidden = false;
+    }));
     if (!isSeries) {
       const isWatched = Boolean(watchedMovies[selected.id]);
       btns.push(button(isWatched ? 'Watched' : 'Mark watched', 'check', () => {
@@ -1499,6 +1733,7 @@
     $('detailTitle').textContent = selected.name;
     $('description').textContent = selected.description;
     $('facts').replaceChildren(facts(selected, true));
+    renderCredits();
     const art = selected.background || selected.poster;
     $('detailArt').hidden = !art;
     if (art) $('detailArt').src = art;
@@ -1554,6 +1789,24 @@
       else if (right > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = right - tabs.clientWidth + 12;
     }
     $('episodeStatus').textContent = '';
+
+    const markSeasonBtn = $('markSeasonBtn');
+    if (markSeasonBtn) {
+      const allWatched = activeGroup.episodes.length > 0 && activeGroup.episodes.every(ep => isEpisodeWatched(selected.id, ep.season, ep.episode));
+      markSeasonBtn.hidden = !activeGroup.episodes.length;
+      markSeasonBtn.textContent = allWatched ? `Unmark ${activeGroup.label}` : `Mark ${activeGroup.label} watched`;
+      markSeasonBtn.onclick = () => {
+        const st = getShowState(selected.id);
+        for (const ep of activeGroup.episodes) {
+          const k = epKey(ep.season, ep.episode);
+          if (allWatched) delete st.watched[k];
+          else { st.watched[k] = true; delete st.progress[k]; }
+        }
+        persist();
+        renderSeasonPanel();
+        drawButtons();
+      };
+    }
 
     list.replaceChildren(...activeGroup.episodes.map(ep => {
       const isCurrent = selectedEpisode && selectedEpisode.season === ep.season && selectedEpisode.episode === ep.episode;
@@ -1707,7 +1960,7 @@
       return;
     }
 
-    if ((!m.description || !m.runtime) && /^tt\d{5,12}$/.test(m.id)) {
+    if ((!m.description || !m.runtime || !m.cast?.length || !m.trailers?.length) && /^tt\d{5,12}$/.test(m.id)) {
       json('https://v3-cinemeta.strem.io/meta/movie/' + m.id + '.json').then(data => {
         const full = api.movie(data.meta);
         if (selected !== m || !full || full.id !== m.id) return;
@@ -1715,6 +1968,7 @@
           if (value && (!Array.isArray(value) || value.length)) m[field] = value;
         }
         drawMetadata();
+        drawButtons();
         renderSimilar(m);
       }).catch(() => {});
     }
@@ -1732,6 +1986,9 @@
     $('sources').replaceChildren();
     $('similarPanel').hidden = true;
     $('similarTrack').replaceChildren();
+    if ($('collectionPicker')) $('collectionPicker').hidden = true;
+    if ($('creditsPanel')) { $('creditsPanel').hidden = true; $('creditsPanel').replaceChildren(); }
+    if ($('markSeasonBtn')) $('markSeasonBtn').hidden = true;
     selected = null;
     selectedSeasons = [];
     selectedEpisode = null;
@@ -1790,17 +2047,20 @@
             choice.qualityScore = window.AudioLanguage.qualityScore(rawText, choice.quality);
           }
         }
-        if (window.AudioLanguage) choices.sort(window.AudioLanguage.compareSources);
+        if (window.AudioLanguage) choices.sort((a, b) => window.AudioLanguage.compareSources(a, b, window.glassOptions));
       }
       const audioLang = window.AudioLanguage;
       const isMobile = Boolean(audioLang?.isMobileDevice?.());
+      const allow4kOnPc = window.glassOptions?.allow4kOnPc !== false;
       const rawCount = choices.length;
-      const deviceChoices = isMobile && audioLang ? audioLang.filterStreamsForDevice(choices, true) : choices;
+      const deviceChoices = audioLang ? audioLang.filterStreamsForDevice(choices, isMobile, allow4kOnPc) : choices;
       const skipped4k = rawCount - deviceChoices.length;
       movieChoices = deviceChoices;
       if (!deviceChoices.length) {
         $('streamStatus').textContent = skipped4k > 0
-          ? 'Only 4K sources were found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. 4K playback is limited to PCs.'
+          ? (isMobile
+            ? 'Only 4K sources were found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. 4K playback is limited to PCs.'
+            : 'Only 4K sources were found. Enable "Allow 4K on PC" in Options to play them.')
           : 'No compatible cached sources found' + (targetEp ? ' for ' + shortEpLabel(targetEp) : '') + '. Try another ' + (targetEp ? 'episode.' : 'movie.');
         renderSourceRows(deviceChoices);
         return false;
@@ -1816,7 +2076,7 @@
         $('sourcePanel').hidden = true;
         renderSourceRows(deviceChoices);
         $('streamStatus').textContent = skipped4k > 0
-          ? 'TorBox · 4K hidden on mobile · Select a source or tap Watch to autoplay.'
+          ? (isMobile ? 'TorBox · 4K hidden on mobile · Select a source or tap Watch to autoplay.' : 'TorBox · 4K disabled in Options · Select a source or tap Watch to autoplay.')
           : 'TorBox · Select a source or tap Watch to autoplay.';
       }
       return ok;
@@ -1889,6 +2149,11 @@
     const payload = {
       isMovie: true,
       isSeries,
+      imdbId: selected?.id || '',
+      mediaType: isSeries ? 'series' : 'movie',
+      season: isSeries ? playingEpisode.season : undefined,
+      episode: isSeries ? playingEpisode.episode : undefined,
+      autoSubtitles: Boolean(window.glassOptions?.autoSubtitles),
       title: isSeries ? (selected.name + ' · ' + shortEpLabel(playingEpisode)) : selected.name,
       league: isSeries
         ? (shortEpLabel(playingEpisode) + ' · ' + playingEpisode.title)

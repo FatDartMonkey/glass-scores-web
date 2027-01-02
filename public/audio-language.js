@@ -261,9 +261,17 @@
   }
 
   // Always keep foreign-only (rank 0) below English-capable (rank >= 1).
-  // Among English-capable streams: cached first -> overall qualityScore desc
-  // (resolution + HDR/DV + source tier + codec + audio + size) -> pure English tiebreak.
-  function compareSources(a, b) {
+  // Among English-capable streams: cached first -> optional user stream mode
+  // ('best' | 'hdr' | 'mp4' | 'fast') -> overall qualityScore desc -> pure English tiebreak.
+  function hasMp4Hint(s) {
+    return /\bmp4\b|\.mp4\b/i.test(String(s?.info || '') + ' ' + String(s?.name || '') + ' ' + String(s?.url || ''));
+  }
+
+  function hasHdrHint(s) {
+    return /\b(?:dv|dolby[ .-]?vision|dovi|hdr10\+?|hdr|hlg)\b/i.test(String(s?.info || '') + ' ' + String(s?.name || ''));
+  }
+
+  function compareSources(a, b, prefs) {
     const aRank = typeof a.langRank === 'number' ? a.langRank : 2;
     const bRank = typeof b.langRank === 'number' ? b.langRank : 2;
     const aEligible = aRank > 0 ? 1 : 0;
@@ -271,6 +279,23 @@
     if (aEligible !== bEligible) return bEligible - aEligible;
     const cachedDiff = Number(Boolean(b.cached)) - Number(Boolean(a.cached));
     if (cachedDiff !== 0) return cachedDiff;
+
+    const mode = prefs && prefs.streamMode ? String(prefs.streamMode) : 'best';
+    if (mode === 'mp4') {
+      const mp4Diff = Number(hasMp4Hint(b)) - Number(hasMp4Hint(a));
+      if (mp4Diff !== 0) return mp4Diff;
+    } else if (mode === 'hdr') {
+      const hdrDiff = Number(hasHdrHint(b)) - Number(hasHdrHint(a));
+      if (hdrDiff !== 0) return hdrDiff;
+    } else if (mode === 'fast') {
+      const aGB = parseSizeGB(a.info || '', a.sizeBytes || 0);
+      const bGB = parseSizeGB(b.info || '', b.sizeBytes || 0);
+      const aFast = aGB > 0 && aGB <= 3 ? 1 : 0;
+      const bFast = bGB > 0 && bGB <= 3 ? 1 : 0;
+      if (aFast !== bFast) return bFast - aFast;
+      if (aGB > 0 && bGB > 0 && Math.abs(aGB - bGB) >= 0.25) return aGB - bGB;
+    }
+
     const aScore = Number.isFinite(a.qualityScore) ? a.qualityScore : qualityScore(a.info || '', a.quality);
     const bScore = Number.isFinite(b.qualityScore) ? b.qualityScore : qualityScore(b.info || '', b.quality);
     if (aScore !== bScore) return bScore - aScore;
@@ -361,10 +386,10 @@
     return inferResolution(text, declared) >= 2160;
   }
 
-  function filterStreamsForDevice(list, mobile) {
+  function filterStreamsForDevice(list, mobile, allow4kOnPc = true) {
     const items = Array.isArray(list) ? list : [];
     const isMob = typeof mobile === 'boolean' ? mobile : isMobileDevice();
-    if (!isMob) return items.slice();
+    if (!isMob && allow4kOnPc !== false) return items.slice();
     return items.filter(item => !is4KStream(item));
   }
 

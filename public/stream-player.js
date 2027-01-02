@@ -1978,9 +1978,15 @@
     const requestedUrl = String(requestedSource && requestedSource.url || '').trim();
 
     const rawStreams = Array.isArray(payload.streams) ? payload.streams : [];
-    const block4KHere = isMobilePlayback() && !castContext?.getCurrentSession();
+    let allow4kOnPc = true;
+    try {
+      const savedPrefs = JSON.parse(localStorage.getItem('glass-preferences-v1') || '{}');
+      if (savedPrefs && savedPrefs.allow4kOnPc === false) allow4kOnPc = false;
+    } catch {}
+    const isMob = isMobilePlayback();
+    const block4KHere = (isMob || !allow4kOnPc) && !castContext?.getCurrentSession();
     const deviceStreams = block4KHere
-      ? (audioLang?.filterStreamsForDevice ? audioLang.filterStreamsForDevice(rawStreams, true) : rawStreams.filter(s => !is4KSource(s)))
+      ? (audioLang?.filterStreamsForDevice ? audioLang.filterStreamsForDevice(rawStreams, isMob, allow4kOnPc) : rawStreams.filter(s => !is4KSource(s)))
       : rawStreams;
     const blockedOnly4K = block4KHere && rawStreams.length > 0 && deviceStreams.length === 0;
 
@@ -2537,7 +2543,13 @@
             time:Number(tv ? remotePlayer.currentTime : video.currentTime) || 0, duration, tv,
             canSeek:Number.isFinite(duration) && duration > 0 && (!tv || remotePlayer.canSeek),
             movie:!!movie?.isMovie, title:movie?.title || title.textContent,
-            quality:source?.resolution || 'Auto'
+            quality:source?.resolution || 'Auto',
+            imdbId:movie?.imdbId || '',
+            mediaType:movie?.mediaType || (movie?.isSeries ? 'series' : 'movie'),
+            season:movie?.season,
+            episode:movie?.episode,
+            autoSubtitles:Boolean(movie?.autoSubtitles),
+            sourceHint:source?.name || ''
           };
         },
         seek(seconds) {

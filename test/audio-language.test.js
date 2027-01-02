@@ -209,7 +209,34 @@ test('is4KStream and filterStreamsForDevice allow 4K on PCs and strip 4K on mobi
   const all = [s4k, s2160, sUhd, sDims, sSize, s1440, s1080, s720, sUnknown];
   assert.deepEqual(lang.filterStreamsForDevice(all, false), all);
   assert.deepEqual(lang.filterStreamsForDevice(all, true), [s1440, s1080, s720, sUnknown]);
+  assert.deepEqual(lang.filterStreamsForDevice(all, false, false), [s1440, s1080, s720, sUnknown]);
   assert.deepEqual(lang.filterStreamsForDevice([s4k, s2160], true), []);
+});
+
+test('compareSources honors streamMode (hdr, mp4, fast) while keeping English and cached first', () => {
+  const mk = (id, info, quality, sizeBytes, langRank = 2, cached = true) => ({
+    id, info, quality, sizeBytes, langRank, cached,
+    qualityScore: lang.qualityScore(info, quality, sizeBytes),
+    container: /\bmp4\b/i.test(info) ? 'mp4' : 'mkv'
+  });
+
+  const sdrBig = mk('sdr-big', '1080p BluRay x264', '1080p', 6 * 1024 ** 3);
+  const hdrSmall = mk('hdr-small', '1080p WEB-DL DV HDR10+ HEVC', '1080p', 2.4 * 1024 ** 3);
+  const mp4Fast = mk('mp4-fast', '1080p WEB-DL MP4 AAC', '1080p', 1.8 * 1024 ** 3);
+  const frHdr = mk('fr-hdr', '2160p DV HDR10+ MP4', '4K', 2.0 * 1024 ** 3, 0, true);
+
+  const byHdr = [sdrBig, hdrSmall, mp4Fast, frHdr].sort((a, b) => lang.compareSources(a, b, { streamMode: 'hdr' }));
+  assert.equal(byHdr[0].id, 'hdr-small');
+  assert.equal(byHdr[byHdr.length - 1].id, 'fr-hdr');
+
+  const byMp4 = [sdrBig, hdrSmall, mp4Fast, frHdr].sort((a, b) => lang.compareSources(a, b, { streamMode: 'mp4' }));
+  assert.equal(byMp4[0].id, 'mp4-fast');
+  assert.equal(byMp4[byMp4.length - 1].id, 'fr-hdr');
+
+  const byFast = [sdrBig, hdrSmall, mp4Fast, frHdr].sort((a, b) => lang.compareSources(a, b, { streamMode: 'fast' }));
+  assert.equal(byFast[0].id, 'mp4-fast');
+  assert.equal(byFast[1].id, 'hdr-small');
+  assert.equal(byFast[byFast.length - 1].id, 'fr-hdr');
 });
 
 

@@ -67,6 +67,23 @@
     return raw.slice(0, 4);
   }
 
+  function extractTrailers(m) {
+    const out = [];
+    const seen = new Set();
+    const push = id => {
+      const clean = String(id || '').trim();
+      if (/^[A-Za-z0-9_-]{11}$/.test(clean) && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    };
+    for (const t of Array.isArray(m?.trailerStreams) ? m.trailerStreams : []) push(t?.ytId);
+    for (const t of Array.isArray(m?.trailers) ? m.trailers : []) {
+      if (!t?.type || /trailer|teaser/i.test(String(t.type))) push(t?.source);
+    }
+    return out.slice(0, 3);
+  }
+
   function mediaItem(m, fallbackType = 'movie') {
     if (!m || !idOK(m.id) || !m.name) return null;
     const rawType = m.type ? String(m.type).toLowerCase() : fallbackType;
@@ -83,7 +100,10 @@
       genres: Array.isArray(m.genres) ? m.genres.slice(0, 4).map(String) : [],
       runtime: String(m.runtime || ''),
       rating: String(m.imdbRating || ''),
-      description: String(m.description || '').slice(0, 1500)
+      description: String(m.description || '').slice(0, 1500),
+      cast: Array.isArray(m.cast) ? m.cast.slice(0, 8).map(x => String(x || '').slice(0, 80)).filter(Boolean) : [],
+      director: Array.isArray(m.director) ? m.director.slice(0, 3).map(x => String(x || '').slice(0, 80)).filter(Boolean) : [],
+      trailers: extractTrailers(m)
     };
   }
 

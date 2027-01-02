@@ -10,25 +10,38 @@ header .gs-tools #gsOpen:hover, #sportsCinema header #gsOpen:hover {background:#
 #gsPanel {
   box-sizing:border-box;color-scheme:dark;color:#f8faff;text-align:left;
   background:radial-gradient(ellipse at 100% 0%,#233455,transparent 65%),#10141e;
-  margin:auto;width:min(460px,92vw);max-height:90dvh;overflow:auto;
+  margin:auto;width:min(500px,92vw);max-height:92dvh;overflow:auto;
   border:1px solid #ffffff25;border-radius:26px;box-shadow:0 32px 90px #0009;
-  padding:clamp(20px,4vw,34px);font:500 15px/1.45 system-ui
+  padding:clamp(18px,3vw,26px);font:500 14.5px/1.4 system-ui
 }
 #gsPanel::backdrop {background:#050810cf;backdrop-filter:blur(18px)}
 #gsPanel small {color:#a7c5ff;font-size:11px;letter-spacing:.18em;font-weight:800}
-#gsPanel h2 {margin:8px 0 22px;font:750 clamp(24px,5vw,30px)/1.12 system-ui;letter-spacing:-.04em}
+#gsPanel h2 {margin:6px 0 16px;font:750 clamp(22px,4.5vw,28px)/1.12 system-ui;letter-spacing:-.04em}
 #gsPanel button,#gsPanel select {
   color:inherit;background:#ffffff0a;border:1px solid #ffffff24;
-  border-radius:14px;padding:12px 14px;cursor:pointer;font:inherit
+  border-radius:14px;padding:10px 13px;cursor:pointer;font:inherit
 }
 #gsPanel option {background:#171e2e}
-#gsPanel button {display:block;text-align:left;width:100%;margin-top:10px}
+#gsPanel button {display:block;text-align:left;width:100%;margin-top:8px}
 #gsPanel button strong {display:block;font-size:19px}
 #gsPanel button span {color:#bbc5d7;font-size:14px}
 #gsPanel button:hover,#gsPanel button:focus-visible {background:#304366;border-color:#89b8ff}
-#gsPanel label {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 0;border-top:1px solid #ffffff18}
-#gsPanel input {width:20px;height:20px;accent-color:#91beff}
+#gsPanel label {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #ffffff18}
+#gsPanel input {width:19px;height:19px;accent-color:#91beff}
 #gsPanel .gs-done {background:#e7efff;color:#131928;text-align:center;font-weight:750}
+#gsPanel .gs-section {margin-top:12px;padding-top:12px;border-top:1px solid #ffffff1c}
+#gsPanel .gs-section:first-of-type {margin-top:0;padding-top:0;border-top:none}
+#gsPanel .gs-section-title {color:#a7c5ff;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px}
+#gsPanel .gs-section label:first-of-type {border-top:none}
+#gsPanel .gs-note {display:block;margin:2px 0 6px;color:#9fb0cc;font-size:12.5px;line-height:1.38;font-weight:450;letter-spacing:0}
+#gsPanel label .gs-note {margin:2px 0 0}
+#gsPanel label.gs-disabled {opacity:.65}
+#gsPanel .gs-btn-row {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+#gsPanel button.gs-compact {margin-top:0;text-align:center;font-size:13.5px;font-weight:650;padding:10px 12px}
+#gsPanel .gs-file-hidden {display:none}
+#gsPanel .gs-status {margin:8px 0 0;padding:9px 12px;border-radius:12px;background:#89b8ff1a;border:1px solid #89b8ff45;color:#dbe9ff;font-size:13px;line-height:1.4}
+#gsPanel .gs-status.is-error {background:#ff6b6b1c;border-color:#ff6b6b59;color:#ffd0d0}
+#gsPanel select {max-width:62%}
 @media(max-width:1100px){
   header .gs-tools #gsOpen span {display:none}
   header .gs-tools #gsOpen,#sportsCinema header #gsOpen {padding:0;width:38px;justify-content:center;height:38px}
@@ -36,4 +49,5 @@ header .gs-tools #gsOpen:hover, #sportsCinema header #gsOpen:hover {background:#
 @media(max-width:760px){
   body>header:has(.gs-tools) {grid-template-columns:1fr auto}
   #sportsCinema #sportMulti span:not(.sc-dot) {display:none}
+  #gsPanel .gs-btn-row {grid-template-columns:1fr}
 }

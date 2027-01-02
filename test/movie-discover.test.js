@@ -54,23 +54,69 @@ test('filterItems filters by type, genre, minRating, decade, and query', () => {
   assert.deepEqual(discover.filterItems(sample, { excludeIds: new Set(['tt1', 'tt2', 'tt3']) }).map(x => x.id), ['tt4']);
 });
 
-test('franchise matching filters cleanly and identifies franchises for detail pages', () => {
+test('franchise matching uses exact IMDb IDs to exclude unrelated same-name titles', () => {
+  // Every franchise has valid, unique IMDb entries
+  for (const f of discover.FRANCHISES) {
+    assert.ok(Array.isArray(f.entries) && f.entries.length >= 3, `${f.id} should have curated entries`);
+    const seen = new Set();
+    for (const raw of f.entries) {
+      assert.match(raw, /^(?:series:)?tt\d{5,12}$/, `invalid entry ${raw} in ${f.id}`);
+      const parsed = discover.parseFranchiseEntry(raw);
+      assert.ok(!seen.has(parsed.id), `duplicate id ${parsed.id} in ${f.id}`);
+      seen.add(parsed.id);
+    }
+  }
+
   const johnWick = discover.FRANCHISES.find(f => f.id === 'john-wick');
   const results = [
-    { id: 'tt1', type: 'movie', name: 'John Wick', year: '2014' },
-    { id: 'tt2', type: 'movie', name: 'John Wick: Chapter 4', year: '2023' },
-    { id: 'tt3', type: 'movie', name: 'Random Action Flick', year: '2020' },
-    { id: 'tt4', type: 'movie', name: 'John Wick: Chapter 3 - Parabellum: HBO First Look', year: '2019' },
-    { id: 'tt5', type: 'movie', name: 'John Wick 3: Truth Serum', year: '2019' },
-    { id: 'tt6', type: 'movie', name: 'Like John Wick', year: '2024' },
-    { id: 'tt1', type: 'movie', name: 'John Wick', year: '2014' }
+    { id: 'tt2911666', type: 'movie', name: 'John Wick', year: '2014' },
+    { id: 'tt10366206', type: 'movie', name: 'John Wick: Chapter 4', year: '2023' },
+    { id: 'tt7181546', type: 'movie', name: 'Ballerina', year: '2025' },
+    { id: 'tt6486762', type: 'series', name: 'The Continental', year: '2023' },
+    { id: 'tt9999991', type: 'movie', name: 'John Wick: Chapter 3 - Parabellum: HBO First Look', year: '2019' },
+    { id: 'tt9999992', type: 'movie', name: 'John Wick 3: Truth Serum', year: '2019' },
+    { id: 'tt9999993', type: 'movie', name: 'Like John Wick', year: '2024' },
+    { id: 'tt2911666', type: 'movie', name: 'John Wick', year: '2014' }
   ];
-  assert.deepEqual(discover.filterFranchiseResults(results, johnWick).map(x => x.id), ['tt1', 'tt2']);
+  assert.deepEqual(
+    discover.filterFranchiseResults(results, johnWick).map(x => x.id),
+    ['tt2911666', 'tt10366206', 'tt7181546', 'tt6486762']
+  );
 
-  assert.equal(discover.findFranchiseForItem({ type: 'movie', name: 'Star Wars: Episode V - The Empire Strikes Back' })?.id, 'star-wars');
-  assert.equal(discover.findFranchiseForItem({ type: 'movie', name: 'The Dark Knight' })?.id, 'batman');
-  assert.equal(discover.findFranchiseForItem({ type: 'movie', name: 'Dune: Part Two' })?.id, 'dune');
-  assert.equal(discover.findFranchiseForItem({ type: 'movie', name: 'Completely Original Movie' }), null);
+  // Canonical entries (including titles without the franchise name) match correctly
+  assert.equal(discover.findFranchiseForItem({ id: 'tt0080684', type: 'movie', name: 'Star Wars: Episode V - The Empire Strikes Back' })?.id, 'star-wars');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt9253284', type: 'series', name: 'Andor' })?.id, 'star-wars');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt0468569', type: 'movie', name: 'The Dark Knight' })?.id, 'batman');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt15239678', type: 'movie', name: 'Dune: Part Two' })?.id, 'dune');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt0082971', type: 'movie', name: 'Raiders of the Lost Ark' })?.id, 'indiana-jones');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt0082694', type: 'movie', name: 'The Road Warrior' })?.id, 'mad-max');
+  assert.equal(discover.findFranchiseForItem({ id: 'tt1074638', type: 'movie', name: 'Skyfall' })?.id, 'james-bond');
+
+  // Unrelated titles sharing the same name must never match any franchise
+  const lookalikes = [
+    { id: 'tt0118661', type: 'movie', name: 'The Avengers' },
+    { id: 'tt0096251', type: 'movie', name: 'Tetsuo: The Iron Man' },
+    { id: 'tt0031298', type: 'movie', name: 'Fast and Furious' },
+    { id: 'tt0055505', type: 'movie', name: 'Scream of Fear' },
+    { id: 'tt0086262', type: 'movie', name: 'Scream' },
+    { id: 'tt0064714', type: 'movie', name: 'Puss in Boots' },
+    { id: 'tt13639712', type: 'movie', name: "Matthew Bourne's Cinderella" },
+    { id: 'tt7445510', type: 'movie', name: 'Oscar Pistorius: Blade Runner Killer' },
+    { id: 'tt5439796', type: 'movie', name: 'Logan Lucky' },
+    { id: 'tt0010184', type: 'movie', name: 'Good Gracious, Annabelle' },
+    { id: 'tt1067108', type: 'movie', name: 'The Godfather of Disco' },
+    { id: 'tt0368261', type: 'movie', name: 'Sex Toy Story' },
+    { id: 'tt5997784', type: 'movie', name: 'Crack Pipe Bumblebee' },
+    { id: 'tt11835714', type: 'movie', name: 'Dune Drifter' }
+  ];
+  for (const item of lookalikes) {
+    assert.equal(discover.findFranchiseForItem(item), null, `${item.name} (${item.id}) should not match any franchise`);
+  }
+
+  // Type filtering works for mixed movie + series franchises
+  const starWars = discover.FRANCHISES.find(f => f.id === 'star-wars');
+  assert.ok(discover.franchiseEntries(starWars, 'movie').every(e => e.type === 'movie'));
+  assert.ok(discover.franchiseEntries(starWars, 'series').every(e => e.type === 'series'));
 });
 
 test('computeSimilar ranks genre overlap, matching type, and era proximity', () => {
@@ -120,4 +166,22 @@ test('buildDiscoverHash and parseDiscoverHash round-trip cleanly', () => {
   assert.equal(fParsed.mode, 'franchise');
   assert.equal(fParsed.franchise, 'john-wick');
   assert.equal(fParsed.sort, 'oldest');
+});
+
+test('expanded franchise library has 42 verified franchises and franchiseProgress tracks movies and series', () => {
+  assert.equal(discover.FRANCHISES.length, 42);
+  const dune = discover.FRANCHISES.find(f => f.id === 'dune');
+  assert.ok(dune);
+  const prog = discover.franchiseProgress(
+    dune,
+    { tt1160419: true, tt15239678: true },
+    { tt10466872: { watched: { '1:1': true } } }
+  );
+  assert.equal(prog.total, dune.entries.length);
+  assert.equal(prog.watched, 3);
+  assert.equal(prog.percent, Math.round((3 / dune.entries.length) * 100));
+
+  const empty = discover.franchiseProgress(dune, {}, {});
+  assert.equal(empty.watched, 0);
+  assert.equal(empty.percent, 0);
 });
