@@ -18,8 +18,38 @@
     if (!source) return false;
     const text = typeof source === 'string'
       ? source
-      : [source.video, source.videoCodec, source.codec, source.info, source.name, source.title, source.description, source.url].filter(Boolean).join(' ');
-    return /\b(?:vvc1?|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)\b/i.test(text);
+      : [
+          source.video,
+          source.videoCodec,
+          source.codec,
+          source.inspected && source.inspected.video,
+          source.inspected && source.inspected.codec,
+          source.info,
+          source.name,
+          source.title,
+          source.description,
+          source.url
+        ].filter(Boolean).join(' ');
+    return /(?:^|[^a-z0-9])(?:vvc1?|vvi1|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)(?:[^a-z0-9]|$)/i.test(text);
+  }
+
+  function hasBlackScreenSignal(metrics = {}) {
+    const readyState = Number(metrics.readyState) || 0;
+    const currentTime = Number(metrics.currentTime) || 0;
+    const videoWidth = Number(metrics.videoWidth) || 0;
+    const videoHeight = Number(metrics.videoHeight) || 0;
+    if (readyState < 2 && currentTime < 0.25) return false;
+    if (videoWidth <= 0 || videoHeight <= 0) return true;
+    const hasFrameCounter = metrics.totalVideoFrames !== null && metrics.totalVideoFrames !== undefined && Number.isFinite(Number(metrics.totalVideoFrames));
+    if (hasFrameCounter && Number(metrics.totalVideoFrames) === 0 && currentTime >= 0.75) {
+      return true;
+    }
+    const hasWebkitCounters = metrics.webkitVideoDecodedByteCount !== null && metrics.webkitVideoDecodedByteCount !== undefined &&
+      metrics.webkitAudioDecodedByteCount !== null && metrics.webkitAudioDecodedByteCount !== undefined;
+    if (hasWebkitCounters && Number(metrics.webkitVideoDecodedByteCount) === 0 && Number(metrics.webkitAudioDecodedByteCount) > 0 && currentTime >= 0.75) {
+      return true;
+    }
+    return false;
   }
 
   function loadCooldowns(storage) {
@@ -351,6 +381,7 @@
     BUFFER_STALL_HARD_MS,
     BLACK_SCREEN_MS,
     isUnsupportedVideoCodec,
+    hasBlackScreenSignal,
     sourceCooldownKey,
     createCooldownTracker,
     classifyPlaybackState,

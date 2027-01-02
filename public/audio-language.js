@@ -316,8 +316,19 @@
     if (!s) return false;
     const text = typeof s === 'string'
       ? s
-      : [s.video, s.videoCodec, s.codec, s.info, s.name, s.title, s.description, s.url].filter(Boolean).join(' ');
-    return /\b(?:vvc1?|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)\b/i.test(text);
+      : [
+          s.video,
+          s.videoCodec,
+          s.codec,
+          s.inspected && s.inspected.video,
+          s.inspected && s.inspected.codec,
+          s.info,
+          s.name,
+          s.title,
+          s.description,
+          s.url
+        ].filter(Boolean).join(' ');
+    return /(?:^|[^a-z0-9])(?:vvc1?|vvi1|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)(?:[^a-z0-9]|$)/i.test(text);
   }
 
   function appleCompatTier(s) {

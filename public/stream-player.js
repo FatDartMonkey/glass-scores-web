@@ -871,6 +871,32 @@
   // so iOS-compatible MP4 sources begin playing immediately without stalling on
   // /api/movies/info. Switches only if an unsupported MKV or foreign default
   // track is actually detected.
+  function isUnsupportedVideoCodecInfo(info) {
+    if (!info) return false;
+    const v = String(info.video || info.codec || '').trim();
+    if (!v) return false;
+    return Boolean(recoveryApi?.isUnsupportedVideoCodec?.(v) || audioLang?.isUnsupportedVideoCodecHint?.(v));
+  }
+  async function verifyPlayableVideoCodec(movie) {
+    const id = ++localCheck;
+    const stillActive = () => id === localCheck && movie === currentPlayerPayload &&
+      !castContext?.getCurrentSession() && !preparingTVSource && !manualSelection;
+    const currentIdx = movie.activeMovieSourceIndex;
+    let info;
+    try {
+      info = await sourceInfo(movie, currentIdx, 3000);
+    } catch {
+      return;
+    }
+    if (!stillActive()) return;
+    if (isUnsupportedVideoCodecInfo(info)) {
+      if (cooldownTracker && movie.movieSources?.[currentIdx]) {
+        cooldownTracker.markUnreliable(movie.movieSources[currentIdx], 'unsupported-video');
+      }
+      if (advanceMovieSource('Switching to another source…')) return;
+      showStatus('This source can’t play video here. Try another.', hasAlternateSources());
+    }
+  }
   async function ensureEnglishAudio(movie, initialIndex, allowAlternateSource = true) {
     const id = ++localCheck;
     const stillActive = () => id === localCheck && movie === currentPlayerPayload &&
@@ -884,8 +910,16 @@
       return;
     }
     if (!stillActive()) return;
+    if (isUnsupportedVideoCodecInfo(info)) {
+      if (cooldownTracker && movie.movieSources?.[currentIdx]) {
+        cooldownTracker.markUnreliable(movie.movieSources[currentIdx], 'unsupported-video');
+      }
+      if (advanceMovieSource('Switching to another source…')) return;
+      showStatus('This source can’t play video here. Try another.', hasAlternateSources());
+      return;
+    }
     if (!canPlayMkv && info.container === 'mkv') {
-      advanceMovieSource('MKV is not supported on this device');
+      advanceMovieSource('Switching to another source…');
       return;
     }
     const active = defaultAudio(info);
@@ -1338,11 +1372,10 @@
         if (attemptedMovieSourceIndexes.has(idx)) return false;
         if (block4K && is4KSource(src)) return false;
         if (!canPlayMkv && compat === 0) return false;
+        if (recoveryApi?.isUnsupportedVideoCodec?.(src) || audioLang?.isUnsupportedVideoCodecHint?.(src)) return false;
         return true;
       });
     candidates.sort((a, b) =>
-      Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(a.src) || audioLang?.isUnsupportedVideoCodecHint?.(a.src))) -
-        Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(b.src) || audioLang?.isUnsupportedVideoCodecHint?.(b.src))) ||
       b.langEligible - a.langEligible ||
       a.tier - b.tier ||
       b.compat - a.compat ||
@@ -1948,10 +1981,8 @@
     }
 
     if (currentPlayerPayload?.isMovie && isUnplayableContainer(source)) {
-      if (advanceMovieSource('This file format is not supported on this device')) return;
-      showStatus(!canPlayMkv
-        ? 'This title is in a format iPhone/iPad cannot play (such as MKV). Tap Switch source to pick an MP4 source.'
-        : 'This file format is not supported by this browser. Tap Switch source to try another.', hasAlternateSources());
+      if (advanceMovieSource('Switching to another source…')) return;
+      showStatus('This source can’t play video here. Try another.', hasAlternateSources());
       return;
     }
 
@@ -2186,9 +2217,16 @@
             }))
             .filter(({ src }) => !block4KHere || !is4KSource(src));
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
-          else ranked.sort((a, b) => a.tier - b.tier || b.compat - a.compat || a.idx - b.idx);
+          else ranked.sort((a, b) =>
+            Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(a.src) || audioLang?.isUnsupportedVideoCodecHint?.(a.src))) -
+              Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(b.src) || audioLang?.isUnsupportedVideoCodecHint?.(b.src))) ||
+            a.tier - b.tier ||
+            b.compat - a.compat ||
+            a.idx - b.idx
+          );
           ranked.forEach(({ src, idx }) => {
-            const recommended = src.inspected && bestAudio(src.inspected) >= 0;
+            const unsupportedVideo = Boolean(recoveryApi?.isUnsupportedVideoCodec?.(src) || audioLang?.isUnsupportedVideoCodecHint?.(src));
+            const recommended = !unsupportedVideo && src.inspected && bestAudio(src.inspected) >= 0;
             const measured = src.inspected?.tracks.map(t => t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ');
             const row = document.createElement('button');
             row.type = 'button';
@@ -2197,12 +2235,14 @@
             const qual = document.createElement('strong');
             qual.textContent = src.resolution || 'HD';
             const nameEl = document.createElement('small');
-            nameEl.textContent = measured
-              ? (recommended ? 'TV audio · ' : '') + src.inspected.video + ' · ' + measured
-              : (src.name || `Source ${idx + 1}`);
+            nameEl.textContent = unsupportedVideo
+              ? 'Can’t play video here'
+              : (measured
+                ? (recommended ? 'TV audio · ' : '') + src.inspected.video + ' · ' + measured
+                : (src.name || `Source ${idx + 1}`));
             const action = document.createElement('span');
             action.className = 'source-action';
-            action.textContent = idx === activeMovieIdx ? 'Playing' : 'Switch';
+            action.textContent = unsupportedVideo ? 'Unavailable' : (idx === activeMovieIdx ? 'Playing' : 'Switch');
             row.append(qual, nameEl, action);
             row.addEventListener('click', () => {
               if (sourceSheet?.open) sourceSheet.close();
@@ -2270,13 +2310,17 @@
       else handOffMovie();
     } else if (isMovie && isUnplayableContainer(streams[initial])) {
       showLoadingScreen('Loading…');
-      if (!advanceMovieSource('This video format is not supported on this device')) {
+      if (!advanceMovieSource('Switching to another source…')) {
         playSource(initial);
       }
     } else {
       playSource(initial);
-      if (isMovie && isEnglishPref() && !payload.localAudio && payload.audioIndex == null && signedMovie(payload)) {
-        void ensureEnglishAudio(payload, initial, !switchingSource);
+      if (isMovie && !payload.localAudio && signedMovie(payload)) {
+        if (isEnglishPref() && payload.audioIndex == null) {
+          void ensureEnglishAudio(payload, initial, !switchingSource);
+        } else {
+          void verifyPlayableVideoCodec(payload);
+        }
       }
     }
   }
@@ -2703,17 +2747,44 @@
   let totalAutoSwitches = 0;
   let zeroVideoSinceWall = 0;
 
+  function currentBlackScreenState() {
+    let totalVideoFrames = null;
+    if (typeof video.getVideoPlaybackQuality === 'function') {
+      try {
+        const q = video.getVideoPlaybackQuality();
+        if (q && Number.isFinite(q.totalVideoFrames)) totalVideoFrames = q.totalVideoFrames;
+      } catch {}
+    }
+    const vBytes = typeof video.webkitVideoDecodedByteCount === 'number' ? video.webkitVideoDecodedByteCount : null;
+    const aBytes = typeof video.webkitAudioDecodedByteCount === 'number' ? video.webkitAudioDecodedByteCount : null;
+    if (recoveryApi?.hasBlackScreenSignal) {
+      return recoveryApi.hasBlackScreenSignal({
+        readyState: video.readyState,
+        currentTime: video.currentTime,
+        videoWidth: video.videoWidth,
+        videoHeight: video.videoHeight,
+        totalVideoFrames,
+        webkitVideoDecodedByteCount: vBytes,
+        webkitAudioDecodedByteCount: aBytes
+      });
+    }
+    return (video.readyState >= 2 || (Number(video.currentTime) || 0) >= 0.25) &&
+      (Number(video.videoWidth) === 0 || Number(video.videoHeight) === 0);
+  }
+
   function checkBlackScreenAndRecover() {
-    if (!playbackStarted || document.hidden || !recoveryApi || video.paused || video.seeking || video.ended) {
+    if (document.hidden || !recoveryApi || video.paused || video.seeking || video.ended) {
       zeroVideoSinceWall = 0;
       return false;
     }
-    const hasDims = Number(video.videoWidth) > 0 && Number(video.videoHeight) > 0;
-    if (hasDims) {
+    if (!playbackStarted && video.readyState < 2 && (Number(video.currentTime) || 0) < 0.25) {
       zeroVideoSinceWall = 0;
       return false;
     }
-    if (video.readyState < 2 && (Number(video.currentTime) || 0) < 0.25) return false;
+    if (!currentBlackScreenState()) {
+      zeroVideoSinceWall = 0;
+      return false;
+    }
     const now = Date.now();
     if (!zeroVideoSinceWall) {
       zeroVideoSinceWall = now;
@@ -2732,7 +2803,7 @@
       hasAlternate: hasAlt
     });
     if (action !== 'switch-source') {
-      showStatus('This stream’s video codec cannot be played on this browser. Try another source.', hasAlt);
+      showStatus('This source can’t play video here. Try another.', hasAlt);
       return false;
     }
     totalAutoSwitches += 1;
@@ -2740,7 +2811,7 @@
     if (cooldownTracker && streams[activeSourceIndex]) {
       cooldownTracker.markUnreliable(streams[activeSourceIndex], 'black-screen');
     }
-    showRecoveryNotice('Black screen detected — switching source…', true);
+    showRecoveryNotice('Switching to another source…', true);
     if (currentPlayerPayload?.isMovie) {
       const currentIdx = Number.isInteger(Number(currentPlayerPayload.activeMovieSourceIndex))
         ? Number(currentPlayerPayload.activeMovieSourceIndex) : 0;
@@ -2749,14 +2820,14 @@
       if (nextIdx >= 0) {
         attemptedMovieSourceIndexes.add(nextIdx);
         automaticMovieRetry = true;
-        showLoadingScreen('Loading…');
+        showLoadingScreen('Switching source…');
         requestMovieSource(nextIdx, savedPos);
         return true;
       }
-      showStatus('No other compatible video sources available for this title.', false);
+      showStatus('No other working sources available.', false);
       return false;
     }
-    return advanceToNextSource('Black screen detected (unsupported video codec)');
+    return advanceToNextSource('Switching to another source…');
   }
 
   function noteTimeAdvance() {
@@ -2795,7 +2866,11 @@
   video.addEventListener('waiting', () => { if (!waitingSinceWall) waitingSinceWall = Date.now(); }, { passive: true });
 
   window.setInterval(() => {
-    if (!playbackStarted || document.hidden || !recoveryApi) return;
+    if (document.hidden || !recoveryApi) return;
+    if (!playbackStarted) {
+      checkBlackScreenAndRecover();
+      return;
+    }
     const now = Date.now();
     // Estimate real FPS only via getVideoPlaybackQuality delta when browser exposes it
     if (typeof video.getVideoPlaybackQuality === 'function') {

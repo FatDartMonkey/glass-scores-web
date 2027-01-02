@@ -109,6 +109,18 @@ test('classifyPlaybackState and chooseRecoveryAction handle black-screen / zero-
 test('isUnsupportedVideoCodec detects VVC / H.266 streams without flagging H.264/HEVC', () => {
   assert.equal(recovery.isUnsupportedVideoCodec({ info: '1080p vvc1 · E-AC-3 7ch' }), true);
   assert.equal(recovery.isUnsupportedVideoCodec({ name: 'Movie.2026.1080p.H266.WEB-DL.mp4' }), true);
+  assert.equal(recovery.isUnsupportedVideoCodec({ name: 'Movie_vvc1_1080p.mp4' }), true);
+  assert.equal(recovery.isUnsupportedVideoCodec({ name: '1080p MP4', inspected: { video: 'vvc1' } }), true);
+  assert.equal(recovery.isUnsupportedVideoCodec({ name: '1080p MP4', inspected: { video: 'V_MPEGI/ISO/VVC' } }), true);
   assert.equal(recovery.isUnsupportedVideoCodec({ info: '1080p H.264 · AAC 2ch' }), false);
-  assert.equal(recovery.isUnsupportedVideoCodec({ info: '4K HEVC · HDR · AAC' }), false);
+  assert.equal(recovery.isUnsupportedVideoCodec({ info: '4K HEVC · HDR · AAC', inspected: { video: 'hvc1' } }), false);
+});
+
+test('hasBlackScreenSignal catches zero dimensions and zero decoded frames even when dimensions are advertised', () => {
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 0, currentTime: 0, videoWidth: 0, videoHeight: 0 }), false);
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 3, currentTime: 0.5, videoWidth: 0, videoHeight: 0 }), true);
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 3, currentTime: 1.5, videoWidth: 1920, videoHeight: 1080, totalVideoFrames: 0 }), true);
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 3, currentTime: 1.5, videoWidth: 1920, videoHeight: 1080, totalVideoFrames: 36 }), false);
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 3, currentTime: 1.5, videoWidth: 1920, videoHeight: 1080, webkitVideoDecodedByteCount: 0, webkitAudioDecodedByteCount: 24000 }), true);
+  assert.equal(recovery.hasBlackScreenSignal({ readyState: 3, currentTime: 1.5, videoWidth: 1920, videoHeight: 1080, webkitVideoDecodedByteCount: 150000, webkitAudioDecodedByteCount: 24000 }), false);
 });
