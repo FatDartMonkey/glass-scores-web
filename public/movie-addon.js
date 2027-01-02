@@ -200,7 +200,7 @@
       });
     }
     if (lang) {
-      results.sort(lang.compareSources);
+      results.sort((a, b) => lang.compareSources(a, b, { streamMode: 'hdr' }));
     } else {
       const resRank = q => {
         const m = String(q || '').toLowerCase();

@@ -1364,6 +1364,7 @@
         idx: src && src.index != null ? Number(src.index) : pos,
         tier: audioLang?.streamQualityTier ? audioLang.streamQualityTier(src) : 0,
         compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1,
+        codecCompat: audioLang?.compatCodecRank ? audioLang.compatCodecRank(src) : 0,
         langEligible: (typeof src?.langRank === 'number' ? src.langRank : 2) > 0 ? 1 : 0,
         rank: streamQualityRank(src)
       }))
@@ -1379,7 +1380,8 @@
       b.langEligible - a.langEligible ||
       a.tier - b.tier ||
       b.compat - a.compat ||
-      b.rank - a.rank
+      b.rank - a.rank ||
+      b.codecCompat - a.codecCompat
     );
     return candidates.length ? candidates[0].idx : -1;
   }
@@ -2213,7 +2215,9 @@
               idx: src.index != null ? src.index : idx,
               score: tvScore(src),
               tier: audioLang?.streamQualityTier ? audioLang.streamQualityTier(src) : 0,
-              compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1
+              compat: audioLang?.appleCompatTier ? audioLang.appleCompatTier(src) : 1,
+              codecCompat: audioLang?.compatCodecRank ? audioLang.compatCodecRank(src) : 0,
+              rank: streamQualityRank(src)
             }))
             .filter(({ src }) => !block4KHere || !is4KSource(src));
           if (castContext?.getCurrentSession()) ranked.sort((a, b) => b.score - a.score);
@@ -2222,6 +2226,8 @@
               Number(Boolean(recoveryApi?.isUnsupportedVideoCodec?.(b.src) || audioLang?.isUnsupportedVideoCodecHint?.(b.src))) ||
             a.tier - b.tier ||
             b.compat - a.compat ||
+            b.rank - a.rank ||
+            b.codecCompat - a.codecCompat ||
             a.idx - b.idx
           );
           ranked.forEach(({ src, idx }) => {

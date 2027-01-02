@@ -321,3 +321,34 @@ test('MP4/M4V/MOV load first with highest quality while CAM rips and low-quality
     'cam-mp4'
   ]);
 });
+
+test('default source ranking prefers H.264 + AAC over HEVC/AV1/E-AC-3 at the same resolution', () => {
+  const mk = (id, info, quality, sizeBytes, extra = {}) => ({
+    id, info, quality, sizeBytes, langRank: 2, cached: true,
+    qualityScore: lang.qualityScore(info, quality, sizeBytes),
+    ...extra
+  });
+  const av1Eac3 = mk('av1-eac3', '1080p WEB-DL MP4 AV1 E-AC-3 5.1', '1080p', 3.0 * 1024 ** 3);
+  const hevcAtmos = mk('hevc-atmos', '1080p BluRay MP4 HEVC Atmos E-AC-3', '1080p', 4.5 * 1024 ** 3);
+  const hevcAac = mk('hevc-aac', '1080p WEB-DL MP4 x265 AAC', '1080p', 2.4 * 1024 ** 3);
+  const h264Eac3 = mk('h264-eac3', '1080p BluRay MP4 x264 E-AC-3', '1080p', 3.5 * 1024 ** 3);
+  const h264Aac = mk('h264-aac', '1080p WEB-DL MP4 x264 AAC 2.0', '1080p', 2.2 * 1024 ** 3);
+
+  const ordered = [av1Eac3, hevcAtmos, hevcAac, h264Eac3, h264Aac].sort((a, b) => lang.compareSources(a, b, {}));
+  assert.deepEqual(ordered.map(x => x.id), [
+    'h264-aac',
+    'hevc-aac',
+    'h264-eac3',
+    'hevc-atmos',
+    'av1-eac3'
+  ]);
+
+  // Probed metadata overrides ambiguous labels
+  assert.ok(
+    lang.compatCodecRank({ info: '1080p MP4', inspected: { video: 'avc1', tracks: [{ codec: 'AAC' }] } }) >
+    lang.compatCodecRank({ info: '1080p MP4', inspected: { video: 'av01', tracks: [{ codec: 'EAC3' }] } })
+  );
+  // Explicit HDR mode still prefers higher quality HDR/Atmos releases
+  const hdrOrder = [av1Eac3, hevcAtmos, h264Aac].sort((a, b) => lang.compareSources(a, b, { streamMode: 'hdr' }));
+  assert.equal(hdrOrder[0].id, 'hevc-atmos');
+});

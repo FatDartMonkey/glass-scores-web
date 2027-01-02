@@ -331,10 +331,73 @@
     return /(?:^|[^a-z0-9])(?:vvc1?|vvi1|h\.?\s*266|mpeg-i\s*part\s*3|v_mpegi)(?:[^a-z0-9]|$)/i.test(text);
   }
 
+  function streamResolutionRank(s) {
+    const label = String(s?.quality || s?.resolution || s?.info || s?.name || '');
+    if (is4KStream(s)) return 2160;
+    if (/\b1440p\b/i.test(label)) return 1440;
+    if (/\b1080[pi]\b|\bfhd\b/i.test(label)) return 1080;
+    if (/\b720p\b|\bhd\b/i.test(label)) return 720;
+    if (/\b480p\b|\b576p\b/i.test(label)) return 480;
+    return 0;
+  }
+
+  function compatCodecRank(s) {
+    if (!s || isUnsupportedVideoCodecHint(s)) return -10;
+    const text = [
+      s.video,
+      s.videoCodec,
+      s.codec,
+      s.inspected && s.inspected.video,
+      s.info,
+      s.name,
+      s.title,
+      s.description
+    ].filter(Boolean).join(' ');
+    const inspectedTracks = Array.isArray(s.inspected && s.inspected.tracks) ? s.inspected.tracks : null;
+
+    // Video compatibility: H.264 is universal (browsers, AirPlay, all Chromecasts);
+    // HEVC works on newer 4K TVs; AV1 is least supported across AirPlay/older TVs.
+    let videoRank = 1;
+    if (/\b(?:av01|av1|v_av1)\b/i.test(text) || /(?:^|[^a-z0-9])(?:av01|v_av1)(?:[^a-z0-9]|$)/i.test(text)) {
+      videoRank = -2;
+    } else if (/(?:^|[^a-z0-9])(?:hvc1|hev1|hevc|h\.?\s*265|x265|v_mpegh)(?:[^a-z0-9]|$)/i.test(text)) {
+      videoRank = 0;
+    } else if (/(?:^|[^a-z0-9])(?:avc[13]?|h\.?\s*264|x264|v_mpeg4\/iso\/avc)(?:[^a-z0-9]|$)/i.test(text)) {
+      videoRank = 2;
+    }
+
+    // Audio compatibility: AAC / MP3 play everywhere with sound; AC-3 / E-AC-3 need
+    // Dolby pass-through on TVs and often play silent in browsers; DTS / TrueHD fail widely.
+    let audioRank = 0;
+    if (inspectedTracks && inspectedTracks.length) {
+      const codecs = inspectedTracks.map(t => normalizeCastAudioCodec(t.codec));
+      if (codecs.some(c => c === 'AAC' || c === 'MP3')) audioRank = 2;
+      else if (codecs.some(c => c === 'OPUS' || c === 'VORBIS' || c === 'FLAC')) audioRank = 1;
+      else if (codecs.some(c => c === 'E-AC-3' || c === 'AC-3')) audioRank = -1;
+      else if (codecs.some(c => /^(?:DTS|TRUEHD|MLP)/.test(c))) audioRank = -3;
+    } else if (/\b(?:aac|mp3)\b/i.test(text)) {
+      audioRank = 2;
+    } else if (/\b(?:opus|vorbis|flac)\b/i.test(text)) {
+      audioRank = 1;
+    } else if (/\b(?:true[ .-]?hd|dts(?:[ .-]?hd(?:[ .-]?ma)?)?)\b/i.test(text)) {
+      audioRank = -3;
+    } else if (/\b(?:e[ .-]?ac[ .-]?3|ddp|dd\+|ac[ .-]?3|atmos)\b/i.test(text)) {
+      audioRank = -1;
+    }
+
+    return videoRank + audioRank;
+  }
+
   function appleCompatTier(s) {
     if (isUnplayableContainerHint(s) || isUnsupportedVideoCodecHint(s)) return 0;
-    if (hasMp4Hint(s)) return hasAppleBadAudioHint(s) ? 2 : 3;
-    return hasAppleBadAudioHint(s) ? 1 : 2;
+    const inspectedTracks = Array.isArray(s?.inspected && s.inspected.tracks) ? s.inspected.tracks : null;
+    const inspectedOnlyBadAudio = Boolean(
+      inspectedTracks && inspectedTracks.length &&
+      !inspectedTracks.some(t => /^(?:AAC|MP3|OPUS|VORBIS|FLAC|AC-3|E-AC-3)$/.test(normalizeCastAudioCodec(t.codec)))
+    );
+    const badAudio = inspectedOnlyBadAudio || hasAppleBadAudioHint(s);
+    if (hasMp4Hint(s)) return badAudio ? 2 : 3;
+    return badAudio ? 1 : 2;
   }
 
   function hasHdrHint(s) {
@@ -364,6 +427,12 @@
       if (compatDiff !== 0) return compatDiff;
       const mp4Diff = Number(hasMp4Hint(b)) - Number(hasMp4Hint(a));
       if (mp4Diff !== 0) return mp4Diff;
+      const aRes = streamResolutionRank(a);
+      const bRes = streamResolutionRank(b);
+      if (aRes === bRes) {
+        const codecDiff = compatCodecRank(b) - compatCodecRank(a);
+        if (codecDiff !== 0) return codecDiff;
+      }
     } else if (mode === 'hdr') {
       const hdrDiff = Number(hasHdrHint(b)) - Number(hasHdrHint(a));
       if (hdrDiff !== 0) return hdrDiff;
@@ -501,6 +570,8 @@
     streamQualityTier,
     isUnplayableContainerHint,
     isUnsupportedVideoCodecHint,
+    streamResolutionRank,
+    compatCodecRank,
     appleCompatTier,
     compareSources,
     isAppleMobileDevice,
